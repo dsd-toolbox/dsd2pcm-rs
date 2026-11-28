@@ -109,7 +109,8 @@ from the DSD Toolbox's measurement standard: silence is the `0x69` pattern and d
 modulated silence (15 s, Welch-averaged) rather than 60 s of the modulator's idle output;
 the frequency response comes from the taps and stepped tones, with no swept-sine
 deconvolution; level and frequency steps last 2.5 s rather than 10 s; the 15 kHz test is
-Archimago's single tone, not a two-tone composite; and dsd2pcm converts DSD64 only.
+Archimago's single tone, not a two-tone composite; and the dsd2pcm figures here are of DSD64 input
+(dsd2pcm's conversion of DSD128 and DSD256 is not measured on this page).
 
 - **PCM test signals** at 24/88.2 and 24/96 (TPDF-dithered, fixed seed) are interpolated
   to the DSD rate (a linear-phase filter with a 120 dB stopband) and encoded by the
@@ -156,9 +157,10 @@ Archimago's single tone, not a two-tone composite; and dsd2pcm converts DSD64 on
 | `hot_ramp` | 1 kHz rising from -12 to -1.5 dBFS (+4.5 dB SACD) | clipping and headroom |
 | `bit_impulse`, `bit_step` | one flipped bit in `0x69`; `0x69` then `0xEE` (0 dB SACD) | the filter's exact impulse and step response |
 
-Most signals exist as DSD64, DSD128 and DSD256. dsd2pcm and the pysacd preset convert
-DSD64 only, so the DSD128 and DSD256 versions serve the other decoders and the source
-analysis. Analysis settings (`ANALYSIS` in [`analyse.py`](../tools/quality/analyse.py), copied into every results file as `_analysis`): a 7-term
+Most signals exist as DSD64, DSD128 and DSD256. The dsd2pcm figures on this page are of the
+DSD64 versions, and the pysacd preset converts DSD64 only, so the DSD128 and DSD256 versions
+serve the other decoders and the source analysis (dsd2pcm's own DSD128 and DSD256
+conversion is not measured here). Analysis settings (`ANALYSIS` in [`analyse.py`](../tools/quality/analyse.py), copied into every results file as `_analysis`): a 7-term
 Blackman-Harris window, 2^18-point FFTs for tones (2^20 for the multitone, rectangular, as
 its tones sit exactly on bins), Welch averaging of 8 for noise, the first 0.5 s of every
 steady part skipped, and tones moved to exact FFT bins (multiples of 352 800 / 2^18 Hz).

@@ -24,7 +24,7 @@ what to do when a conversion fails. Every option is listed in [options.md](optio
 
 ## Convert a file
 
-`dsd2pcm` converts one DSF or DFF file (DSD64) to a 24-bit WAV file, by default at
+`dsd2pcm` converts one DSF or DFF file (DSD64, DSD128 or DSD256) to a 24-bit WAV file, by default at
 176.4 kHz with the 40 kHz filter, on all cores. With the tool on the `PATH` (`cargo install
 dsd2pcm-cli`, or the release archive of the [Quick start](../README.md#quick-start)):
 
@@ -166,7 +166,8 @@ may remain next to the output; it is safe to delete. The library installs no sig
   DSF type from a mask (the type of the count when no type has that mask). A DSD to WAV
   conversion writes the input's layout as the WAV channel mask (since 0.2), or the mask of
   the channel count when the input declares none.
-- Converts DSD64 to PCM. The command-line tool converts DSF and DFF only; WAV and FLAC
+- Converts DSD64, DSD128 and DSD256 to PCM (DSD128 and DSD256 with the precise filter at the
+  standard and 30 kHz cutoffs). The command-line tool converts DSF and DFF only; WAV and FLAC
   input is read by the library.
 
 ## Use the library
@@ -287,7 +288,8 @@ MSVC (and, from 0.2.0, an archive for MinGW-w64 gcc): see
 
 ## Limits
 
-Limits of this version: DSD64 input only for PCM output; WAV output up to 4 GiB.
+Limits of this version: DSD64, DSD128 and DSD256 input for PCM output (above DSD64 only with
+`--filter precise` and `--cutoff` 30 or 40); WAV output up to 4 GiB.
 [plan.md](plan.md) lists what comes next.
 
 ## Troubleshooting
@@ -298,6 +300,10 @@ Limits of this version: DSD64 input only for PCM output; WAV output up to 4 GiB.
 | `invalid argument: the wide filter is not available at 88.2 kHz` | `--cutoff wide` needs `--rate 176400` or `--rate 352800`. |
 | `invalid argument: the pysacd filter has 88.2 and 176.4 kHz only` | `--filter pysacd` needs `--rate 88200` or `--rate 176400`. |
 | `invalid argument: gain 30 dB is outside -120 to +24 dB` | `--gain` takes -120 to +24. |
+| `unsupported: PCM output from 22579200 Hz DSD (DSD64, DSD128 and DSD256 only)` | The input is DSD512 or DSD1024: the files are read, but only DSD64, DSD128 and DSD256 convert. |
+| `unsupported: only the precise filter converts DSD128 and DSD256` | `--filter fast` needs DSD64 input; use `--filter precise` (the default). |
+| `unsupported: the pysacd filter converts DSD64 only` | Use `--filter precise`, or DSD64 input. |
+| `unsupported: the wide filter is not available for DSD128 and DSD256 yet` | Use `--cutoff 40` (the default) or 30 for DSD128 and DSD256 input. |
 | `unsupported: DST-compressed DSDIFF; decompress it first` | The DFF file is DST-compressed; decompress it to plain DFF or DSF first. |
 | `invalid argument: output is the input file` | The output path names the input file (also through a link). |
 | `invalid argument: output path names a directory, not a file` | Give a file name, not a folder. |

@@ -1107,25 +1107,37 @@ fn non_utf8_paths_on_unix() {
     assert!(out.exists());
 }
 
-/// DSD128 input with pysacd's filter is refused before the filter is chosen.
+/// DSD128 input converts with the default (precise) filter; pysacd's and the fast filter
+/// are refused with their reason.
 #[test]
 #[cfg_attr(miri, ignore = "file I/O")]
-fn dsd128_with_pysacd_is_unsupported() {
+fn dsd128_converts_with_the_precise_filter_only() {
     let d = TempDir::new("dsd128");
     let (inp, out) = (d.path("in.dsf"), d.path("out.wav"));
     write_dsf_at(&inp, 2, 2, 5_644_800);
-    for filter in [DSD2PCM_FILTER_PYSACD, DSD2PCM_FILTER_DEFAULT] {
+    for (filter, rc, why) in [
+        (DSD2PCM_FILTER_PYSACD, DSD2PCM_E_UNSUPPORTED, "DSD64 only"),
+        (
+            DSD2PCM_FILTER_FAST,
+            DSD2PCM_E_UNSUPPORTED,
+            "only the precise filter",
+        ),
+        (DSD2PCM_FILTER_DEFAULT, DSD2PCM_OK, ""),
+    ] {
         let o = dsd2pcm_file_options {
             filter,
             ..file_opts(88_200)
         };
         // SAFETY (test): valid strings and options.
-        let rc = unsafe {
+        let got = unsafe {
             dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), &o, null_mut())
         };
-        assert_eq!(rc, DSD2PCM_E_UNSUPPORTED, "filter {filter}");
-        assert!(last_error().contains("only DSD64"), "{}", last_error());
+        assert_eq!(got, rc, "filter {filter}: {}", last_error());
+        if rc != DSD2PCM_OK {
+            assert!(last_error().contains(why), "{}", last_error());
+        }
     }
+    assert!(out.exists());
 }
 
 /// A caller's struct with a field this version does not know. Pass the library a pointer to

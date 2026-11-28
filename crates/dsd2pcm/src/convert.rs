@@ -1,4 +1,4 @@
-//! DSD64 to 24-bit PCM (WAV) with the precise filter by default ([`Filter::Precise`]),
+//! DSD64, DSD128 and DSD256 to 24-bit PCM (WAV) with the precise filter by default ([`Filter::Precise`]),
 //! sample-identical to scarletbook-pcm 0.7.0 with [`Filter::Fast`], or with pysacd's filter
 //! ([`Filter::Pysacd`]).
 //!
@@ -205,7 +205,8 @@ pub fn open_input(path: &Path) -> Result<Input> {
     }
 }
 
-/// Converts a DSF or DFF file (DSD64) to a 24-bit WAV file. The output is written to a
+/// Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter at
+/// the standard and low cutoffs) to a 24-bit WAV file. The output is written to a
 /// temporary file and renamed into place on success; see [`convert_file_with`].
 pub fn convert_file(input: &Path, output: &Path, opts: &PcmOptions) -> Result<Report> {
     convert_file_with(input, output, opts, &mut |_| ControlFlow::Continue(()))
@@ -260,7 +261,8 @@ pub fn convert_file_to(
     };
     check_options(opts)?;
     let info = r.info();
-    check_dsd64(info.sample_rate)?;
+    let mult = input_mult(info.sample_rate)?;
+    check_options_in(opts, mult)?;
     let replaced = check_output(output, out_opts.no_clobber)?;
     if same_file(input, output) {
         return Err(Error::invalid(
@@ -268,7 +270,8 @@ pub fn convert_file_to(
             "output is the input file",
         ));
     }
-    let data = decimator::output_len(info.samples, opts.rate) * u64::from(info.channels) * 3;
+    let data =
+        decimator::output_len_in(info.samples, opts.rate, mult) * u64::from(info.channels) * 3;
     // The RIFF size: everything after its own 8 bytes.
     let header = crate::wav::header_len(WavFormat::I24, info.channels);
     if header - 8 + data + (data & 1) > u64::from(u32::MAX) {
@@ -498,12 +501,30 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn check_dsd64(rate: u32) -> Result<()> {
-    if rate != decimator::DSD64_RATE {
+/// The input's multiple of DSD64's rate (1, 2 or 4), or the refusal: DSD512 and DSD1024
+/// (and every other rate) are read but not converted.
+fn input_mult(rate: u32) -> Result<usize> {
+    match rate / decimator::DSD64_RATE {
+        m @ (1 | 2 | 4) if rate % decimator::DSD64_RATE == 0 => Ok(m as usize),
+        _ => Err(Error::unsupported(
+            UnsupportedKind::SampleRate,
+            format!("PCM output from {rate} Hz DSD (DSD64, DSD128 and DSD256 only)"),
+        )),
+    }
+}
+
+/// [`check_options`] for an input `mult` times DSD64's rate: above DSD64 only the precise
+/// filter at the standard and low cutoffs converts so far.
+fn check_options_in(opts: &PcmOptions, mult: usize) -> Result<()> {
+    if mult > 1 && opts.filter == Filter::Pysacd {
         return Err(Error::unsupported(
             UnsupportedKind::SampleRate,
-            format!("PCM output from {rate} Hz DSD (only DSD64 so far)"),
+            "the pysacd filter converts DSD64 only",
         ));
+    }
+    check_options(opts)?;
+    if mult > 1 {
+        Plan::with_design_in(opts.rate, opts.cutoff, opts.filter.design(), mult)?;
     }
     Ok(())
 }
@@ -522,7 +543,7 @@ pub fn check_options(opts: &PcmOptions) -> Result<()> {
     }
 }
 
-/// Converts DSD64 to 24-bit PCM with `opts.filter` into `w` (sample-identical to
+/// Converts DSD64, DSD128 or DSD256 to 24-bit PCM with `opts.filter` into `w` (for DSD64 sample-identical to
 /// scarletbook-pcm 0.7.0 with [`Filter::Fast`]). `w` is not finished.
 ///
 /// Every output sample depends only on a fixed window of input bytes, so each block of
@@ -546,15 +567,16 @@ pub fn dsd64_to_pcm_with<W: Write + Seek>(
 ) -> Result<Report> {
     check_options(opts)?;
     let info = r.info();
-    check_dsd64(info.sample_rate)?;
+    let mult = input_mult(info.sample_rate)?;
+    check_options_in(opts, mult)?;
     if opts.filter == Filter::Pysacd {
         return pysacd::dsd64_to_pcm(r, w, opts, progress);
     }
     let gain = decimator::db_to_linear(opts.gain_db);
     let rate = opts.rate;
-    let plan = Plan::with_design(rate, opts.cutoff, opts.filter.design())?;
+    let plan = Plan::with_design_in(rate, opts.cutoff, opts.filter.design(), mult)?;
     let ch = usize::from(info.channels);
-    let n_out = decimator::output_len(info.samples, rate);
+    let n_out = decimator::output_len_in(info.samples, rate, mult);
     let workers = opts.threads.workers();
     let chunk = if workers > 1 { CHUNK } else { CHUNK_1 };
     let mut scratch: Vec<Scratch> = (0..workers).map(|_| Scratch::default()).collect();
@@ -600,7 +622,7 @@ pub fn dsd64_to_pcm_with<W: Write + Seek>(
         let keep = left(n_out, done).min(ready);
         // Pieces: an even number of outputs each, about PIECE bytes of input, each writing
         // its samples straight into its part of `q` (channel `c` at `c keep ..`).
-        let piece = ((PIECE / plan_k(rate)) as usize).max(2);
+        let piece = ((PIECE / plan.bytes_per_output()) as usize).max(2);
         q.resize(keep * ch, 0);
         let pieces: Vec<(usize, i64, Mutex<&mut [i32]>)> = q
             .chunks_exact_mut(keep)
@@ -663,10 +685,6 @@ const CHUNK: usize = 1 << 20;
 const CHUNK_1: usize = 64 << 10;
 /// Input bytes per piece of work.
 const PIECE: i64 = 64 << 10;
-
-fn plan_k(rate: PcmRate) -> i64 {
-    (rate.decimation() / 8) as i64
-}
 
 /// Runs `f` on every item, on up to `scratch.len()` threads (one scratch each, the calling
 /// thread being one of them), and returns the results in item order.

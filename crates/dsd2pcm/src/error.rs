@@ -61,7 +61,8 @@ pub enum UnsupportedKind {
     /// A sample encoding this version does not read (WAV format tag and bit depth, FLAC
     /// bit depth or stream feature).
     Encoding,
-    /// A DSD rate the converter does not take (only DSD64 so far).
+    /// A DSD rate the converter does not take (DSD512 and above), or a filter it does not take at
+    /// a rate (above DSD64 only the precise filter at the standard and low cutoffs).
     SampleRate,
     /// A channel count or layout the operation does not take.
     Channels,

@@ -199,7 +199,8 @@ unsafe fn slice_mut<'a, T>(p: *mut T, len: usize) -> &'a mut [T] {
     }
 }
 
-/// Converts a DSF or DFF file (DSD64) to a 24-bit WAV file.
+/// Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter at
+/// the standard and low cutoffs) to a 24-bit WAV file.
 ///
 /// `input_path` and `output_path` are NUL-terminated paths: on Unix raw bytes (any encoding
 /// the file system accepts), elsewhere UTF-8. The WAV is written to a temporary file in the
