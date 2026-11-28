@@ -10,7 +10,7 @@
 [![MSRV 1.83](https://img.shields.io/badge/MSRV-1.83-orange)](Cargo.toml)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence-and-credits)
 
-dsd2pcm converts DSD64 (DSF and DFF files, or SACD frames) to 24-bit PCM, as a Rust
+dsd2pcm converts DSD64, DSD128 and DSD256 (DSF and DFF files; SACD frames are DSD64) to 24-bit PCM, as a Rust
 crate, a C library and a command-line tool.
 
 ## Platforms
