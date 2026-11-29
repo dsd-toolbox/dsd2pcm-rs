@@ -1495,23 +1495,47 @@ mod tests {
     #[test]
     fn high_rate_plans_match_reference() {
         let mut seed = 0x9E37_79B9_7F4A_7C15u64;
-        let src: Vec<u8> = (0..5000)
+        // Under Miri this took over 120 minutes on one core (the job's limit is 60): a short
+        // input, the generic level and two plans, one for each multiple and cutoff.
+        let len: usize = if cfg!(miri) { 1300 } else { 5000 };
+        let (ones, idle) = if cfg!(miri) {
+            (160..250, 390..470)
+        } else {
+            (600..900, 1500..1800)
+        };
+        let src: Vec<u8> = (0..len)
             .map(|i| {
                 seed ^= seed << 13;
                 seed ^= seed >> 7;
                 seed ^= seed << 17;
-                if (600..900).contains(&i) {
+                if ones.contains(&i) {
                     0xFF
-                } else if (1500..1800).contains(&i) {
+                } else if idle.contains(&i) {
                     IDLE
                 } else {
                     seed as u8
                 }
             })
             .collect();
-        for level in SimdLevel::available() {
+        let levels = SimdLevel::available();
+        let levels = if cfg!(miri) {
+            &levels[..1]
+        } else {
+            &levels[..]
+        };
+        for &level in levels {
             for mult in [2, 4] {
                 for (rate, cutoff) in ALL.into_iter().filter(|&(_, c)| c != Cutoff::Wide) {
+                    // Under Miri: x2 at 88.2 kHz standard, x4 at 352.8 kHz low.
+                    if cfg!(miri)
+                        && !matches!(
+                            (mult, rate, cutoff),
+                            (2, PcmRate::Hz88200, Cutoff::Standard)
+                                | (4, PcmRate::Hz352800, Cutoff::Low)
+                        )
+                    {
+                        continue;
+                    }
                     let plan = with_simd_level(level, || {
                         Plan::with_design_in(rate, cutoff, Design::Precise, mult)
                     })
@@ -1520,7 +1544,7 @@ mod tests {
                     let kind = S1Kind::of_in(Design::Precise, cutoff, mult).unwrap();
                     let k = plan.bytes_per_output();
                     // From before the input to past its end.
-                    let (o0, n) = ((-400 / k) & !1, ((5400 / k) as usize) & !1);
+                    let (o0, n) = ((-400 / k) & !1, (((len as i64 + 400) / k) as usize) & !1);
                     let mut sc = Scratch::default();
                     plan.pass_run(&src, 0, o0, n, &mut sc);
                     let want = reference(&plan, kind.half(), &src, plan.ops.len(), o0, n);
