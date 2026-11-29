@@ -12,7 +12,7 @@ use them.
 dsd2pcm [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--] IN OUT
 ```
 
-`IN` is a DSF or DFF file (DSD64, DSD128 or DSD256: DSD128 and DSD256 convert with the precise filter at `--cutoff` 30 and 40 only; DSD512 and DSD1024 are read but not converted); `OUT` is the WAV file to write (24-bit PCM). An existing
+`IN` is a DSF or DFF file (DSD64, DSD128 or DSD256: DSD128 and DSD256 convert with the precise filter at every `--cutoff`; DSD512 and DSD1024 are read but not converted); `OUT` is the WAV file to write (24-bit PCM). An existing
 `OUT` is replaced only when the conversion succeeds, and never with `-n`
 ([output files](user-guide.md#output-files-and-interruptions)). Options and file names may
 come in any order. An argument that starts with `-` is an option; `--` ends the options, so

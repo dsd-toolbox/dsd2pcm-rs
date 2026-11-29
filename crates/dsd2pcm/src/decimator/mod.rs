@@ -156,6 +156,10 @@ enum S1Kind {
     X2,
     /// The same for DSD256 input.
     X4,
+    /// The precise filter's S1 for DSD128 input, wide cutoff.
+    X2Wide,
+    /// The same for DSD256 input.
+    X4Wide,
 }
 
 impl S1Kind {
@@ -168,12 +172,14 @@ impl S1Kind {
     ];
 
     /// The S1 of `design` and `cutoff` for an input `mult` times DSD64's (1, 2 or 4): the
-    /// precise filter at the standard and low cutoffs for 2 and 4; none for the rest.
+    /// precise filter, at every cutoff, for 2 and 4; none for the rest.
     fn of_in(design: Design, cutoff: Cutoff, mult: usize) -> Option<S1Kind> {
         match (mult, design, cutoff == Cutoff::Wide) {
             (1, ..) => Some(S1Kind::of(design, cutoff)),
             (2, Design::Precise, false) => Some(S1Kind::X2),
             (4, Design::Precise, false) => Some(S1Kind::X4),
+            (2, Design::Precise, true) => Some(S1Kind::X2Wide),
+            (4, Design::Precise, true) => Some(S1Kind::X4Wide),
             _ => None,
         }
     }
@@ -183,7 +189,10 @@ impl S1Kind {
         match self {
             S1Kind::X2 => tables_precise::Q_S1_X2,
             S1Kind::X4 => tables_precise::Q_S1_X4,
-            _ => tables_precise::Q_S1,
+            S1Kind::X2Wide => tables_precise::Q_S1_X2_WIDE,
+            S1Kind::X4Wide => tables_precise::Q_S1_X4_WIDE,
+            S1Kind::PreciseWide => tables_precise::Q_S1_WIDE,
+            S1Kind::Fast | S1Kind::FastWide | S1Kind::Precise => tables_precise::Q_S1,
         }
     }
 
@@ -205,18 +214,20 @@ impl S1Kind {
             S1Kind::PreciseWide => &tables_precise::S1_WIDE,
             S1Kind::X2 => &tables_precise::S1_X2,
             S1Kind::X4 => &tables_precise::S1_X4,
+            S1Kind::X2Wide => &tables_precise::S1_X2_WIDE,
+            S1Kind::X4Wide => &tables_precise::S1_X4_WIDE,
         }
     }
 
     /// Its paired tables (`lanes`), built once.
     fn pair(self) -> &'static lanes::S1Pair {
-        static PAIRS: [OnceLock<lanes::S1Pair>; 6] = [const { OnceLock::new() }; 6];
+        static PAIRS: [OnceLock<lanes::S1Pair>; 8] = [const { OnceLock::new() }; 8];
         PAIRS[self as usize].get_or_init(|| pair(self.half()))
     }
 
     /// Its tables in `layout`, built once.
     fn lut(self, layout: S1Layout) -> &'static Lut {
-        static LUTS: [[OnceLock<Lut>; 2]; 6] = [const { [const { OnceLock::new() }; 2] }; 6];
+        static LUTS: [[OnceLock<Lut>; 2]; 8] = [const { [const { OnceLock::new() }; 2] }; 8];
         LUTS[self as usize][layout as usize].get_or_init(|| lut(self.half(), layout))
     }
 }
@@ -495,15 +506,26 @@ fn precise_ops(rate: PcmRate, cutoff: Cutoff, q1: i32) -> Vec<Op> {
     let sym = |h: &[i32], q: i32, grid: i32| Sym::new(h, pow2(-(q + grid - GRID)));
     let hb = || sym(&t::HB, t::Q_HB, GRID);
     match (cutoff, rate) {
+        (Cutoff::Wide, PcmRate::Hz352800) if q1 > t::Q_S1_WIDE => {
+            // S1 at the finer scale 2^30 (DSD128 and DSD256 input): F40 on S1's own grid would
+            // reach 2^53.5, past the exactness limit. A one-tap stage takes the samples to the
+            // 2^26 grid first (rounded half to even, as every stage's output is), and the
+            // two F40 stages run on that grid (DESIGN-dsd128-256.md, 7d).
+            vec![
+                Op::Fir1(sym(&[1], 0, q1)),
+                Op::Fir1(sym(&t::F40, t::Q_F40, GRID)),
+                Op::Fir1(sym(&t::F40, t::Q_F40, GRID)),
+            ]
+        }
         (Cutoff::Wide, PcmRate::Hz352800) => {
-            let s1 = t::Q_S1_WIDE;
+            let s1 = q1;
             vec![
                 Op::Fir1(sym(&t::F40, t::Q_F40, s1)),
                 Op::Fir1(sym(&t::F40, t::Q_F40, GRID)),
             ]
         }
         (Cutoff::Wide, _) => {
-            let s1 = t::Q_S1_WIDE;
+            let s1 = q1;
             vec![
                 Op::Fir1(sym(&t::F80, t::Q_F80, s1)),
                 Op::Dec2(sym(&t::F80, t::Q_F80, GRID)),
@@ -562,7 +584,7 @@ impl Plan {
             let why = if design != Design::Precise {
                 "only the precise filter converts DSD128 and DSD256"
             } else {
-                "the wide filter is not available for DSD128 and DSD256 yet"
+                "this input rate is not supported"
             };
             return Err(Error::unsupported(UnsupportedKind::SampleRate, why));
         };
@@ -1489,8 +1511,7 @@ mod tests {
         }
     }
 
-    /// The plans for DSD128 and DSD256 input (the precise filter at the standard and low
-    /// cutoffs) give the samples of their definition ([`reference`]) at every level: S1
+    /// The plans for DSD128 and DSD256 input (the precise filter, every cutoff) give the samples of their definition ([`reference`]) at every level: S1
     /// centred on byte `mult i`, its window and stride, and the stages after it, in integers.
     #[test]
     fn high_rate_plans_match_reference() {
@@ -1525,7 +1546,7 @@ mod tests {
         };
         for &level in levels {
             for mult in [2, 4] {
-                for (rate, cutoff) in ALL.into_iter().filter(|&(_, c)| c != Cutoff::Wide) {
+                for (rate, cutoff) in ALL {
                     // Under Miri: x2 at 88.2 kHz standard, x4 at 352.8 kHz low.
                     if cfg!(miri)
                         && !matches!(
@@ -1558,12 +1579,12 @@ mod tests {
     /// The plans for DSD128 and DSD256 input are proven exact, as the others: S1's sums stay
     /// below 2^31, and every product and partial sum of every later stage below 2^53, at
     /// S1's tap scale of 2^30; so every stage is fused and the output cannot depend on the
-    /// summation order. Also the refusals: only the precise filter at the standard and low
-    /// cutoffs takes DSD128 and DSD256 input so far.
+    /// summation order. Also the refusals: only the precise filter takes DSD128 and DSD256
+    /// input.
     #[test]
     fn high_rate_plans_are_exact_and_refuse_the_rest() {
         for mult in [2, 4] {
-            for (rate, cutoff) in ALL.into_iter().filter(|&(_, c)| c != Cutoff::Wide) {
+            for (rate, cutoff) in ALL {
                 let plan = Plan::with_design_in(rate, cutoff, Design::Precise, mult).unwrap();
                 let half = S1Kind::of_in(Design::Precise, cutoff, mult).unwrap().half();
                 let s1 = exact::s1_bound(half);
@@ -1583,7 +1604,7 @@ mod tests {
             }
             for (rate, cutoff) in ALL {
                 for design in DESIGNS {
-                    let ok = design == Design::Precise && cutoff != Cutoff::Wide;
+                    let ok = design == Design::Precise;
                     let plan = Plan::with_design_in(rate, cutoff, design, mult);
                     // (the wide filter at 88.2 kHz is refused for every input)
                     assert_eq!(plan.is_ok(), ok, "x{mult} {design:?} {rate:?} {cutoff:?}");

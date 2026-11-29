@@ -62,7 +62,7 @@ pub enum UnsupportedKind {
     /// bit depth or stream feature).
     Encoding,
     /// A DSD rate the converter does not take (DSD512 and above), or a filter it does not take at
-    /// a rate (above DSD64 only the precise filter at the standard and low cutoffs).
+    /// a rate (above DSD64 only the precise filter).
     SampleRate,
     /// A channel count or layout the operation does not take.
     Channels,
