@@ -9,6 +9,10 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## Unreleased
 
+### Added
+
+- `--cutoff wide` (and `Cutoff::Wide` in the library, the cutoff option in the C interface) for DSD128 and DSD256 input, with the precise filter, at 176.4 and 352.8 kHz only (as for DSD64); at 88.2 kHz it is refused as before. At 352.8 kHz a rounding stage runs before the first F40 stage; every wide plan is proven exact by `decimator/exact.rs`. DSD64 output is unchanged (golden hashes and the identity tests with scarletbook-pcm pass as before). Still refused with a message: `--filter fast` and `--filter pysacd` (DSD64 only), and DSD512 and DSD1024 (read, not converted). See [design](docs/design.md#dsd128-and-dsd256-input).
+
 ### Fixed
 
 - Soak test: the resident-set check reads the resident set after `malloc_trim(0)` on glibc, so freed memory held in per-thread arenas no longer fails it while the live heap is flat. Documented in [Testing](docs/testing.md#soak-test).

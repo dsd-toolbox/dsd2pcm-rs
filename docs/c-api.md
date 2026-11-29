@@ -62,8 +62,7 @@ int dsd2pcm_convert_file(const char *input_path, const char *output_path,
                          dsd2pcm_file_report *report /* may be NULL */);
 ```
 
-Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter at the
-standard and low cutoffs) to a 24-bit WAV file. `options` holds the rate (88200,
+Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a 24-bit WAV file. `options` holds the rate (88200,
 176400, 352800), cutoff, filter, gain (-120 to +24 dB), `threads` (0: all cores, 1: the
 calling thread only, n: at most n threads, up to 256; values above 1 since 0.2.0; the
 output is the same with any value), `no_clobber` (0: replace an existing output, 1: refuse

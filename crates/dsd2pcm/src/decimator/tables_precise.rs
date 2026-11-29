@@ -120,11 +120,9 @@ pub(crate) const S1_X2: [i32; 80] = [
 ];
 
 /// The tap scale of [`S1_X2_WIDE`]: its taps sum to 2^30.
-#[allow(dead_code)] // until the wide DSD128/256 plans use it
 pub(crate) const Q_S1_X2_WIDE: i32 = 30;
 /// First stage for DSD128, wide filters, 5644.8 kHz, passband 80 kHz, stopbands k x 352.8 kHz +- 96 kHz, factor (1 + z^-1)^2 (1 + z^-4), integer search of 300000 annealing steps (seed 1). Length 255, taps scaled by 2^30.
 #[rustfmt::skip]
-#[allow(dead_code)] // until the wide DSD128/256 plans use it
 pub(crate) const S1_X2_WIDE: [i32; 128] = [
     56839638, 56539947, 55704873, 54324381, 52435627, 50068607, 47271837, 44094746,
     40598219, 36845457, 32903135, 28842461, 24729799, 20637149, 16623689, 12761803,
@@ -170,11 +168,9 @@ pub(crate) const S1_X4: [i32; 144] = [
 ];
 
 /// The tap scale of [`S1_X4_WIDE`]: its taps sum to 2^30.
-#[allow(dead_code)] // until the wide DSD128/256 plans use it
 pub(crate) const Q_S1_X4_WIDE: i32 = 30;
 /// First stage for DSD256, wide filters, 11289.6 kHz, passband 80 kHz, stopbands k x 352.8 kHz +- 96 kHz, factor (1 + z^-1)^2 (1 + z^-4), integer search of 1000000 annealing steps (seed 2). Length 511, taps scaled by 2^30.
 #[rustfmt::skip]
-#[allow(dead_code)] // until the wide DSD128/256 plans use it
 pub(crate) const S1_X4_WIDE: [i32; 256] = [
     28358600, 28312226, 28212272, 28034797, 27793246, 27482172, 27107744, 26668110,
     26168169, 25608123, 24992109, 24321978, 23601636, 22833765, 22022613, 21171282,
