@@ -310,6 +310,105 @@ def design_s1(m, fp, fe):
     return h[len(h) // 2:]
 
 
+def s1_stops_x(rate, fe):
+    """The stopbands of S1 for an input `rate` times DSD64's: k x 352.8 kHz +- fe, up to
+    half the input rate (4 x rate of them)."""
+    fs = FS * rate
+    return fs, [(j * R352 - fe, min(j * R352 + fe, fs / 2)) for j in range(1, 4 * rate + 1)]
+
+
+def s1_cofactor_x(rate, m, fp, fe, ds_db, dpass):
+    """`s1_cofactor` for an input `rate` times DSD64's (the idle factor is a bit pattern's:
+    the same at every rate)."""
+    fs, stops = s1_stops_x(rate, fe)
+    n = m - 2
+    k = dpass / 10 ** (-ds_db / 20)
+    bands = [(0.0, rad(fp, fs), lambda w: 1 / idle_q(w), lambda w: np.abs(idle_q(w)))]
+    for lo, hi in stops:
+        bands.append((rad(lo, fs), rad(hi, fs), lambda w: np.zeros_like(w),
+                      lambda w, k=k: k * np.abs(idle_q(w))))
+    a, _ = remez(*grid(bands, n), n)
+    return symmetric(a)
+
+
+def with_idle(half):
+    """Centre-out taps of a cofactor -> centre-out taps of S1 (the idle factor applied)."""
+    h = np.convolve(full(half), IDLE_F)
+    return h[len(h) // 2:]
+
+
+def anneal(v, ws, wp, dpass, scale, steps, seed):
+    """Randomised search on top of `improve`: simulated annealing on the largest stopband
+    error (in dB), over the same moves (one tap pair +-1 with the centre tap compensating, or
+    two tap pairs +1 and -1, which leaves the centre alone), under the same passband limit.
+    Deterministic for a seed (NumPy's legacy `RandomState`, whose stream is frozen across
+    versions). Returns the best taps seen."""
+    rng = np.random.RandomState(seed)
+    cs = cos_matrix(ws, len(v)) / scale
+    cp = cos_matrix(wp, len(v)) / scale
+    cs *= idle_q(ws)[:, None]
+    cp *= idle_q(wp)[:, None]
+    ks = np.arange(1, len(v))
+    ds = cs[:, ks] - 2 * cs[:, [0]]
+    dpp = cp[:, ks] - 2 * cp[:, [0]]
+    v = v.copy()
+    a_s = cs @ v
+    a_p = cp @ v
+    lim = max(dpass, np.abs(a_p - 1).max())
+    cur = np.abs(a_s).max()
+    best, best_v = cur, v.copy()
+    t_hi, t_lo = 0.05, 0.002  # dB
+    for step in range(steps):
+        temp = t_hi * (t_lo / t_hi) ** (step / max(steps - 1, 1))
+        i = rng.randint(len(ks))
+        d = 1 if rng.rand() < 0.5 else -1
+        if rng.rand() < 0.5:
+            j = rng.randint(len(ks))
+            if j == i:
+                continue
+            ds_move, dp_move = d * (ds[:, i] - ds[:, j]), d * (dpp[:, i] - dpp[:, j])
+        else:
+            j = None
+            ds_move, dp_move = d * ds[:, i], d * dpp[:, i]
+        if np.abs(a_p + dp_move - 1).max() > lim:
+            continue
+        new_s = a_s + ds_move
+        new = np.abs(new_s).max()
+        delta_db = 20 * np.log10(new / cur)
+        if delta_db <= 0 or rng.rand() < np.exp(-delta_db / temp):
+            a_s, a_p, cur = new_s, a_p + dp_move, new
+            v[ks[i]] += d
+            if j is None:
+                v[0] -= 2 * d
+            else:
+                v[ks[j]] -= d
+            if cur < best:
+                best, best_v = cur, v.copy()
+    return best_v
+
+
+def s1_stages_x(rate, m, fp, fe, q, ds_db, steps, seed, iters=400, pts=3000, dpass=5e-5):
+    """S1 for an input `rate` times DSD64's, in its three stages: the floating-point design,
+    the integer rounding, and the integer search (greedy, then `steps` of annealing). Each is
+    centre-out S1 taps (the first scaled arbitrarily). Also the stopbands and the rate."""
+    fs, stops = s1_stops_x(rate, fe)
+    g = s1_cofactor_x(rate, m, fp, fe, ds_db, dpass)
+    mg = len(g) // 2
+    v0 = round_to(g[mg:], 1 << (q - 3))
+    ws = stop_grid(stops, fs, pts)
+    ws = ws[np.abs(idle_q(ws)) > 1e-9]
+    wp = np.linspace(0, rad(fp, fs), 400)
+    v1 = improve(v0, ws, wp, 2e-6, float(1 << q), outer=idle_q, iters=iters)
+    if steps:
+        v1 = anneal(v1, ws, wp, 2e-6, float(1 << q), steps, seed)
+    return with_idle(g[mg:]), with_idle(v0), with_idle(v1), stops, fs
+
+
+def design_s1_x(rate, m, fp, fe, q, ds_db, steps, seed, dpass=5e-5):
+    """The taps of S1 for an input `rate` times DSD64's, centre-out."""
+    return s1_stages_x(rate, m, fp, fe, q, ds_db, steps, seed, dpass=dpass)[2]
+
+
 def design_lowpass(fp, fstop, fs, q, ds_db=78.0, dp=1e-4, even=False):
     """The shortest lowpass whose integer taps reach `ds_db` with ripple at most `dp`; with
     `even`, of even half length (a stage after an interpolation by 2 must keep its inputs'
@@ -363,6 +462,18 @@ def design():
     t["F80"] = (design_lowpass(80e3, 88.2e3, R352, 21), 21,
                 "Wide filter at 352.8 kHz for 176.4 kHz output, used twice: passband 80 kHz, "
                 "stopband from 88.2 kHz.")
+    # First stages for DSD128 and DSD256 input (tap scale 2^30: the sum of the absolute taps is
+    # 2^30.3 to 2^30.6, still under the 32-bit table limit 2^31), found by the tools/filters/
+    # explore_s1_rates.py runs of DESIGN-dsd128-256.md; the integer search ends with annealing.
+    for name, rate, m, fp, fe, ds_db, steps, seed, dpass, what in (
+        ("S1_X2", 2, 79, 40e3, 48e3, 170.0, 300_000, 1, 5e-5, "DSD128, 40 and 30 kHz filters, 5644.8 kHz, passband 40 kHz"),
+        ("S1_X2_WIDE", 2, 127, 80e3, 96e3, 170.0, 300_000, 1, 5e-5, "DSD128, wide filters, 5644.8 kHz, passband 80 kHz"),
+        ("S1_X4", 4, 143, 40e3, 48e3, 170.0, 300_000, 1, 5e-5, "DSD256, 40 and 30 kHz filters, 11289.6 kHz, passband 40 kHz"),
+        ("S1_X4_WIDE", 4, 255, 80e3, 96e3, 180.0, 1_000_000, 2, 2e-5, "DSD256, wide filters, 11289.6 kHz, passband 80 kHz"),
+    ):
+        t[name] = (design_s1_x(rate, m, fp, fe, 30, ds_db, steps, seed, dpass), 30,
+                   f"First stage for {what}, stopbands k x 352.8 kHz +- {fe / 1e3:.0f} kHz, factor "
+                   f"(1 + z^-1)^2 (1 + z^-4), integer search of {steps} annealing steps (seed {seed}).")
     return t
 
 
@@ -415,6 +526,17 @@ def report(t):
     lines = []
     for name, (v, q, _) in t.items():
         h = np.asarray(v, float) / 2**q
+        if name.startswith("S1_X"):
+            rate = 2 if name.startswith("S1_X2") else 4
+            fe, fp = (96e3, 80e3) if name.endswith("_WIDE") else (48e3, 40e3)
+            fs, stops = s1_stops_x(rate, fe)
+            st = [-20 * np.log10(np.abs(amp_half(h, stop_grid([b], fs, 20000))).max()) for b in stops]
+            rp = np.abs(amp_half(h, np.linspace(0, rad(fp, fs), 4000)) - 1).max()
+            rp20 = np.abs(amp_half(h, np.linspace(0, rad(20e3, fs), 2000)) - 1).max()
+            lines.append(f"{name}: {2*len(v)-1} taps, q {q}, worst stopband {min(st):.1f} dB, ripple {rp:.1e} "
+                         f"(to 20 kHz {rp20:.1e}), "
+                         f"sum of absolute taps 2^{np.log2(sum_abs(v)):.2f}")
+            continue
         if name.startswith("S1"):
             fe = 48e3 if name == "S1" else 96e3
             fp = 40e3 if name == "S1" else 80e3
@@ -433,6 +555,10 @@ def report(t):
     return lines
 
 
+# Tables no plan reads yet (the Rust side allows dead code for them).
+UNUSED_TABLES = ("S1_X2_WIDE", "S1_X4_WIDE")
+
+
 def tables_rs(t):
     s = ["// SPDX-License-Identifier: MIT OR Apache-2.0",
          "",
@@ -442,9 +568,13 @@ def tables_rs(t):
          ""]
     for name, (v, q, doc) in t.items():
         s.append(f"/// The tap scale of [`{name}`]: its taps sum to 2^{q}.")
+        if name in UNUSED_TABLES:
+            s.append("#[allow(dead_code)] // until the wide DSD128/256 plans use it")
         s.append(f"pub(crate) const Q_{name}: i32 = {q};")
         s.append(f"/// {doc} Length {2 * len(v) - 1}, taps scaled by 2^{q}.")
         s.append("#[rustfmt::skip]")
+        if name in UNUSED_TABLES:
+            s.append("#[allow(dead_code)] // until the wide DSD128/256 plans use it")
         body = [f"pub(crate) const {name}: [i32; {len(v)}] = ["]
         for i in range(0, len(v), 8):
             body.append("    " + " ".join(f"{int(x)}," for x in v[i:i + 8]))
@@ -458,17 +588,30 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true", help="check the committed tables (the default)")
     ap.add_argument("--write", action="store_true")
+    ap.add_argument("--write-to", metavar="PATH", help="write the generated file to PATH (not the tree) and say "
+                    "whether the committed tables are unchanged at its start")
     ap.add_argument("--report", action="store_true")
     a = ap.parse_args()
     t = design()
     for name, (v, _, _) in t.items():
         assert all(-2**31 < int(x) < 2**31 for x in v), name
+        if name.startswith("S1_X"):
+            assert sum_abs(v) < 2**31, f"{name}: S1 sums in 32 bits"
     b = bounds(t)
     if a.report:
         print("\n".join(report(t)))
         print("Largest partial sums (log2, limit 53):")
         print("\n".join("  " + x for x in b))
     text = tables_rs(t)
+    if a.write_to:
+        with open(a.write_to, "w") as f:
+            f.write(text)
+        with open(OUT) as f:
+            committed = f.read()
+        same = text.startswith(committed.rstrip("\n"))
+        print(f"wrote {a.write_to}; the committed tables are {'unchanged at its start' if same else 'CHANGED'}")
+        print("\n".join(x for x in report(t) if x.startswith("S1_X")))
+        return 0 if same else 1
     if a.write:
         with open(OUT, "w") as f:
             f.write(text)

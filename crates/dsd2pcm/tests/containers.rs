@@ -255,43 +255,127 @@ fn source_ending_early_is_an_error() {
     assert!(wav.into_inner().into_inner().len() < 1 << 20);
 }
 
-/// A DSD128 source: refused by every filter (only DSD64 is converted so far).
-struct Dsd128Source;
+/// A source of idle bytes at `mult` times DSD64's rate: `samples` per channel.
+struct IdleSource {
+    mult: u32,
+    channels: u16,
+    samples: u64,
+    sent: u64,
+}
 
-impl dsd2pcm::io::DsdRead for Dsd128Source {
+impl dsd2pcm::io::DsdRead for IdleSource {
     fn info(&self) -> dsd2pcm::io::DsdInfo {
-        dsd2pcm::io::DsdInfo::new(2, 5_644_800, 5_644_800)
+        dsd2pcm::io::DsdInfo::new(self.channels, 2_822_400 * self.mult, self.samples)
     }
-    fn read_bytes(&mut self, _max: usize, out: &mut [Vec<u8>]) -> dsd2pcm::Result<usize> {
+    fn read_bytes(&mut self, max: usize, out: &mut [Vec<u8>]) -> dsd2pcm::Result<usize> {
+        let n = (max as u64).min(self.samples.div_ceil(8) - self.sent) as usize;
         for o in out.iter_mut() {
-            o.push(0x69);
+            o.resize(o.len() + n, 0x69);
         }
-        Ok(1)
+        self.sent += n as u64;
+        Ok(n)
     }
 }
 
+/// Samples per channel of an idle conversion. Under Miri the full 12 conversions took over 90
+/// minutes on one core (CI's job limit is 45), so Miri runs a small input; the native run keeps
+/// the full one. Not a whole number of output samples at any rate, in both.
+const IDLE_SAMPLES: u64 = if cfg!(miri) { 3_001 } else { 300_001 };
+
+fn idle_convert(
+    mult: u32,
+    opts: &dsd2pcm::PcmOptions,
+) -> dsd2pcm::Result<(dsd2pcm::convert::Report, Vec<u8>)> {
+    let mut wav = dsd2pcm::wav::WavWriter::new(
+        std::io::Cursor::new(Vec::new()),
+        dsd2pcm::wav::WavFormat::I24,
+        2,
+        opts.rate.hz(),
+    )
+    .unwrap();
+    // 300000 samples: not a whole number of output samples at any rate.
+    let src = IdleSource {
+        mult,
+        channels: 2,
+        samples: IDLE_SAMPLES,
+        sent: 0,
+    };
+    let rep = dsd2pcm::convert::dsd64_to_pcm_with(Box::new(src), &mut wav, opts, &mut |_| {
+        std::ops::ControlFlow::Continue(())
+    })?;
+    wav.finish().unwrap();
+    Ok((rep, wav.into_inner().into_inner()))
+}
+
+/// DSD128 and DSD256 input converts with the precise filter at the standard and low cutoffs
+/// (idle bytes give exact zeros, and the output length is the DSD64 rule at the higher
+/// rate); every other filter and the wide cutoff are refused, and so are DSD512 and above.
 #[test]
-fn dsd128_input_is_refused_by_every_filter() {
-    for filter in [
-        dsd2pcm::Filter::Precise,
-        dsd2pcm::Filter::Fast,
-        dsd2pcm::Filter::Pysacd,
-    ] {
-        let mut wav = dsd2pcm::wav::WavWriter::new(
-            std::io::Cursor::new(Vec::new()),
-            dsd2pcm::wav::WavFormat::I24,
-            2,
-            88_200,
-        )
-        .unwrap();
-        let mut opts = dsd2pcm::PcmOptions::new(dsd2pcm::PcmRate::Hz88200);
-        opts.filter = filter;
-        let r = dsd2pcm::convert::dsd64_to_pcm(Box::new(Dsd128Source), &mut wav, &opts);
-        assert!(
-            matches!(r, Err(dsd2pcm::Error::Unsupported(_))),
-            "{filter:?}: {r:?}"
-        );
+fn dsd128_and_dsd256_input_converts_with_the_precise_filter_only() {
+    for mult in [2u32, 4] {
+        for rate in [
+            dsd2pcm::PcmRate::Hz88200,
+            dsd2pcm::PcmRate::Hz176400,
+            dsd2pcm::PcmRate::Hz352800,
+        ] {
+            for cutoff in [dsd2pcm::Cutoff::Standard, dsd2pcm::Cutoff::Low] {
+                // Under Miri: each multiple at every rate and with both cutoffs, but not every
+                // pair (88.2 kHz standard, 176.4 kHz low, 352.8 kHz standard and low).
+                if cfg!(miri)
+                    && !matches!(
+                        (rate, cutoff),
+                        (dsd2pcm::PcmRate::Hz88200, dsd2pcm::Cutoff::Standard)
+                            | (dsd2pcm::PcmRate::Hz176400, dsd2pcm::Cutoff::Low)
+                            | (dsd2pcm::PcmRate::Hz352800, _)
+                    )
+                {
+                    continue;
+                }
+                let mut opts = dsd2pcm::PcmOptions::new(rate);
+                opts.cutoff = cutoff;
+                let (rep, wav) = idle_convert(mult, &opts).unwrap();
+                let want = IDLE_SAMPLES.div_ceil(rate.decimation() * u64::from(mult));
+                assert_eq!(rep.out_samples, want, "x{mult} {rate:?} {cutoff:?}");
+                assert_eq!(rep.in_rate, 2_822_400 * mult);
+                let data =
+                    &wav[dsd2pcm::wav::header_len(dsd2pcm::wav::WavFormat::I24, 2) as usize..];
+                assert_eq!(
+                    data.len() as u64,
+                    want * 2 * 3,
+                    "x{mult} {rate:?} {cutoff:?}"
+                );
+                assert!(
+                    data.iter().all(|&b| b == 0),
+                    "idle is not silence: x{mult} {rate:?}"
+                );
+            }
+            // Refused: the other filters, and the wide cutoff.
+            for filter in [dsd2pcm::Filter::Fast, dsd2pcm::Filter::Pysacd] {
+                let mut opts = dsd2pcm::PcmOptions::new(rate);
+                opts.filter = filter;
+                let r = idle_convert(mult, &opts);
+                // (pysacd's filter at 352.8 kHz is an invalid option for every input rate)
+                let refused = match filter {
+                    dsd2pcm::Filter::Pysacd if rate == dsd2pcm::PcmRate::Hz352800 => r.is_err(),
+                    _ => matches!(r, Err(dsd2pcm::Error::Unsupported(_))),
+                };
+                assert!(refused, "x{mult} {filter:?} {rate:?} {r:?}");
+            }
+            if rate != dsd2pcm::PcmRate::Hz88200 {
+                let mut opts = dsd2pcm::PcmOptions::new(rate);
+                opts.cutoff = dsd2pcm::Cutoff::Wide;
+                let r = idle_convert(mult, &opts);
+                assert!(
+                    matches!(r, Err(dsd2pcm::Error::Unsupported(_))),
+                    "x{mult} wide {r:?}"
+                );
+            }
+        }
     }
+    // DSD512 is read but not converted.
+    let opts = dsd2pcm::PcmOptions::new(dsd2pcm::PcmRate::Hz88200);
+    let r = idle_convert(8, &opts);
+    assert!(matches!(r, Err(dsd2pcm::Error::Unsupported(_))), "{r:?}");
 }
 
 /// A 24-bit stereo WAV made by the crate's writer with `frames` frames.

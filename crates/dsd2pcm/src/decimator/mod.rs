@@ -26,7 +26,7 @@ pub(crate) use dispatch::Isa;
 #[doc(hidden)]
 pub use dispatch::{simd_level, with_simd_level, SimdLevel};
 
-use crate::error::{ArgumentKind, Error, Result};
+use crate::error::{ArgumentKind, Error, Result, UnsupportedKind};
 
 /// The idle pattern of Super Audio CD: DSD silence, and the input beyond the ends.
 pub const IDLE: u8 = 0x69;
@@ -152,6 +152,10 @@ enum S1Kind {
     FastWide,
     Precise,
     PreciseWide,
+    /// The precise filter's S1 for DSD128 input (40 and 30 kHz filters).
+    X2,
+    /// The same for DSD256 input.
+    X4,
 }
 
 impl S1Kind {
@@ -162,6 +166,26 @@ impl S1Kind {
         S1Kind::Precise,
         S1Kind::PreciseWide,
     ];
+
+    /// The S1 of `design` and `cutoff` for an input `mult` times DSD64's (1, 2 or 4): the
+    /// precise filter at the standard and low cutoffs for 2 and 4; none for the rest.
+    fn of_in(design: Design, cutoff: Cutoff, mult: usize) -> Option<S1Kind> {
+        match (mult, design, cutoff == Cutoff::Wide) {
+            (1, ..) => Some(S1Kind::of(design, cutoff)),
+            (2, Design::Precise, false) => Some(S1Kind::X2),
+            (4, Design::Precise, false) => Some(S1Kind::X4),
+            _ => None,
+        }
+    }
+
+    /// The tap scale of S1: its taps sum to 2^q.
+    fn q(self) -> i32 {
+        match self {
+            S1Kind::X2 => tables_precise::Q_S1_X2,
+            S1Kind::X4 => tables_precise::Q_S1_X4,
+            _ => tables_precise::Q_S1,
+        }
+    }
 
     fn of(design: Design, cutoff: Cutoff) -> S1Kind {
         match (design, cutoff == Cutoff::Wide) {
@@ -179,18 +203,20 @@ impl S1Kind {
             S1Kind::FastWide => &tables::S1_WIDE,
             S1Kind::Precise => &tables_precise::S1,
             S1Kind::PreciseWide => &tables_precise::S1_WIDE,
+            S1Kind::X2 => &tables_precise::S1_X2,
+            S1Kind::X4 => &tables_precise::S1_X4,
         }
     }
 
     /// Its paired tables (`lanes`), built once.
     fn pair(self) -> &'static lanes::S1Pair {
-        static PAIRS: [OnceLock<lanes::S1Pair>; 4] = [const { OnceLock::new() }; 4];
+        static PAIRS: [OnceLock<lanes::S1Pair>; 6] = [const { OnceLock::new() }; 6];
         PAIRS[self as usize].get_or_init(|| pair(self.half()))
     }
 
     /// Its tables in `layout`, built once.
     fn lut(self, layout: S1Layout) -> &'static Lut {
-        static LUTS: [[OnceLock<Lut>; 2]; 4] = [const { [const { OnceLock::new() }; 2] }; 4];
+        static LUTS: [[OnceLock<Lut>; 2]; 6] = [const { [const { OnceLock::new() }; 2] }; 6];
         LUTS[self as usize][layout as usize].get_or_init(|| lut(self.half(), layout))
     }
 }
@@ -422,6 +448,9 @@ pub(crate) struct Plan {
     ops: Vec<Op>,
     /// Bytes per output.
     k: i64,
+    /// The input's multiple of DSD64's rate (1, 2 or 4): S1's outputs are `mult` bytes
+    /// apart, S1 output `i` being centred on byte `mult i`.
+    mult: usize,
     /// Outputs per pass (even, a multiple of `PAD`).
     pass: usize,
     /// The bytes that outputs `0` and `1` need: `win.0 .. win.0 + win.1`.
@@ -459,7 +488,7 @@ fn fast_ops(rate: PcmRate, cutoff: Cutoff) -> Vec<Op> {
 /// The precise filter's stages after S1 for `rate` and `cutoff` (see `tables_precise`):
 /// the prefilter `P` takes S1's finer grid back to 2^26, and every sharp filter runs twice,
 /// so that each stopband is the sum of two in dB.
-fn precise_ops(rate: PcmRate, cutoff: Cutoff) -> Vec<Op> {
+fn precise_ops(rate: PcmRate, cutoff: Cutoff, q1: i32) -> Vec<Op> {
     use tables_precise as t;
     // A stage with taps `h` (summing to 2^q) on samples on the grid 2^`grid`, rounded to
     // the 2^26 grid.
@@ -489,7 +518,7 @@ fn precise_ops(rate: PcmRate, cutoff: Cutoff) -> Vec<Op> {
                 }
             };
             let mut ops = vec![
-                Op::Fir1(sym(&t::P, t::Q_P, t::Q_S1)),
+                Op::Fir1(sym(&t::P, t::Q_P, q1)),
                 Op::Dec2(hb()),
                 Op::Fir1(f()),
             ];
@@ -513,18 +542,35 @@ impl Plan {
     }
 
     pub(crate) fn with_design(rate: PcmRate, cutoff: Cutoff, design: Design) -> Result<Plan> {
+        Plan::with_design_in(rate, cutoff, design, 1)
+    }
+
+    /// The plan for an input `mult` times DSD64's rate (1, 2 or 4).
+    pub(crate) fn with_design_in(
+        rate: PcmRate,
+        cutoff: Cutoff,
+        design: Design,
+        mult: usize,
+    ) -> Result<Plan> {
         if (cutoff, rate) == (Cutoff::Wide, PcmRate::Hz88200) {
             return Err(Error::invalid(
                 ArgumentKind::Filter,
                 "the wide filter is not available at 88.2 kHz",
             ));
         }
+        let Some(kind) = S1Kind::of_in(design, cutoff, mult) else {
+            let why = if design != Design::Precise {
+                "only the precise filter converts DSD128 and DSD256"
+            } else {
+                "the wide filter is not available for DSD128 and DSD256 yet"
+            };
+            return Err(Error::unsupported(UnsupportedKind::SampleRate, why));
+        };
         let isa = Isa::current();
-        let kind = S1Kind::of(design, cutoff);
         let lut = S1Src::new(kind, dispatch::s1_layout(isa));
         let mut ops = match design {
             Design::Fast => fast_ops(rate, cutoff),
-            Design::Precise => precise_ops(rate, cutoff),
+            Design::Precise => precise_ops(rate, cutoff, kind.q()),
         };
         debug_assert!(ops.len() <= MAX_OPS);
         // An interpolation's outputs start at an even index (`Op::need`): a stage after it
@@ -535,9 +581,12 @@ impl Plan {
             _ => true,
         }));
         exact::prove(kind.half(), &mut ops);
-        let k = (rate.decimation() / 8) as i64;
+        let k = (rate.decimation() / 8 * mult as u64) as i64;
         let pass = (PASS_BYTES / k as usize).div_ceil(PAD) * PAD;
-        let lanes = (dispatch::lanes_level(isa)
+        // Only DSD64 input runs in lanes and with paired tables so far: the longer windows
+        // of DSD128 and DSD256 take the ordered kernels.
+        let lanes = (mult == 1
+            && dispatch::lanes_level(isa)
             && ops.iter().all(|op| match op {
                 Op::Fir1(s) | Op::Dec2(s) | Op::Interp2(s) => lanes::takes(s),
             }))
@@ -547,6 +596,7 @@ impl Plan {
             isa,
             ops,
             k,
+            mult,
             pass,
             win: (0, 0),
             lanes,
@@ -587,8 +637,8 @@ impl Plan {
     fn byte_range(&self, out: (i64, usize), pad: bool) -> (i64, usize) {
         let (s, n) = self.levels(out, pad)[0];
         let n = if pad { n.div_ceil(PAD) * PAD } else { n };
-        let b = self.lut.bytes;
-        (s - (b / 2) as i64, n + b - 1)
+        let (b, m) = (self.lut.bytes, self.mult);
+        (m as i64 * s - (b / 2) as i64, m * n + b - m)
     }
 
     /// The first byte that output `o` (even) or later outputs need.
@@ -719,7 +769,7 @@ impl Plan {
         (lo, (hi - lo) as usize)
     }
 
-    /// Bytes per output (4, 2 or 1).
+    /// Bytes per output (4, 2 or 1 for DSD64 input; `mult` times that above it).
     pub(crate) fn bytes_per_output(&self) -> i64 {
         self.k
     }
@@ -912,7 +962,7 @@ impl Plan {
                         .map_or(0, |c| c.reuse(bytes, p0, self.lut.bytes, false, a, &mut []));
                     pair.run(self.lut, &bytes[from..], &mut lanes::Flat(&mut a[from..]));
                 }
-                _ => dispatch::s1(self.isa, self.lut.get(), bytes, 0, 1, a),
+                _ => dispatch::s1(self.isa, self.lut.get(), bytes, 0, self.mult, a),
             }
         }
         for (k, op) in self.ops.iter().enumerate() {
@@ -954,8 +1004,9 @@ impl Plan {
                         even.resize(np + 2 * e, 0.0);
                         odd.resize(np + 2 * o, 0.0);
                         if k == 0 {
-                            dispatch::s1(self.isa, self.lut.get(), bytes, de, 2, even);
-                            dispatch::s1(self.isa, self.lut.get(), bytes, dodd, 2, odd);
+                            let (mu, lut) = (self.mult, self.lut.get());
+                            dispatch::s1(self.isa, lut, bytes, mu * de, 2 * mu, even);
+                            dispatch::s1(self.isa, lut, bytes, mu * dodd, 2 * mu, odd);
                         } else {
                             every_other(&a[de..], even);
                             every_other(&a[dodd..], odd);
@@ -1118,7 +1169,13 @@ impl Decimator {
 /// Number of PCM samples per channel for `dsd_samples` DSD64 samples: one per started
 /// group of `decimation` input samples.
 pub fn output_len(dsd_samples: u64, rate: PcmRate) -> u64 {
-    dsd_samples.div_ceil(rate.decimation())
+    output_len_in(dsd_samples, rate, 1)
+}
+
+/// [`output_len`] for an input `mult` times DSD64's rate (1, 2 or 4): one per started group
+/// of `mult` times `decimation` input samples.
+pub(crate) fn output_len_in(dsd_samples: u64, rate: PcmRate, mult: usize) -> u64 {
+    dsd_samples.div_ceil(rate.decimation() * mult as u64)
 }
 
 /// Rounds samples on the 2^26 grid times `gain` to 24 bits (half to even), clamped; appends
@@ -1321,10 +1378,11 @@ mod tests {
             let m = (half.len() - 1) as i64;
             return (a..a + n as i64)
                 .map(|b| {
-                    // Sample `8 b` is the centre; taps at offsets -m ..= m.
+                    // Sample `8 mult b` (the first of byte `mult b`) is the centre; taps at
+                    // offsets -m ..= m.
                     (-m..=m)
                         .map(|t| {
-                            let i = 8 * b + t;
+                            let i = 8 * plan.mult as i64 * b + t;
                             let bit = (byte(i.div_euclid(8)).unwrap_or(IDLE)
                                 >> (7 - i.rem_euclid(8)))
                                 & 1;
@@ -1426,6 +1484,109 @@ mod tests {
                     let want = reference(&plan, half, &src, plan.ops.len(), o0, n);
                     let got: Vec<i128> = sc.a[..n].iter().map(|&v| v as i128).collect();
                     assert!(got == want, "{level:?} {design:?} {rate:?} {cutoff:?}");
+                }
+            }
+        }
+    }
+
+    /// The plans for DSD128 and DSD256 input (the precise filter at the standard and low
+    /// cutoffs) give the samples of their definition ([`reference`]) at every level: S1
+    /// centred on byte `mult i`, its window and stride, and the stages after it, in integers.
+    #[test]
+    fn high_rate_plans_match_reference() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        // Under Miri this took over 120 minutes on one core (the job's limit is 60): a short
+        // input, the generic level and two plans, one for each multiple and cutoff.
+        let len: usize = if cfg!(miri) { 1300 } else { 5000 };
+        let (ones, idle) = if cfg!(miri) {
+            (160..250, 390..470)
+        } else {
+            (600..900, 1500..1800)
+        };
+        let src: Vec<u8> = (0..len)
+            .map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                if ones.contains(&i) {
+                    0xFF
+                } else if idle.contains(&i) {
+                    IDLE
+                } else {
+                    seed as u8
+                }
+            })
+            .collect();
+        let levels = SimdLevel::available();
+        let levels = if cfg!(miri) {
+            &levels[..1]
+        } else {
+            &levels[..]
+        };
+        for &level in levels {
+            for mult in [2, 4] {
+                for (rate, cutoff) in ALL.into_iter().filter(|&(_, c)| c != Cutoff::Wide) {
+                    // Under Miri: x2 at 88.2 kHz standard, x4 at 352.8 kHz low.
+                    if cfg!(miri)
+                        && !matches!(
+                            (mult, rate, cutoff),
+                            (2, PcmRate::Hz88200, Cutoff::Standard)
+                                | (4, PcmRate::Hz352800, Cutoff::Low)
+                        )
+                    {
+                        continue;
+                    }
+                    let plan = with_simd_level(level, || {
+                        Plan::with_design_in(rate, cutoff, Design::Precise, mult)
+                    })
+                    .unwrap()
+                    .unwrap();
+                    let kind = S1Kind::of_in(Design::Precise, cutoff, mult).unwrap();
+                    let k = plan.bytes_per_output();
+                    // From before the input to past its end.
+                    let (o0, n) = ((-400 / k) & !1, (((len as i64 + 400) / k) as usize) & !1);
+                    let mut sc = Scratch::default();
+                    plan.pass_run(&src, 0, o0, n, &mut sc);
+                    let want = reference(&plan, kind.half(), &src, plan.ops.len(), o0, n);
+                    let got: Vec<i128> = sc.a[..n].iter().map(|&v| v as i128).collect();
+                    assert!(got == want, "{level:?} x{mult} {rate:?} {cutoff:?}");
+                }
+            }
+        }
+    }
+
+    /// The plans for DSD128 and DSD256 input are proven exact, as the others: S1's sums stay
+    /// below 2^31, and every product and partial sum of every later stage below 2^53, at
+    /// S1's tap scale of 2^30; so every stage is fused and the output cannot depend on the
+    /// summation order. Also the refusals: only the precise filter at the standard and low
+    /// cutoffs takes DSD128 and DSD256 input so far.
+    #[test]
+    fn high_rate_plans_are_exact_and_refuse_the_rest() {
+        for mult in [2, 4] {
+            for (rate, cutoff) in ALL.into_iter().filter(|&(_, c)| c != Cutoff::Wide) {
+                let plan = Plan::with_design_in(rate, cutoff, Design::Precise, mult).unwrap();
+                let half = S1Kind::of_in(Design::Precise, cutoff, mult).unwrap().half();
+                let s1 = exact::s1_bound(half);
+                assert!(s1 < i32::MAX as u128, "S1 bound {s1}");
+                let mut x = s1;
+                for op in &plan.ops {
+                    let (sum, out) = exact::stage(op, x)
+                        .unwrap_or_else(|| panic!("x{mult} {rate:?} {cutoff:?}: {op:?} not exact"));
+                    assert!(sum < exact::LIMIT);
+                    assert!(
+                        sym(op).fused,
+                        "x{mult} {rate:?} {cutoff:?}: {op:?} not fused"
+                    );
+                    x = out;
+                }
+                assert!(16 * x < exact::LIMIT);
+            }
+            for (rate, cutoff) in ALL {
+                for design in DESIGNS {
+                    let ok = design == Design::Precise && cutoff != Cutoff::Wide;
+                    let plan = Plan::with_design_in(rate, cutoff, design, mult);
+                    // (the wide filter at 88.2 kHz is refused for every input)
+                    assert_eq!(plan.is_ok(), ok, "x{mult} {design:?} {rate:?} {cutoff:?}");
                 }
             }
         }
