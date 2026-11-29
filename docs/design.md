@@ -122,8 +122,8 @@ filter.
 
 ## DSD128 and DSD256 input
 
-The precise filter converts DSD128 and DSD256 input at the standard and 30 kHz cutoffs and at
-the same three output rates (the decimation from the input rate is 2 and 4 times DSD64's).
+The precise filter converts DSD128 and DSD256 input at every cutoff (standard, 30 kHz and wide,
+the wide one at 176.4 and 352.8 kHz only) and at the same three output rates (the decimation from the input rate is 2 and 4 times DSD64's).
 Only the first stage S1 differs: it decimates the bit stream to 352.8 kHz by table lookup as
 for DSD64, every second (DSD128) or fourth (DSD256) byte, with a longer window; the stages
 after it, and so the output rates, cutoffs and the exact-integer arithmetic, are those of
@@ -155,8 +155,13 @@ largest deviation from unit gain up to 40 kHz.)
 - **Kernels.** DSD128 and DSD256 input runs the ordered kernels only (no lanes, paired tables
   or carry) so far, and S1's generic window path for the 20- and 36-byte windows; speed has
   not been measured.
-- **Not offered (yet):** the fast and pysacd filters (their design is DSD64's), the wide
-  cutoff, and DSD512 and DSD1024 (which the readers accept). The passband of the composite
+- **The wide cutoff** has its own S1 tables for each input rate (`S1_X2_WIDE`, `S1_X4_WIDE`,
+  also scaled by 2^30). At 176.4 kHz the plan is DSD64's. At 352.8 kHz the first F40 stage,
+  run on S1's finer grid, would have a partial sum bound of 2^53.49, past the exactness limit
+  of 2^53, so a one-tap stage first rounds S1's output (half to even) to the 2^26 grid, as
+  every stage's output is, and the two F40 stages run on that grid. The exactness test
+  proves the bound for each of these plans.
+- **Not offered (yet):** the fast and pysacd filters (their design is DSD64's), and DSD512 and DSD1024 (which the readers accept). The passband of the composite
   filters at these input rates has not been measured; a 1260 Hz tone at 0.4 of full modulation
   comes out within 0.3 % of its level at every output rate and cutoff, as for DSD64 (a test).
 

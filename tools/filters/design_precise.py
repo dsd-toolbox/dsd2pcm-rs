@@ -556,7 +556,7 @@ def report(t):
 
 
 # Tables no plan reads yet (the Rust side allows dead code for them).
-UNUSED_TABLES = ("S1_X2_WIDE", "S1_X4_WIDE")
+UNUSED_TABLES = ()
 
 
 def tables_rs(t):

@@ -307,9 +307,9 @@ fn idle_convert(
     Ok((rep, wav.into_inner().into_inner()))
 }
 
-/// DSD128 and DSD256 input converts with the precise filter at the standard and low cutoffs
-/// (idle bytes give exact zeros, and the output length is the DSD64 rule at the higher
-/// rate); every other filter and the wide cutoff are refused, and so are DSD512 and above.
+/// DSD128 and DSD256 input converts with the precise filter at every cutoff (idle bytes give
+/// exact zeros, and the output length is the DSD64 rule at the higher rate); every other filter
+/// is refused, and so are DSD512 and above.
 #[test]
 fn dsd128_and_dsd256_input_converts_with_the_precise_filter_only() {
     for mult in [2u32, 4] {
@@ -318,15 +318,23 @@ fn dsd128_and_dsd256_input_converts_with_the_precise_filter_only() {
             dsd2pcm::PcmRate::Hz176400,
             dsd2pcm::PcmRate::Hz352800,
         ] {
-            for cutoff in [dsd2pcm::Cutoff::Standard, dsd2pcm::Cutoff::Low] {
-                // Under Miri: each multiple at every rate and with both cutoffs, but not every
-                // pair (88.2 kHz standard, 176.4 kHz low, 352.8 kHz standard and low).
+            for cutoff in [
+                dsd2pcm::Cutoff::Standard,
+                dsd2pcm::Cutoff::Low,
+                dsd2pcm::Cutoff::Wide,
+            ] {
+                if cutoff == dsd2pcm::Cutoff::Wide && rate == dsd2pcm::PcmRate::Hz88200 {
+                    continue; // the wide filter needs 176.4 or 352.8 kHz
+                }
+                // Under Miri: each multiple at every rate and with every cutoff, but not every
+                // pair (88.2 kHz standard, 176.4 kHz low, 352.8 kHz low and wide).
                 if cfg!(miri)
                     && !matches!(
                         (rate, cutoff),
                         (dsd2pcm::PcmRate::Hz88200, dsd2pcm::Cutoff::Standard)
                             | (dsd2pcm::PcmRate::Hz176400, dsd2pcm::Cutoff::Low)
-                            | (dsd2pcm::PcmRate::Hz352800, _)
+                            | (dsd2pcm::PcmRate::Hz352800, dsd2pcm::Cutoff::Low)
+                            | (dsd2pcm::PcmRate::Hz352800, dsd2pcm::Cutoff::Wide)
                     )
                 {
                     continue;
@@ -349,7 +357,7 @@ fn dsd128_and_dsd256_input_converts_with_the_precise_filter_only() {
                     "idle is not silence: x{mult} {rate:?}"
                 );
             }
-            // Refused: the other filters, and the wide cutoff.
+            // Refused: the other filters.
             for filter in [dsd2pcm::Filter::Fast, dsd2pcm::Filter::Pysacd] {
                 let mut opts = dsd2pcm::PcmOptions::new(rate);
                 opts.filter = filter;
@@ -360,15 +368,6 @@ fn dsd128_and_dsd256_input_converts_with_the_precise_filter_only() {
                     _ => matches!(r, Err(dsd2pcm::Error::Unsupported(_))),
                 };
                 assert!(refused, "x{mult} {filter:?} {rate:?} {r:?}");
-            }
-            if rate != dsd2pcm::PcmRate::Hz88200 {
-                let mut opts = dsd2pcm::PcmOptions::new(rate);
-                opts.cutoff = dsd2pcm::Cutoff::Wide;
-                let r = idle_convert(mult, &opts);
-                assert!(
-                    matches!(r, Err(dsd2pcm::Error::Unsupported(_))),
-                    "x{mult} wide {r:?}"
-                );
             }
         }
     }

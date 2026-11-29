@@ -1,4 +1,4 @@
-//! DSD128 and DSD256 input (the precise filter at the standard and low cutoffs).
+//! DSD128 and DSD256 input (the precise filter, every cutoff).
 //!
 //! The decimator's plans for these rates are checked against their definition in integers
 //! in `decimator` (`high_rate_plans_match_reference`); this file checks what that cannot:
@@ -102,7 +102,10 @@ fn amplitude(x: &[f64], fs: f64, freq: f64, a: usize, b: usize) -> f64 {
 fn a_tone_keeps_its_level() {
     let (freq, amp) = (1260u32, 0.4);
     for rate in [PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800] {
-        for cutoff in [Cutoff::Standard, Cutoff::Low] {
+        for cutoff in [Cutoff::Standard, Cutoff::Low, Cutoff::Wide] {
+            if cutoff == Cutoff::Wide && rate == PcmRate::Hz88200 {
+                continue; // the wide filter needs 176.4 or 352.8 kHz
+            }
             for mult in [1u32, 2, 4] {
                 let bits = tone(2_822_400 * mult, freq, amp, 60);
                 let file = dsf(mult, &[bits.clone(), bits]);
@@ -165,7 +168,10 @@ fn whole_conversions_are_the_same_everywhere_and_match_the_golden_hashes() {
                 &noise(channels, 6000, 0x9E37_79B9_7F4A_7C15 ^ u64::from(mult)),
             );
             for rate in [PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800] {
-                for cutoff in [Cutoff::Standard, Cutoff::Low] {
+                for cutoff in [Cutoff::Standard, Cutoff::Low, Cutoff::Wide] {
+                    if cutoff == Cutoff::Wide && rate == PcmRate::Hz88200 {
+                        continue; // the wide filter needs 176.4 or 352.8 kHz
+                    }
                     let mut hashes = Vec::new();
                     for level in SimdLevel::available() {
                         for threads in [Threads::Single, Threads::All] {
@@ -204,29 +210,37 @@ fn whole_conversions_are_the_same_everywhere_and_match_the_golden_hashes() {
 /// Golden hashes of the conversions above, computed on this tree (`HIGH_RATE_PRINT=1 cargo test
 /// -p dsd2pcm --test high_rate whole -- --nocapture` prints them); the same at every SIMD level and
 /// thread count. DSD64's are in `golden_files.rs` and must not move.
-const GOLDEN: [&str; 24] = [
+const GOLDEN: [&str; 32] = [
     "x2 2ch 88200 Standard: 7e8bf2d68580ed1978d29e090f6fde0fca30de0b684e88a31082188249989971",
     "x2 2ch 88200 Low: a6b43db788b0f097740c2e36dd442cdc7f9b3f46b6b3e98c3c2c24769a4e2bd7",
     "x2 2ch 176400 Standard: 35e7b06853b347f43b50edafc02e48091fc24b972a3cae47d92e5f463c345b87",
     "x2 2ch 176400 Low: 96aaec5c819f5fa05bf4a0c53fa1848b25fef6d1ac67dffc5198f4aa59a84873",
+    "x2 2ch 176400 Wide: 8396154b968b5adf1cd5bee26c9f3608b0a963ec6733f78535b6e4cfbf4641f2",
     "x2 2ch 352800 Standard: a8af63e27a9bf6929ff69e44e45e3247b2be9d8b657aa165e1bcf55e30df9133",
     "x2 2ch 352800 Low: c63d6c9ebccbd7cee031df66eac21254769fda5fbc0e2306a0dad6732c2c35f6",
+    "x2 2ch 352800 Wide: e906a7470475851993419e176f1ecc388f4f8338370065281907f0a0d3fc3b41",
     "x2 6ch 88200 Standard: 3729fdda6d672b8e952bee0d127ceea0fbebe9a0f7a1887ace121ce2bb8d4a49",
     "x2 6ch 88200 Low: 1f39ea0e742679a697fbee6531dec2e2a9f9eb75bae0f46af56eb5fde08042a4",
     "x2 6ch 176400 Standard: 08bcb399b5e5824f286e5be8312c2e1082b39a2945df8b7ae1d4e81bfd0629c9",
     "x2 6ch 176400 Low: 4e946e672a9c148465a83fb859f92096bbe1e142d7b495b56207cb352ba21b34",
+    "x2 6ch 176400 Wide: 6f386d107cab4e3fa24130657f4a003d5ea732373239682e5dadf5ce029c8138",
     "x2 6ch 352800 Standard: eebfc6c9e3b1e99abc14400b9119711ff1d6a706393edbfbbc4f86c7c2543ae5",
     "x2 6ch 352800 Low: 7d29ba47874937a7c29d815b488fbabf9c48037e0242d07c37ee7052c792aa62",
+    "x2 6ch 352800 Wide: 5e45979e279e6733a71a83c8e9aa3572bacbad5b177bbdaf61ae41cc2d9685db",
     "x4 2ch 88200 Standard: 2f9529c20adac881070829deb07d37e2369a5f087c8ea8146c8b7338d31ef437",
     "x4 2ch 88200 Low: e42f01d0d816711edb0cdbfab8bed36263d2e40dfe92878b4d78c25383f55553",
     "x4 2ch 176400 Standard: 9a4bd6ee331883d8464166ef739e5ed01bdeaedd680952359fe682b330a9d506",
     "x4 2ch 176400 Low: 472591a3b942e00e2ba3787faa11947ac7e2c1c6be9c18122c622f1f418a4d5d",
+    "x4 2ch 176400 Wide: d17154da6e615e3584ddf6426e9e10ff5ecfa12afa2ff5943fc967cad9123bce",
     "x4 2ch 352800 Standard: 02475b2740b06ffe1b5a71b533c16cc7b1bc2308ed590db5d4a7bfd14c218963",
     "x4 2ch 352800 Low: 277709b9e6c98a373fd8fd478340f36414ec7910461174ff2fd61c42804a5cef",
+    "x4 2ch 352800 Wide: c21ecbaf89465dee3f21cecf984988924079098de80ead0f47b06251d61af0e2",
     "x4 6ch 88200 Standard: a811f7c39e226471e8615851ebaaf0e734ffb6b4406bf03a53bd2a26417c7bf3",
     "x4 6ch 88200 Low: 7f7ddb133ccf236e209da85d294527afe4bef356eca99ef2e4f461df1718af3f",
     "x4 6ch 176400 Standard: 981780fd33a91ffa4c0e2b959b8e6972b81760fdb354758751ddce41d32fd6c1",
     "x4 6ch 176400 Low: 160e9fcf36a0f271c1b0c4c35d9bedb93eac7ceb84605ac390232b4c03ba9ff6",
+    "x4 6ch 176400 Wide: dc66c6df638f9ade8eb1f54093f4425875df6a5c5b13ebc7ecdeef444454f227",
     "x4 6ch 352800 Standard: ed28c250a4882b242efdeedbdf0b9563bffac244652aa15f85db06babdb24097",
     "x4 6ch 352800 Low: b82101d75d4a71db0f490db28ff87ca667f137ac194d7bf68c5eba317faabf76",
+    "x4 6ch 352800 Wide: 2ae05a41e3be8e163b0cafcc728a0237d5551ae5674df17a7f387cce219208c3",
 ];

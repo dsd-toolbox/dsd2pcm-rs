@@ -205,8 +205,8 @@ pub fn open_input(path: &Path) -> Result<Input> {
     }
 }
 
-/// Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter at
-/// the standard and low cutoffs) to a 24-bit WAV file. The output is written to a
+/// Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a
+/// 24-bit WAV file. The output is written to a
 /// temporary file and renamed into place on success; see [`convert_file_with`].
 pub fn convert_file(input: &Path, output: &Path, opts: &PcmOptions) -> Result<Report> {
     convert_file_with(input, output, opts, &mut |_| ControlFlow::Continue(()))
@@ -514,7 +514,7 @@ fn input_mult(rate: u32) -> Result<usize> {
 }
 
 /// [`check_options`] for an input `mult` times DSD64's rate: above DSD64 only the precise
-/// filter at the standard and low cutoffs converts so far.
+/// filter converts so far.
 fn check_options_in(opts: &PcmOptions, mult: usize) -> Result<()> {
     if mult > 1 && opts.filter == Filter::Pysacd {
         return Err(Error::unsupported(

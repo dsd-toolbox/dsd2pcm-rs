@@ -12,10 +12,10 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 ### Added
 
 - DSD128 and DSD256 input converts to PCM (DSF and DFF, the command-line tool, the library and the
-  C interface): with the precise filter at the standard and 30 kHz cutoffs, at 88.2, 176.4 and
-  352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
+  C interface): with the precise filter at the 40 kHz (default), 30 kHz and wide cutoffs, at 88.2, 176.4 and
+  352.8 kHz (the wide cutoff at 176.4 and 352.8 kHz only, as for DSD64). The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
   its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
-  only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
+  only), and DSD512 and DSD1024 (still read, not converted); each is refused with
   a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
 
 ### Fixed
