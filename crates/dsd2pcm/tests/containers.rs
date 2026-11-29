@@ -277,6 +277,11 @@ impl dsd2pcm::io::DsdRead for IdleSource {
     }
 }
 
+/// Samples per channel of an idle conversion. Under Miri the full 12 conversions took over 90
+/// minutes on one core (CI's job limit is 45), so Miri runs a small input; the native run keeps
+/// the full one. Not a whole number of output samples at any rate, in both.
+const IDLE_SAMPLES: u64 = if cfg!(miri) { 3_001 } else { 300_001 };
+
 fn idle_convert(
     mult: u32,
     opts: &dsd2pcm::PcmOptions,
@@ -292,7 +297,7 @@ fn idle_convert(
     let src = IdleSource {
         mult,
         channels: 2,
-        samples: 300_001,
+        samples: IDLE_SAMPLES,
         sent: 0,
     };
     let rep = dsd2pcm::convert::dsd64_to_pcm_with(Box::new(src), &mut wav, opts, &mut |_| {
@@ -314,10 +319,22 @@ fn dsd128_and_dsd256_input_converts_with_the_precise_filter_only() {
             dsd2pcm::PcmRate::Hz352800,
         ] {
             for cutoff in [dsd2pcm::Cutoff::Standard, dsd2pcm::Cutoff::Low] {
+                // Under Miri: each multiple at every rate and with both cutoffs, but not every
+                // pair (88.2 kHz standard, 176.4 kHz low, 352.8 kHz standard and low).
+                if cfg!(miri)
+                    && !matches!(
+                        (rate, cutoff),
+                        (dsd2pcm::PcmRate::Hz88200, dsd2pcm::Cutoff::Standard)
+                            | (dsd2pcm::PcmRate::Hz176400, dsd2pcm::Cutoff::Low)
+                            | (dsd2pcm::PcmRate::Hz352800, _)
+                    )
+                {
+                    continue;
+                }
                 let mut opts = dsd2pcm::PcmOptions::new(rate);
                 opts.cutoff = cutoff;
                 let (rep, wav) = idle_convert(mult, &opts).unwrap();
-                let want = 300_001u64.div_ceil(rate.decimation() * u64::from(mult));
+                let want = IDLE_SAMPLES.div_ceil(rate.decimation() * u64::from(mult));
                 assert_eq!(rep.out_samples, want, "x{mult} {rate:?} {cutoff:?}");
                 assert_eq!(rep.in_rate, 2_822_400 * mult);
                 let data =
