@@ -242,23 +242,17 @@ def github_state(runs, combined):
     return ("running" if running or not runs else "ok"), []
 
 
-def github_checks(public, sha, token=None):
-    """Public GitHub API without a token (60 requests an hour per address; called only once the internal gate is green, so a few a day). ('absent', []) when the commit is not public."""
-    base = os.environ.get("GITHUB_API", "https://api.github.com")
-    def get(p):
-        rq = urllib.request.Request(base + p, headers={"Accept": "application/vnd.github+json", "User-Agent": "product-pipeline", **({"Authorization": "Bearer " + token} if token else {})})
-        try:
-            with urllib.request.urlopen(rq, timeout=30) as r:
-                return r.status, json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            return e.code, None
-    c, j = get("/repos/%s/commits/%s/check-runs?per_page=100" % (public, sha))
-    if c in (404, 422):
+def github_from_status(statuses):
+    """The mirror (venus, with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the commit status `github-checks` here
+    (the lab's runners share one address and the unauthenticated GitHub limit is 60 an hour for all of it). -> (state, names)"""
+    cur = None
+    for s in sorted(statuses, key=lambda x: x["id"]):
+        if s["context"] == "github-checks":
+            cur = s
+    if cur is None:
         return "absent", []
-    if c != 200:
-        raise RuntimeError("GitHub API %s" % c)
-    c2, st = get("/repos/%s/commits/%s/status" % (public, sha))
-    return github_state(j.get("check_runs", []), st or {})
+    d = {"success": "ok", "pending": "running"}.get(cur["status"], "red")
+    return d, ([x.strip() for x in cur.get("description", "").split(":", 1)[-1].split(",") if x.strip()] if d == "red" else [])
 
 
 # ---- Forgejo API ------------------------------------------------------------------------------------
@@ -374,9 +368,7 @@ def cmd_tag(env, major=False):
     for s in sorted(st, key=lambda s: s["id"]):
         if s["context"] == gate:
             verdict = s["status"]
-    gh = None
-    if verdict == "success" and cfg.get("public"):
-        gh = github_checks(cfg["public"], tip)
+    gh = github_from_status(st) if cfg.get("public") else None
     action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh)
     print(action, detail, "(tip %s)" % tip[:8])
     if env.get("DRY"):
