@@ -1,0 +1,32 @@
+# Reads untrusted audio files (DSF, DFF, WAV, FLAC) and command-line paths
+crates/dsd2pcm/src/dsf.rs         # DSF reader
+crates/dsd2pcm/src/dff.rs         # DFF (DSDIFF) reader
+crates/dsd2pcm/src/wav.rs         # WAV reader and writer
+crates/dsd2pcm/src/flac.rs        # FLAC reader/writer
+crates/dsd2pcm/src/decimator/dispatch.rs   # the crate's only unsafe code: CPU-feature (SIMD) dispatch; 44 unsafe
+crates/dsd2pcm-cli/src/**         # the command-line tool: paths, no-clobber, signals; 1 unsafe (Windows)
+# The C library (memory-unsafe boundary used by other programs)
+crates/dsd2pcm-capi/src/**        # C interface; 57 unsafe in non-test code (ffi.rs 55, lib.rs 2), 64 more in tests
+crates/dsd2pcm-capi/build.rs      # runs at build time
+# Release artefacts users install (publishing and signature check)
+.github/scripts/check-macos-signature.sh # checks the Apple signature
+.github/scripts/publish-crates.sh # publishes to crates.io
+# Promises to users
+SECURITY.md                       # supported versions, scope, reporting
+# DECISION 2 (pipeline files): delete this block if a separate rule already reviews pipeline changes
+.github/scripts/pack-zip.py       # packs the release archives
+.github/scripts/stage-capi.sh     # stages the C library for release
+.github/scripts/check-capi-archive.sh   # checks the C archives before release
+.github/scripts/release-preflight.sh    # last checks before a release
+.github/workflows/release.yml     # builds, signs, notarises, attests and publishes (holds Apple signing secrets)
+.github/workflows/sanitizers.yml  # Miri and sanitizer jobs that guard the unsafe code
+.github/workflows/fuzz.yml        # fuzzing of the readers
+.github/workflows/ci.yml          # the required checks themselves
+deny.toml                         # which licences and sources dependencies may use
+# The checks themselves (DRAFT, added by the pipeline setup)
+.github/workflows/security-approvals.yml
+.github/workflows/auto-tag.yml
+.github/scripts/security_approvals.py
+.github/scripts/auto_tag.py
+.github/security-paths
+.github/security-reviewers
