@@ -18,7 +18,6 @@ on:
         description: 'Previous release tag for the quality and performance comparison (empty: the highest final tag below this version)'
         required: false
 env:
-  CARGO_TERM_COLOR: always
   CARGO_PROFILE_DEV_OPT_LEVEL: "2"
 defaults:
   run:

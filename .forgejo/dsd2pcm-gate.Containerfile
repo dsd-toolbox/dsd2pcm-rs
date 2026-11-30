@@ -22,9 +22,10 @@ RUN rustup-init -y --no-modify-path --profile minimal --default-toolchain none \
  && cargo install --locked cargo-fuzz --version 0.13.2 \
  && cargo install --locked cbindgen --version 0.29.4 \
  && rm -rf /opt/cargo/registry /opt/cargo/git
-RUN curl -sSfL -o /tmp/l.tgz https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz \
+RUN n=lychee-x86_64-unknown-linux-gnu; curl -sSfL -o /tmp/l.tgz https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/$n.tar.gz \
  && echo "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  /tmp/l.tgz" | sha256sum -c - \
- && tar -C /tmp -xzf /tmp/l.tgz && install -m755 /tmp/lychee /usr/local/bin/lychee; rm -rf /tmp/l.tgz /tmp/lychee*
+ && mkdir /tmp/lx && tar -C /tmp/lx -xzf /tmp/l.tgz && find /tmp/lx -name lychee -type f -exec install -m755 {} /usr/local/bin/lychee \; \
+ && rm -rf /tmp/l.tgz /tmp/lx && lychee --version
 RUN d=cargo-deny-0.20.2-x86_64-unknown-linux-musl; curl -sSfL -o /tmp/d.tgz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/$d.tar.gz \
  && echo "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f  /tmp/d.tgz" | sha256sum -c - \
  && tar -C /tmp -xzf /tmp/d.tgz && install -m755 /tmp/$d/cargo-deny /usr/local/bin/cargo-deny; rm -rf /tmp/d.tgz /tmp/cargo-deny*
