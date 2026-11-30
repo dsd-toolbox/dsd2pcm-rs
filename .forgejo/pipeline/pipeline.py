@@ -192,7 +192,7 @@ def changelog_names(text, version):
     return bool(text) and re.search(r"^#{1,3}\s*\[?v?%s\]?(\s|$)" % re.escape(version), text, re.M) is not None
 
 
-def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False):
+def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None):
     """-> (action, detail). action: none | issue-major | issue-prep | rc | wait | issue-failed | tag. detail = version or text."""
     if any(STABLE.match(t) for t in tip_tags):
         return "none", "the tip already carries a release tag"
@@ -210,12 +210,55 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     if manifest != version or not changelog_names(changelog, version):
         return "issue-prep", "release v%s: the manifest says %s and CHANGELOG %s v%s" % (version, manifest, "names" if changelog_names(changelog, version) else "does not name", version)
     if verdict == "success":
-        return "tag", version
+        # GitHub's own checks run after the mirror pushed this commit (owner decision 30 Nov 2026): no tag while they run or are red.
+        # gh: None = not required (no public repo configured), else (state, names) with state ok | running | absent | red
+        if gh is None or gh[0] == "ok":
+            return "tag", version
+        if gh[0] == "red":
+            return "issue-ghred", "GitHub checks red on the tip: %s" % ", ".join(gh[1])
+        return "wait", "GitHub checks %s for v%s" % ("not started: the commit is not on public main yet (the mirror is off or behind)" if gh[0] == "absent" else "still running", version)
     if verdict in ("failure", "error"):
         return "issue-failed", version
     if any(re.match(r"^v%s-rc\.?\d+$" % re.escape(version), t) for t in tip_tags):
         return "wait", "candidate gate for v%s running" % version
     return "rc", version
+
+
+def github_state(runs, combined):
+    """runs: GitHub check runs of a commit; combined: its combined legacy status. -> (state, names of the red ones)"""
+    bad, running = [], False
+    for r in runs:
+        if r.get("status") != "completed":
+            running = True
+        elif r.get("conclusion") not in ("success", "neutral", "skipped"):
+            bad.append(r.get("name", "?"))
+    for st in combined.get("statuses", []):
+        if st.get("state") in ("failure", "error"):
+            bad.append(st.get("context", "?"))
+        elif st.get("state") == "pending":
+            running = True
+    if bad:
+        return "red", sorted(set(bad))
+    return ("running" if running or not runs else "ok"), []
+
+
+def github_checks(public, sha, token=None):
+    """Public GitHub API without a token (60 requests an hour per address; called only once the internal gate is green, so a few a day). ('absent', []) when the commit is not public."""
+    base = os.environ.get("GITHUB_API", "https://api.github.com")
+    def get(p):
+        rq = urllib.request.Request(base + p, headers={"Accept": "application/vnd.github+json", "User-Agent": "product-pipeline", **({"Authorization": "Bearer " + token} if token else {})})
+        try:
+            with urllib.request.urlopen(rq, timeout=30) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, None
+    c, j = get("/repos/%s/commits/%s/check-runs?per_page=100" % (public, sha))
+    if c in (404, 422):
+        return "absent", []
+    if c != 200:
+        raise RuntimeError("GitHub API %s" % c)
+    c2, st = get("/repos/%s/commits/%s/status" % (public, sha))
+    return github_state(j.get("check_runs", []), st or {})
 
 
 # ---- Forgejo API ------------------------------------------------------------------------------------
@@ -278,6 +321,10 @@ def cmd_security(env):
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
     except Exception as e:
         desc = "check could not run: %s" % type(e).__name__
+    if state == "pending":      # ask the two reviewer seats: the dispatcher wakes a Reviewer for a pull request that asks for it (also for a new dependency, which no path list shows)
+        want = [u for u in cfg.get("reviewers", []) if u != author and u not in [(r or {}).get("login") for r in (pr.get("requested_reviewers") or [])]]
+        if want:
+            api.call("POST", "/repos/%s/pulls/%s/requested_reviewers" % (repo, pr_no), {"reviewers": want})
     c, _ = api.call("POST", "/repos/%s/statuses/%s" % (repo, head), {"context": "security-approvals", "state": state, "description": desc[:140]})
     print("security-approvals", state, desc, "(status post %s)" % c)
     if c != 201 or desc.startswith("check could not run"):
@@ -293,7 +340,7 @@ def label_id(api, repo, name):
 
 
 def issue_once(api, repo, title, body, labels):
-    prefix = title.split(":")[0] + ":" if title.startswith("Release preparation:") else None
+    prefix = title.split(":")[0] + ":" if title.startswith("Release preparation:") else ("GitHub checks red on " + title.split(" ")[4]) if title.startswith("GitHub checks red on ") else None
     for i in api.pages("/repos/%s/issues?state=open&type=issues" % repo):
         if i["title"] == title:
             return
@@ -327,7 +374,10 @@ def cmd_tag(env, major=False):
     for s in sorted(st, key=lambda s: s["id"]):
         if s["context"] == gate:
             verdict = s["status"]
-    action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major)
+    gh = None
+    if verdict == "success" and cfg.get("public"):
+        gh = github_checks(cfg["public"], tip)
+    action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh)
     print(action, detail, "(tip %s)" % tip[:8])
     if env.get("DRY"):
         return
@@ -335,6 +385,8 @@ def cmd_tag(env, major=False):
         issue_once(api, repo, "Major release needs the owner", detail + ". The owner runs the workflow release-major.", ["owner"])
     elif action == "issue-prep":
         issue_once(api, repo, "Release preparation: " + detail.split(":")[0], detail + ". Prepare the manifest version and the changelog entry, then merge.", ["agent: go"])
+    elif action == "issue-ghred":
+        issue_once(api, repo, "GitHub checks red on %s: %s" % (tip[:8], ", ".join(gh[1])[:120]), detail + ". The commit is public; fix it with an internal pull request. No tag is made for a commit with red GitHub checks.", ["agent: go"])
     elif action == "issue-failed":
         issue_once(api, repo, "Candidate gate failed for v%s on %s" % (detail, tip[:8]), "The candidate gate verdict is red for the tip of %s. Find the cause, fix it, merge." % branch, ["agent: go"])
     elif action == "rc":
