@@ -257,7 +257,11 @@ pub unsafe extern "C" fn dsd2pcm_convert_file(
             // SAFETY: not NULL; writable for `struct_size >= n` bytes (contract).
             unsafe { write_struct(report, file_report(&rep), n) };
         }
-        Ok(())
+        if rep.gaps.is_empty() {
+            Ok(())
+        } else {
+            Err(Fail(DSD2PCM_SALVAGED, gaps_text(&rep.gaps)))
+        }
     })
 }
 

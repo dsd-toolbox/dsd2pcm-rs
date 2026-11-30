@@ -35,6 +35,77 @@ impl DsdInfo {
     }
 }
 
+/// Why a stretch of a damaged file was replaced or dropped in salvage mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GapReason {
+    /// The file ends before the audio its headers declare; the missing end is not in the
+    /// output (the output ends at the last complete block).
+    Truncated,
+    /// The bytes could not be read; the output holds silence of the same length.
+    Unreadable,
+}
+
+impl std::fmt::Display for GapReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            GapReason::Truncated => "truncated",
+            GapReason::Unreadable => "unreadable",
+        })
+    }
+}
+
+/// A damaged stretch of the input that salvage mode found: where, how long and why.
+/// Positions and lengths are in DSD samples per channel (every channel is affected alike).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Gap {
+    /// First affected sample. For [`GapReason::Truncated`], the end of the converted audio.
+    pub position: u64,
+    /// Number of affected samples.
+    pub length: u64,
+    /// What happened.
+    pub reason: GapReason,
+}
+
+impl Gap {
+    /// A gap of `length` samples at `position`.
+    pub fn new(position: u64, length: u64, reason: GapReason) -> Gap {
+        Gap {
+            position,
+            length,
+            reason,
+        }
+    }
+}
+
+/// Most gaps salvage mode records; a file with more damaged stretches than this is refused
+/// with [`crate::FormatErrorKind::LimitExceeded`], which keeps the report bounded.
+pub const MAX_GAPS: usize = 65_536;
+
+/// Smallest stretch (bytes per channel) salvage mode gives up on at once when a read fails:
+/// the failed read is repeated in pieces this size to find what is readable.
+pub(crate) const SALVAGE_PIECE: usize = 4096;
+
+/// Adds a gap, joining it to the last one when they touch and share a reason. Errors when
+/// there would be more than [`MAX_GAPS`].
+pub(crate) fn push_gap(gaps: &mut Vec<Gap>, gap: Gap) -> Result<()> {
+    if let Some(last) = gaps.last_mut() {
+        if last.reason == gap.reason && last.position.saturating_add(last.length) == gap.position {
+            last.length = last.length.saturating_add(gap.length);
+            return Ok(());
+        }
+    }
+    if gaps.len() >= MAX_GAPS {
+        return format_err(
+            FormatErrorKind::LimitExceeded,
+            "too many damaged regions to report",
+        );
+    }
+    gaps.push(gap);
+    Ok(())
+}
+
 /// Description of a PCM stream. New fields may be added in minor versions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -76,6 +147,11 @@ pub trait DsdRead {
     /// beyond [`DsdInfo::samples`] (the DSF reader sets them to the idle pattern `0x69`'s
     /// bits).
     fn read_bytes(&mut self, max_bytes: usize, out: &mut [Vec<u8>]) -> Result<usize>;
+    /// The damaged stretches found so far, in order, when the reader was opened in salvage
+    /// mode (`new_salvage`); always empty otherwise. Complete once the stream has ended.
+    fn gaps(&self) -> &[Gap] {
+        &[]
+    }
     /// Raw metadata block (an ID3v2 tag in DSF) to carry over to the output, if any.
     fn metadata(&self) -> Option<&[u8]> {
         None

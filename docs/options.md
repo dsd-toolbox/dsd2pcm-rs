@@ -9,7 +9,7 @@ use them.
 ## Synopsis
 
 ```text
-dsd2pcm [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--] IN OUT
+dsd2pcm [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage] [--] IN OUT
 ```
 
 `IN` is a DSF or DFF file (DSD64, DSD128 or DSD256: DSD128 and DSD256 convert with the precise filter at `--cutoff` 30 and 40 only; DSD512 and DSD1024 are read but not converted); `OUT` is the WAV file to write (24-bit PCM). An existing
@@ -31,6 +31,7 @@ option values must be UTF-8, and a value that is not is a usage error.
 | `--single-thread` | | all cores | Convert on the calling thread only. Not with `--threads` (a usage error, exit status 2). |
 | `--threads` | 1 to 256 | all cores | Convert on at most N threads, the calling one included (`Threads::Count` in Rust, `threads` in C). `1` is `--single-thread`; 0, a count above 256 or anything else is a usage error, and so is giving `--threads` and `--single-thread` together. The output bytes are the same with any count. |
 | `-n`, `--no-clobber` | | off | Refuse an existing `OUT` (exit status 1, the file left as it was), and never replace a file that appears at `OUT` during the conversion. |
+| `--salvage` | | off | Salvage mode: convert as much as possible of a damaged DSF or DFF file instead of refusing it. A file that ends before its declared audio is converted up to its last complete block (a DSF block group, a DFF turn of channel bytes); a stretch that cannot be read is replaced by silence of the same length, so timing is kept. Every gap (position, length, reason) is listed on standard error with a warning, and the exit status is 3. The headers must be intact, and the usual limits on size and memory apply. Without it damaged input is refused, as before. See [salvage mode](user-guide.md#salvage-mode). |
 | `--` | | | Ends the options: every later argument is a file name. |
 | `-h`, `--help` | | | Print the usage to standard output and exit. |
 | `-V`, `--version` | | | Print the version and the SIMD level in use to standard output, and exit. No `IN` or `OUT` is needed. |
@@ -57,6 +58,7 @@ The second line is the level the conversion kernels use on this machine: `generi
 | 0 | Converted, or `--help` or `--version`. |
 | 1 | The conversion failed or the options do not fit together; the message names the reason. |
 | 2 | Usage error: an unknown option, a missing value, an option value that is not UTF-8, or a missing file name. |
+| 3 | Converted in salvage mode, but the input was damaged: the output is written and the gaps are listed on standard error. |
 | 130 | Interrupted by SIGINT (Ctrl-C). |
 | 143 | Interrupted by SIGTERM. |
 

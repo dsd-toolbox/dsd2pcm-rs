@@ -18,6 +18,8 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
   only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
   a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
 
+- Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
+
 ### Fixed
 
 - The command-line tool refuses `--threads N` together with `--single-thread` (usage error, exit status 2); until now the later one won silently.

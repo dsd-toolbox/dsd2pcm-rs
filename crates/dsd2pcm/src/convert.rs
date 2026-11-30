@@ -8,7 +8,7 @@ use crate::dff::DffReader;
 use crate::dsf::DsfReader;
 use crate::error::{ArgumentKind, Error, FormatErrorKind, Result, UnsupportedKind};
 use crate::filters::{pysacd, Filter};
-use crate::io::{DsdRead, PcmRead};
+use crate::io::{DsdRead, Gap, PcmRead};
 use crate::wav::{WavFormat, WavReader, WavWriter};
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -36,6 +36,13 @@ pub struct PcmOptions {
     /// The filter and quantiser: [`Filter::Precise`] by default; [`Filter::Fast`] is
     /// scarletbook-pcm's.
     pub filter: Filter,
+    /// Salvage mode: convert what can be read of a damaged DSF or DFF file instead of
+    /// refusing it, and report the damage in [`Report::gaps`]. Off by default (damaged input
+    /// is refused). See [`crate::dsf::DsfReader::new_salvage`] and
+    /// [`crate::dff::DffReader::new_salvage`] for what is salvaged. Only
+    /// [`convert_file`] and its variants read this; [`dsd64_to_pcm`] takes the reader you
+    /// opened.
+    pub salvage: bool,
 }
 
 impl PcmOptions {
@@ -47,6 +54,15 @@ impl PcmOptions {
             gain_db: 0.0,
             threads: Threads::All,
             filter: Filter::default(),
+            salvage: false,
+        }
+    }
+
+    /// The same options with salvage mode set to `on` ([`PcmOptions::salvage`]).
+    pub fn with_salvage(self, on: bool) -> PcmOptions {
+        PcmOptions {
+            salvage: on,
+            ..self
         }
     }
 
@@ -143,6 +159,11 @@ pub struct Report {
     pub out_samples: u64,
     /// Samples clamped to 24 bits, per channel.
     pub clipped: Vec<u64>,
+    /// The damaged stretches of the input that salvage mode found, in order (empty
+    /// when the input was intact or salvage mode was off). Positions are in input
+    /// samples; the output holds silence for [`crate::io::GapReason::Unreadable`] gaps and
+    /// ends before a [`crate::io::GapReason::Truncated`] one.
+    pub gaps: Vec<Gap>,
 }
 
 /// Progress of a conversion, passed to the hook of [`dsd64_to_pcm_with`] and
@@ -181,11 +202,19 @@ impl std::fmt::Debug for Input {
 /// Opens a DSF, DFF, WAV or FLAC file, recognised by its first four bytes (FLAC also
 /// after a leading ID3v2 tag).
 pub fn open_input(path: &Path) -> Result<Input> {
+    open_input_with(path, false)
+}
+
+/// [`open_input`], with `salvage` set to open a damaged DSF or DFF file in salvage mode
+/// (see [`PcmOptions::salvage`]); it makes no difference for WAV and FLAC.
+pub fn open_input_with(path: &Path, salvage: bool) -> Result<Input> {
     let mut f = BufReader::with_capacity(1 << 20, File::open(path)?);
     let mut magic = [0u8; 4];
     f.read_exact(&mut magic)?;
     f.seek(SeekFrom::Start(0))?;
     match &magic {
+        b"DSD " if salvage => Ok(Input::Dsd(Box::new(DsfReader::new_salvage(f)?))),
+        b"FRM8" if salvage => Ok(Input::Dsd(Box::new(DffReader::new_salvage(f)?))),
         b"DSD " => Ok(Input::Dsd(Box::new(DsfReader::new(f)?))),
         b"FRM8" => Ok(Input::Dsd(Box::new(DffReader::new(f)?))),
         b"RIFF" => Ok(Input::Pcm(Box::new(WavReader::new(f)?))),
@@ -253,7 +282,7 @@ pub fn convert_file_to(
     out_opts: &OutputOptions,
     progress: ProgressHook<'_>,
 ) -> Result<Report> {
-    let Input::Dsd(r) = open_input(input)? else {
+    let Input::Dsd(r) = open_input_with(input, opts.salvage)? else {
         return Err(Error::unsupported(
             UnsupportedKind::Input,
             "input is PCM, not DSD",
@@ -661,6 +690,7 @@ pub fn dsd64_to_pcm_with<W: Write + Seek>(
         seconds: info.samples as f64 / f64::from(info.sample_rate),
         out_samples: n_out,
         clipped,
+        gaps: r.gaps().to_vec(),
     })
 }
 

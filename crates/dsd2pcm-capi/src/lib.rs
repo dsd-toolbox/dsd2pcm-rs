@@ -54,6 +54,11 @@ pub const DSD2PCM_E_INTERNAL: c_int = 8;
 /// The output file exists and `dsd2pcm_file_options.no_clobber` is set: it is left as it
 /// was. (Since 0.2.0.)
 pub const DSD2PCM_E_EXISTS: c_int = 9;
+/// Not an error: the conversion finished and the output file is written, but the input was
+/// damaged and `dsd2pcm_file_options.salvage` was set. The report is filled in
+/// (`gap_count`, `gap_samples`) and `dsd2pcm_last_error` lists the gaps. Returned only with
+/// `salvage` set. (Since 0.3.0.)
+pub const DSD2PCM_SALVAGED: c_int = 10;
 
 /// Output layout: packed 3-byte little-endian samples (24-bit WAV and FLAC).
 pub const DSD2PCM_FORMAT_S24LE: u32 = 0;
@@ -136,6 +141,13 @@ pub struct dsd2pcm_file_options {
     /// during the conversion. Other values are reserved. Appended in 0.2.0: a caller built
     /// against an older header passes the 0.1.0 size, and this reads as 0.
     pub no_clobber: u32,
+    /// Reserved: ignored (it is padding of the 0.2.0 layout, which callers need not zero).
+    pub reserved: u32,
+    /// 0: damaged DSF or DFF input is refused, as before. 1: salvage mode: convert what can
+    /// be read (a file that ends early up to its last complete block; an unreadable stretch
+    /// as silence of the same length) and return `DSD2PCM_SALVAGED` instead of
+    /// `DSD2PCM_OK` when there was damage. Other values are reserved. Appended in 0.3.0.
+    pub salvage: u32,
 }
 
 /// What `dsd2pcm_convert_file` did; written on success only. Start from
@@ -161,6 +173,11 @@ pub struct dsd2pcm_file_report {
     pub clipped: [u64; DSD2PCM_MAX_CHANNELS],
     /// Sum of `clipped`.
     pub clipped_total: u64,
+    /// The number of damaged stretches of the input that salvage mode found (0 when the
+    /// input was intact or `salvage` was not set). Appended in 0.3.0.
+    pub gap_count: u64,
+    /// The input samples per channel in those stretches. Appended in 0.3.0.
+    pub gap_samples: u64,
 }
 
 /// Settings for `dsd2pcm_frames_new`. Start from `DSD2PCM_FRAMES_CONFIG_INIT` and set
@@ -331,7 +348,7 @@ macro_rules! versioned {
 
 // 0.1.0 sizes: 64-bit, 32-bit (i686 Linux), 32-bit with 8-byte aligned 64-bit fields.
 versioned!(dsd2pcm_file_options, 48, 36, 40);
-versioned!(dsd2pcm_file_report, 88, 88, 88, unchanged);
+versioned!(dsd2pcm_file_report, 88, 88, 88);
 versioned!(dsd2pcm_frames_config, 32, 28, 32, unchanged);
 versioned!(dsd2pcm_run, 80, 44, 48, unchanged);
 versioned!(dsd2pcm_stats, 64, 64, 64, unchanged);
@@ -340,6 +357,12 @@ versioned!(dsd2pcm_stats, 64, 64, 64, unchanged);
 const _: () = assert!(
     std::mem::offset_of!(dsd2pcm_file_options, no_clobber)
         == <dsd2pcm_file_options as Versioned>::V1_SIZE
+);
+
+// `dsd2pcm_file_report.gap_count` (0.3.0) starts where the 0.1.0 layout ended.
+const _: () = assert!(
+    std::mem::offset_of!(dsd2pcm_file_report, gap_count)
+        == <dsd2pcm_file_report as Versioned>::V1_SIZE
 );
 
 /// The largest `struct_size` accepted: far above any struct's size, it bounds the bytes
@@ -469,6 +492,11 @@ pub(crate) fn file_options(
         1 => true,
         n => return Err(invalid(format!("no_clobber {n}: 0 or 1"))),
     });
+    opts.salvage = match o.salvage {
+        0 => false,
+        1 => true,
+        n => return Err(invalid(format!("salvage {n}: 0 or 1"))),
+    };
     Ok((opts, out))
 }
 
@@ -498,7 +526,28 @@ pub(crate) fn file_report(r: &dsd::Report) -> dsd2pcm_file_report {
         *d = *s;
     }
     out.clipped_total = r.clipped.iter().sum();
+    out.gap_count = r.gaps.len() as u64;
+    out.gap_samples = r.gaps.iter().fold(0u64, |a, g| a.saturating_add(g.length));
     out
+}
+
+/// The most gaps [`gaps_text`] lists.
+const MAX_LISTED_GAPS: usize = 64;
+
+/// The text for `dsd2pcm_last_error` after a salvaged conversion: one line per gap
+/// (at most [`MAX_LISTED_GAPS`]).
+pub(crate) fn gaps_text(gaps: &[dsd::io::Gap]) -> String {
+    let mut s = format!("input damaged; converted with {} gap(s)", gaps.len());
+    for g in gaps.iter().take(MAX_LISTED_GAPS) {
+        s += &format!(
+            "; gap at sample {} length {}: {}",
+            g.position, g.length, g.reason
+        );
+    }
+    if gaps.len() > MAX_LISTED_GAPS {
+        s += &format!("; and {} more", gaps.len() - MAX_LISTED_GAPS);
+    }
+    s
 }
 
 /// [`dsd2pcm::simd_level`] as a NUL-terminated static string.
@@ -525,6 +574,7 @@ pub(crate) fn status_str(status: c_int) -> &'static [u8] {
         DSD2PCM_E_BUSY => b"converter busy\0",
         DSD2PCM_E_INTERNAL => b"internal error\0",
         DSD2PCM_E_EXISTS => b"output exists\0",
+        DSD2PCM_SALVAGED => b"converted, input damaged\0",
         _ => b"unknown status\0",
     }
 }

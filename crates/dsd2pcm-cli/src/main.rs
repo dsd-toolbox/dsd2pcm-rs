@@ -14,7 +14,7 @@ use std::time::Instant;
 mod windows;
 
 const USAGE: &str = "usage: dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav
-options: [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber]
+options: [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
        dsd2pcm -V|--version
 
 Converts DSD64, DSD128 or DSD256 to 24-bit PCM WAV (DSD128 and DSD256: --filter precise, --cutoff 30 or 40 only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
@@ -33,6 +33,11 @@ Filters (figures from docs/pcm-quality.md and docs/performance.md):
 --single-thread). The output bytes are the same with any count.
 -n, --no-clobber: fail if OUT exists, and never replace a file that appears at OUT
 during the conversion (default: replace OUT).
+--salvage: convert as much as possible of a damaged DSF or DFF file instead of refusing
+it: a file that ends early is converted up to its last complete block, an unreadable
+stretch becomes silence of the same length. Every gap (position, length, reason) is listed
+on standard error, and the exit status is 3 (converted with damage), not 0. Without it,
+damaged input is refused. (Exit status: 0 success, 1 failure, 2 usage, 3 salvaged.)
 --: every later argument is a file name, even one that starts with '-'.
 File names may be in any encoding the system allows.";
 
@@ -131,6 +136,7 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
                 };
             }
             "-n" | "--no-clobber" => out_opts.no_clobber = true,
+            "--salvage" => opts.salvage = true,
             "-h" | "--help" => return Err(String::new()),
             "-V" | "--version" => return Err(VERSION_REQUEST.into()),
             "--" => {
@@ -198,7 +204,12 @@ fn main() -> ExitCode {
                 total,
                 rep.clipped
             );
-            ExitCode::SUCCESS
+            if rep.gaps.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                eprintln!("{}", gap_report(&rep.gaps, rep.in_rate));
+                ExitCode::from(EXIT_SALVAGED)
+            }
         }
         Err(dsd2pcm::Error::Cancelled) if signal.load(Ordering::Relaxed) != 0 => {
             eprintln!("dsd2pcm: interrupted; no output written");
@@ -209,6 +220,30 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Exit status of a conversion that finished with damage in the input (salvage mode).
+const EXIT_SALVAGED: u8 = 3;
+
+/// The warning and the list of gaps of a salvaged conversion, one gap per line, positions
+/// in samples (per channel) and seconds of the input.
+fn gap_report(gaps: &[dsd2pcm::io::Gap], rate: u32) -> String {
+    let secs = |n: u64| n as f64 / f64::from(rate);
+    let mut s = format!(
+        "dsd2pcm: warning: the input is damaged; converted with {} gap(s), see below",
+        gaps.len()
+    );
+    for g in gaps {
+        s += &format!(
+            "\n  gap: position {} samples ({:.3} s), length {} samples ({:.3} s), reason: {}",
+            g.position,
+            secs(g.position),
+            g.length,
+            secs(g.length),
+            g.reason
+        );
+    }
+    s
 }
 
 /// The signals that stop a conversion cleanly: SIGINT and SIGTERM (on Windows also Ctrl-Break,

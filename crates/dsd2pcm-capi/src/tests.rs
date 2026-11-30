@@ -110,6 +110,8 @@ fn file_opts(rate_hz: u32) -> dsd2pcm_file_options {
         progress: None,
         user_data: null_mut(),
         no_clobber: 0,
+        reserved: 0,
+        salvage: 0,
     }
 }
 
@@ -1502,9 +1504,68 @@ fn no_clobber() {
 #[test]
 fn current_sizes() {
     let want = match (size_of::<usize>(), std::mem::align_of::<u64>()) {
-        (8, _) => 56,
-        (4, 4) => 40,
-        _ => 48,
+        (8, _) => 64,
+        (4, 4) => 48,
+        _ => 56,
     };
     assert_eq!(size_of::<dsd2pcm_file_options>(), want);
+}
+
+/// Salvage mode: a truncated file is refused by default, and with `salvage` 1 is converted
+/// up to its last complete block, returning `DSD2PCM_SALVAGED` with the report filled in; an
+/// intact file returns `DSD2PCM_OK`; a bad value is refused; a caller of the 0.2.0 size
+/// (its struct ends before `salvage`) gets the old behaviour.
+#[test]
+#[cfg_attr(miri, ignore = "file I/O")]
+fn salvage() {
+    let d = TempDir::new("salvage");
+    let (inp, out) = (d.path("in.dsf"), d.path("out.wav"));
+    write_dsf(&inp, 2, 4);
+    let whole = std::fs::read(&inp).unwrap();
+    let call = |o: *const dsd2pcm_file_options, rep: *mut dsd2pcm_file_report| {
+        // SAFETY (test): valid strings; `o` is readable for its struct_size bytes.
+        unsafe { dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), o, rep) }
+    };
+    let on = dsd2pcm_file_options {
+        salvage: 1,
+        ..file_opts(88_200)
+    };
+    let mut rep = report_init();
+    assert_eq!(call(&on, &mut rep), DSD2PCM_OK, "{}", last_error());
+    assert_eq!((rep.gap_count, rep.gap_samples), (0, 0));
+    // Cut inside the last block group.
+    std::fs::write(&inp, &whole[..whole.len() - 1000]).unwrap();
+    std::fs::remove_file(&out).unwrap();
+    assert_eq!(call(&file_opts(88_200), null_mut()), DSD2PCM_E_FORMAT);
+    assert!(!out.exists());
+    let mut rep = report_init();
+    assert_eq!(call(&on, &mut rep), DSD2PCM_SALVAGED);
+    assert!(last_error().contains("1 gap"), "{}", last_error());
+    assert!(out.exists());
+    assert!(rep.gap_count > 0);
+    assert!(rep.gap_samples > 0);
+    assert_eq!(rep.struct_size as usize, size_of::<dsd2pcm_file_report>());
+    // SAFETY (test): a static string.
+    let name = unsafe { CStr::from_ptr(dsd2pcm_status_str(DSD2PCM_SALVAGED)) };
+    assert_eq!(name.to_str().unwrap(), "converted, input damaged");
+    let bad = dsd2pcm_file_options { salvage: 2, ..on };
+    assert_eq!(call(&bad, null_mut()), DSD2PCM_E_INVALID_ARGUMENT);
+    assert!(last_error().contains("salvage 2"), "{}", last_error());
+    // A 0.2.0 caller: the struct ends before `reserved`; what follows is not read.
+    let _ = std::fs::remove_file(&out);
+    let n = std::mem::offset_of!(dsd2pcm_file_options, reserved);
+    let mut buf = [0u64; 16];
+    let p = buf.as_mut_ptr().cast::<u8>();
+    // SAFETY (test): `buf` holds more than size_of::<dsd2pcm_file_options>() bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping((&raw const on).cast::<u8>(), p, n);
+        *p.cast::<dsd2pcm_file_options>() = dsd2pcm_file_options {
+            struct_size: n as u32,
+            ..*p.cast::<dsd2pcm_file_options>()
+        };
+    }
+    assert_eq!(
+        call(p.cast::<dsd2pcm_file_options>(), null_mut()),
+        DSD2PCM_E_FORMAT
+    );
 }
