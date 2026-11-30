@@ -1,0 +1,26 @@
+# Security paths of dsd2pcm-rs: a change touching one of these needs two approvals on its exact head (owner-approved list, 30 Nov 2026).
+# gitignore-like: * within a folder, ** any depth, trailing / = everything below. Read from the base branch, never from the pull request.
+# Reads untrusted audio files (DSF, DFF, WAV, FLAC) and command-line paths
+crates/dsd2pcm/src/dsf.rs         # DSF reader
+crates/dsd2pcm/src/dff.rs         # DFF (DSDIFF) reader
+crates/dsd2pcm/src/wav.rs         # WAV reader and writer
+crates/dsd2pcm/src/flac.rs        # FLAC reader/writer
+crates/dsd2pcm/src/decimator/dispatch.rs   # the crate's only unsafe code: CPU-feature (SIMD) dispatch; 44 unsafe
+crates/dsd2pcm-cli/src/**         # the command-line tool: paths, no-clobber, signals; 1 unsafe (Windows)
+# The C library (memory-unsafe boundary used by other programs)
+crates/dsd2pcm-capi/src/**        # C interface; 57 unsafe in non-test code (ffi.rs 55, lib.rs 2), 64 more in tests
+crates/dsd2pcm-capi/build.rs      # runs at build time
+# Release artefacts users install (publishing and signature check)
+.github/scripts/check-macos-signature.sh # checks the Apple signature
+.github/scripts/publish-crates.sh # publishes to crates.io
+# Promises to users
+SECURITY.md                       # supported versions, scope, reporting
+.github/workflows/release.yml     # builds, signs, notarises, attests and publishes (holds Apple signing secrets)
+# the pipeline itself: what decides, tags and publishes
+.forgejo/pipeline/
+.forgejo/pipeline.json
+.forgejo/security-paths
+.forgejo/reviewed-paths
+.forgejo/workflows/security-approvals.yml
+.forgejo/workflows/tag.yml
+.forgejo/workflows/release-major.yml

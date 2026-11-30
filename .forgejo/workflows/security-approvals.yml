@@ -1,0 +1,24 @@
+name: security-approvals
+# Posts the commit status `security-approvals` on a pull request head: green at once, or green only with two approvals (reviewer accounts listed
+# in .forgejo/pipeline.json) on the exact head when the change touches a path of .forgejo/security-paths or adds a package or changes a package source.
+# The program and its config are read from the BASE branch (docs/pipeline-products.md); the merge bot checks the same rule itself.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, dismissed, edited]
+jobs:
+  gate:
+    runs-on: pipeline-small
+    steps:
+      - name: security-approvals
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -eu
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=$BASE"
+          python3 -I -B /tmp/pipeline.py security
