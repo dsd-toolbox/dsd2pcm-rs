@@ -6,7 +6,7 @@ FROM quay.io/fedora/fedora:44
 RUN dnf -y install --setopt=install_weak_deps=False \
       rustup clang compiler-rt gcc gcc-c++ make cmake pkgconf-pkg-config openssl-devel \
       valgrind binutils diffutils git nodejs python3 python3-pip python3-numpy python3-scipy pipx \
-      glibc-devel.i686 libgcc.i686 libatomic.i686 file gawk curl findutils tar gzip xz which ca-certificates \
+      libatomic glibc-devel.i686 libgcc.i686 libatomic.i686 file gawk curl findutils tar gzip xz which ca-certificates \
       procps-ng jq util-linux-core flac \
  && dnf clean all && rm -rf /var/cache/dnf
 COPY systemd-run /usr/local/bin/systemd-run
