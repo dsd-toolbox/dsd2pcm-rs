@@ -64,14 +64,14 @@ def main():
         out += ["```", meta.read_text().strip(), "```", ""]
     rounds = len(list(logdir.glob("bench-2ch-*.log")))
     out += [
-        f"GitHub-hosted runner, indicative. {rounds} rounds, crate order alternating; "
+        f"GitHub-hosted runner, indicative. {rounds} rounds, crate order alternating; "  # noqa: ISC004
         "speed in x real time, one thread (median, scarletbook-pcm 0.7.0 / dsd2pcm); "
         "ratio = dsd2pcm / scarletbook-pcm, median and lowest–highest over the rounds. "
         "Every round checked that both crates give the same bytes.",
         "",
         "Whole file (`examples/bench.rs`, DSF to 24-bit WAV in memory):",
         "",
-        "| Rate | Cutoff | 2 ch speed | 2 ch ratio | 2 ch spread "
+        "| Rate | Cutoff | 2 ch speed | 2 ch ratio | 2 ch spread "  # noqa: ISC004
         "| 6 ch speed | 6 ch ratio | 6 ch spread |",
         "|---|---|---|---|---|---|---|---|",
     ]
@@ -82,7 +82,7 @@ def main():
         "",
         "Frame runs (`examples/sacdfs_path.rs ... all`):",
         "",
-        "| Rate | Cutoff | Mode | 2 ch speed | 2 ch ratio | 2 ch spread "
+        "| Rate | Cutoff | Mode | 2 ch speed | 2 ch ratio | 2 ch spread "  # noqa: ISC004
         "| 6 ch speed | 6 ch ratio | 6 ch spread |",
         "|---|---|---|---|---|---|---|---|---|",
     ]

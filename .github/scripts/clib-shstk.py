@@ -70,7 +70,7 @@ def main():
     for member in members:
         # objcopy fails, or only warns (binutils 2.35), when the section does not exist.
         old = os.path.join(work, "note.old")
-        subprocess.run(["objcopy", "--dump-section", f"{SECTION}=note.old", member], cwd=work, capture_output=True)
+        subprocess.run(["objcopy", "--dump-section", f"{SECTION}=note.old", member], cwd=work, capture_output=True)  # noqa: PLW1510
         if os.path.exists(old):
             with open(old, "rb") as f:
                 props = properties(f.read())

@@ -131,20 +131,20 @@ def main() -> int:
 
     citation = root / "CITATION.cff"
     if citation.exists():
-        m = re.search(r'^version:\s*"?([^"\s]+)"?\s*$', citation.read_text(encoding="utf-8"), re.M)
+        m = re.search(r'^version:\s*"?([^"\s]+)"?\s*$', citation.read_text(encoding="utf-8"), re.M)  # noqa: FURB167
         if m is None:
             errors.append("CITATION.cff: no version")
         elif m.group(1) != version:
             errors.append(f"CITATION.cff: version {m.group(1)}, not {version}")
         text = citation.read_text(encoding="utf-8")
-        released = re.search(r"^date-released:\s*\"?(\d{4}-\d{2}-\d{2})\"?\s*$", text, re.M)
+        released = re.search(r"^date-released:\s*\"?(\d{4}-\d{2}-\d{2})\"?\s*$", text, re.M)  # noqa: FURB167
         changelog = root / "CHANGELOG.md"
         heading = None
         if changelog.exists():
             heading = re.search(
                 r"^## +\[?" + re.escape(version) + r"\]? +- +(\d{4}-\d{2}-\d{2})",
                 changelog.read_text(encoding="utf-8"),
-                re.M,
+                re.M,  # noqa: FURB167
             )
         if released is None:
             errors.append("CITATION.cff: no date-released")
