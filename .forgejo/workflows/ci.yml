@@ -1,0 +1,220 @@
+# Per-change checks on the lab's own runners: what .github/workflows/ci.yml, msrv.yml, deny.yml, sanitizers.yml
+# (Miri, ThreadSanitizer), fuzz.yml (smoke) and the offline docs checks do for Linux x86-64, on every push and
+# pull request. aarch64 Linux, macOS and Windows stay on GitHub. Every job runs in the image of
+# .forgejo/dsd2pcm-gate.Containerfile (docs/lab-ci.md).
+name: CI
+on:
+  push:
+  pull_request:
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_OPT_LEVEL: "2"
+  CBINDGEN_VERSION: 0.29.4
+  RUST_NIGHTLY: nightly-2026-11-01
+defaults:
+  run:
+    shell: bash
+jobs:
+  private-names:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: |
+          git config --global --add safe.directory "$PWD"
+          .github/scripts/check-private-names-test.sh
+      - name: Scan tracked files and commit identities (PRIVATE_NAMES, a repository variable on GitHub, is not set here)
+        run: .github/scripts/check-private-names.sh
+  lint:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Docs, every warning an error
+        env: {RUSTDOCFLAGS: "-D warnings"}
+        run: |
+          cargo doc --workspace --no-deps --locked 2>&1 | tee doc.log
+          if grep -q '^warning' doc.log; then echo "cargo doc warned"; exit 1; fi
+      - name: Shell scripts parse
+        run: for f in .github/scripts/*.sh; do bash -n "$f"; done
+  filter-tables:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: NumPy (hash-pinned)
+        run: |
+          python3 -m venv "$HOME/venv"
+          "$HOME/venv/bin/pip" install --require-hashes --only-binary=:all: -r tools/filters/requirements.txt
+      - run: '"$HOME/venv/bin/python" -I tools/filters/design_precise.py --check'
+  test-x86_64:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests at every SIMD level
+        run: .github/scripts/test-simd-levels.sh
+      - name: Soak test, short
+        env: {DSD2PCM_SOAK_ITERATIONS: "1000"}
+        run: cargo test --locked -p dsd2pcm --test soak -- --ignored --nocapture --test-threads=1
+      - name: Tests in a consumer's release profile
+        env:
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+        run: cargo test --workspace --locked --release
+  test-i686:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 120
+    env: {TARGET: i686-unknown-linux-gnu}
+    steps:
+      - uses: actions/checkout@v4
+      - name: gcc -m32 links
+        run: |
+          printf 'int main(void) { return 0; }\n' > m32.c
+          gcc -m32 -o m32 m32.c && ./m32
+      - run: .github/scripts/test-simd-levels.sh --target "$TARGET"
+      - name: The CLI is a 32-bit x86 program
+        run: |
+          cargo build --locked -p dsd2pcm-cli --target "$TARGET"
+          file "target/$TARGET/debug/dsd2pcm" | tee /dev/stderr | grep 'ELF 32-bit.*Intel' >/dev/null
+  capi:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Header and C tests, also under the sanitizers
+        env: {ASAN_CC: clang, LEAKLOOP_ITERATIONS: "100"}
+        run: .github/scripts/capi-check.sh crates/dsd2pcm-capi
+      - name: No claxon in the C library
+        run: |
+          .github/scripts/check-capi-no-claxon-test.sh
+          .github/scripts/check-capi-no-claxon.sh target/release/libdsd2pcm.a target/release/libdsd2pcm.so
+          cargo build --locked --release -p dsd2pcm-capi --features flac --target-dir target/with-flac
+          rc=0
+          out=$(.github/scripts/check-capi-no-claxon.sh target/with-flac/release/libdsd2pcm.a 2>&1) || rc=$?
+          if [[ $rc -eq 0 ]]; then echo "the check passed a library built with the flac feature"; exit 1; fi
+          if [[ $rc -ne 1 ]] || ! grep 'claxon symbols' <<< "$out" > /dev/null; then printf '%s\n' "$out"; echo "failed for another reason (status $rc)"; exit 1; fi
+          echo "the check catches a library built with the flac feature"
+  capi-src:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/scripts/capi-src-manifests-test.sh
+      - name: Make the archive and check it (offline build; needs unshare -rn)
+        env: {REQUIRE_NO_NETWORK: "1"}
+        run: |
+          .github/scripts/make-capi-src.sh "$HOME/dist"
+          .github/scripts/check-capi-src.sh "$HOME"/dist/libdsd2pcm-*-src.tar.gz
+  msrv:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: rust-version from Cargo.toml
+        run: |
+          msrv=$(sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' Cargo.toml)
+          [[ "$msrv" =~ ^1\.[0-9]+(\.[0-9]+)?$ ]] || { echo "no rust-version in Cargo.toml"; exit 1; }
+          echo "MSRV: $msrv"; echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
+          rustup toolchain list | grep -q "^$msrv" || rustup toolchain install "$msrv" --profile minimal
+      - run: cargo check --workspace --locked
+      - run: cargo build --workspace --locked --release
+      - name: The tests build with Rust 1.85 (scarletbook-pcm's rust-version)
+        run: cargo +1.85.0 test --workspace --locked --no-run
+      - name: The C library's source archive builds offline
+        env: {RUSTUP_TOOLCHAIN: "1.100.0", REQUIRE_NO_NETWORK: "1"}
+        run: |
+          .github/scripts/make-capi-src.sh "$HOME/dist"
+          .github/scripts/check-capi-src.sh "$HOME"/dist/libdsd2pcm-*-src.tar.gz
+  deny:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config --global --add safe.directory "$PWD"
+          cargo-deny --log-level warn --all-features check advisories bans licenses sources
+      - name: The fuzz targets' own lock file
+        working-directory: fuzz
+        run: |
+          config=../deny.toml; [[ -f deny.toml ]] && config=deny.toml
+          cargo-deny --log-level warn --all-features --config "$config" check advisories bans licenses sources
+  fuzz-smoke:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 45
+    env: {RUSTUP_TOOLCHAIN: "nightly-2026-11-01"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/scripts/fuzz-smoke.sh 60
+      - uses: actions/upload-artifact@v3
+        if: failure()
+        with: {name: fuzz-artifacts, path: fuzz/artifacts/}
+  miri:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: capi, timeout: 60}
+          - {part: core-lib, timeout: 90}
+          - {part: core-containers, timeout: 60}
+          - {part: core-flac-frames, timeout: 60}
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-11-01
+      DSD2PCM_SIMD: generic
+      MIRIFLAGS: -Zmiri-env-forward=DSD2PCM_SIMD
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo miri setup
+      - if: matrix.part == 'capi'
+        run: cargo miri test --locked -p dsd2pcm-capi
+      - if: matrix.part != 'capi'
+        env: {PART: "${{ matrix.part }}"}
+        run: .github/scripts/miri-core.sh "${PART#core-}"
+  tsan:
+    if: github.event_name != 'pull_request'
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 120
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-11-01
+      RUSTFLAGS: -Zsanitizer=thread
+      RUSTDOCFLAGS: -Zsanitizer=thread
+      TSAN_OPTIONS: halt_on_error=1 second_deadlock_stack=1
+      DSD2PCM_SOAK_ITERATIONS: "100"
+    steps:
+      - uses: actions/checkout@v4
+      - name: ThreadSanitizer, core crate
+        run: |
+          cargo test -Zbuild-std --target x86_64-unknown-linux-gnu --locked -p dsd2pcm \
+            --test progress --test frames --test soak -- --include-ignored --nocapture --skip soak_catches_a_leak
+      - name: ThreadSanitizer, C interface
+        run: cargo test -Zbuild-std --target x86_64-unknown-linux-gnu --locked -p dsd2pcm-capi --lib
+  docs:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: One version in manifests, lock files, changelog and docs
+        run: python3 -I .github/scripts/check-doc-versions.py
+      - name: README Quick start (needs github.com for the release URL probe)
+        run: .github/scripts/readme-quick-start.sh
+      - name: Links, offline (relative links and anchors)
+        run: lychee --no-progress --offline --config .github/lychee.toml README.md CHANGELOG.md SECURITY.md PROVENANCE.md AGENTS.md 'docs/**/*.md'
