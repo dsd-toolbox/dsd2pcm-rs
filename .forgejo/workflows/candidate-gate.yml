@@ -1,0 +1,330 @@
+# The candidate gate of docs/release-test-plan.md, run by machines. Triggered by a release-candidate tag
+# (vX.Y.Z-rcN) or by hand with a ref. One job per item group, each running the plan's own script at the
+# plan's own size; the last job, `candidate-gate / verdict`, is green only if every job passed and then
+# posts the commit status of that name.
+# Not run here (see docs/lab-ci.md): item 1's aarch64 (qemu and native), macOS and Windows legs (GitHub),
+# item 6 (real-file corpus: the library is not on the runners), item 9's by-hand walk through every
+# documented command (docs-run on GitHub), the after-release Quick start download.
+name: candidate-gate
+on:
+  push:
+    tags: ['v*-rc*']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit, tag or branch to test'
+        required: true
+      previous:
+        description: 'Previous release tag for the quality and performance comparison (empty: the highest final tag below this version)'
+        required: false
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_OPT_LEVEL: "2"
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: 1-2. Test suite at every SIMD level (generic, sse2, avx2, avx2fma), golden hashes and scarletbook-pcm identity
+        run: |
+          .github/scripts/release-test.sh simd 2>&1 | tee gate-out/simd.log; test "$(tail -n1 gate-out/simd.log)" = 'PASS simd'
+      - name: 1. i686 Linux, every level, the CLI is a 32-bit program
+        run: |
+          TARGET=i686-unknown-linux-gnu
+          .github/scripts/test-simd-levels.sh --target $TARGET 2>&1 | tee gate-out/i686.log
+          cargo build --locked -p dsd2pcm-cli --target $TARGET
+          file target/$TARGET/debug/dsd2pcm | tee -a gate-out/i686.log | grep 'ELF 32-bit.*Intel' >/dev/null
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: tests
+          path: gate-out
+          if-no-files-found: warn
+  fuzz:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: 3. Fuzzing, every target at once, 1800 seconds each
+        run: |
+          RTP_JOBS=10 .github/scripts/release-test.sh fuzz 1800 2>&1 | tee gate-out/fuzz.log; test "$(tail -n1 gate-out/fuzz.log)" = 'PASS fuzz'; cp -r target/rtp-fuzz-logs gate-out/ || true
+      - if: failure()
+        run: cp -r fuzz/artifacts gate-out/ || true
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: fuzz
+          path: gate-out
+          if-no-files-found: warn
+  soak:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: 4. Leak soak, one hour
+        run: |
+          .github/scripts/release-test.sh soak 3600 2>&1 | tee gate-out/soak.log; test "$(tail -n1 gate-out/soak.log)" = 'PASS soak'
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: soak
+          path: gate-out
+          if-no-files-found: warn
+  miri:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: 5. Miri, C interface and core crate, complete
+        run: |
+          .github/scripts/release-test.sh miri 2>&1 | tee gate-out/miri.log; test "$(tail -n1 gate-out/miri.log)" = 'PASS miri'
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: miri
+          path: gate-out
+          if-no-files-found: warn
+  capi:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: 7. C interface under ASan, LSan and UBSan, 1000 leak-loop iterations
+        run: |
+          .github/scripts/release-test.sh capi 2>&1 | tee gate-out/capi.log; test "$(tail -n1 gate-out/capi.log)" = 'PASS capi'
+      - name: ThreadSanitizer (docs/testing.md; item 9 runs it)
+        run: |
+          export RUSTUP_TOOLCHAIN=nightly-2026-11-01 RUSTFLAGS=-Zsanitizer=thread RUSTDOCFLAGS=-Zsanitizer=thread TSAN_OPTIONS='halt_on_error=1 second_deadlock_stack=1' DSD2PCM_SOAK_ITERATIONS=100
+          cargo test -Zbuild-std --target x86_64-unknown-linux-gnu --locked -p dsd2pcm --test progress --test frames --test soak -- --include-ignored --nocapture --skip soak_catches_a_leak 2>&1 | tee gate-out/tsan-core.log
+          cargo test -Zbuild-std --target x86_64-unknown-linux-gnu --locked -p dsd2pcm-capi --lib 2>&1 | tee gate-out/tsan-capi.log
+      - name: valgrind memcheck of the tool, threaded, 20 s excerpt, three runs (docs/testing.md)
+        run: |
+          cargo build --release --locked -p dsd2pcm-cli
+          python3 -I .github/scripts/make-test-dsf.py --music 20 2 gate-out/in.dsf
+          for args in "--rate 176400" "--rate 88200 --filter pysacd" "--rate 352800"; do
+            echo "== valgrind $args"
+            valgrind --tool=memcheck --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=definite,indirect --track-origins=yes --error-exitcode=9 \
+              target/release/dsd2pcm gate-out/in.dsf gate-out/out.wav $args 2>&1 | tee -a gate-out/valgrind.log | tail -n 14
+            test ${PIPESTATUS[0]} -eq 0
+          done
+          rm -f gate-out/in.dsf gate-out/out.wav
+          echo "positive control: a leaking C program must fail the same valgrind command"
+          printf '#include <stdlib.h>\nint main(void){volatile char *p=malloc(1000);p=0;return 0;}\n' > leak.c; gcc -g -O0 -o leak leak.c
+          if valgrind --leak-check=full --errors-for-leak-kinds=definite,indirect --error-exitcode=9 ./leak >/dev/null 2>&1; then echo "the control passed: valgrind missed a leak"; exit 1; else echo "control caught"; fi
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: capi
+          path: gate-out
+          if-no-files-found: warn
+  quickstart:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: 8. README Quick start in a fresh container, from the tree (the tool is built and packed as the release archive)
+        run: |
+          cargo build --release --locked -p dsd2pcm-cli
+          block=$(awk '/^## /{on=($0=="## Quick start");next} on&&!b&&/^```/{b=1;next} on&&b&&/^```/{exit} on&&b{print}' README.md)
+          echo "$block"
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | sed -n 1p)
+          name=dsd2pcm-$ver-x86_64-linux
+          grep -q "$name.tar.gz" <<< "$block"
+          stage=$(mktemp -d); mkdir "$stage/$name"
+          cp target/release/dsd2pcm README.md LICENSE-MIT LICENSE-APACHE NOTICE "$stage/$name/"
+          run=$(mktemp -d); tar -C "$stage" -czf "$run/$name.tar.gz" "$name"
+          python3 -I $PWD/.github/scripts/make-test-dsf.py "$run/01 - Track.dsf"
+          cd "$run"
+          grep -v '^curl ' <<< "$block" | bash -e -x
+          python3 -I -c "import struct; d=open('01 - Track.wav','rb').read(64); i=d.index(b'fmt '); ch,sr=struct.unpack_from('<HI',d,i+10); bits=struct.unpack_from('<H',d,i+22)[0]; print(d[:4],d[8:12],ch,sr,bits); assert (d[:4],d[8:12],sr,bits)==(b'RIFF',b'WAVE',176400,24)" | tee $OLDPWD/gate-out/quickstart.log
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: quickstart
+          path: gate-out
+          if-no-files-found: warn
+  docs:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: 9. Docs checks (versions, README Quick start, lychee offline)
+        run: |
+          .github/scripts/release-test.sh docs 2>&1 | tee gate-out/docs.log; test "$(tail -n1 gate-out/docs.log)" = 'PASS docs'
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: docs
+          path: gate-out
+          if-no-files-found: warn
+  safety:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: 10. File-safety regressions
+        run: |
+          .github/scripts/release-test.sh safety 2>&1 | tee gate-out/safety.log; test "$(tail -n1 gate-out/safety.log)" = 'PASS safety'; ! grep -q '^FAIL' gate-out/safety.log
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: safety
+          path: gate-out
+          if-no-files-found: warn
+  quality:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: Previous release
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          prev=$(.forgejo/gate/previous-release.sh)
+          echo "previous release: $prev" | tee gate-out/previous.txt
+          echo "PREV=$prev" >> "$GITHUB_ENV"
+      - name: 11. Quality comparison with the previous release (dsd-measure 0.1.2 as the suite pins it)
+        run: |
+          mkdir -p target/quality
+          pipx install git+https://github.com/dsd-toolbox/dsd-measure@3eaec2df13634f3bfc3968326a1dd7604ddfaf08
+          export PATH="$HOME/.local/bin:$PATH"
+          dsd-measure --version | tee gate-out/dsd-measure-version.txt
+          grep -q '^0.1.2' gate-out/dsd-measure-version.txt || grep -q '0.1.2' gate-out/dsd-measure-version.txt
+          cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
+          cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$PREV" --root target/quality/old dsd2pcm-cli
+          # the old build is 0.2.0 or later: its "fast" is named fast (the suite's old devices pass --filter default for 0.1.x)
+          case "$PREV" in v0.1.*) ;; *) sed -i '/target\/quality\/old\/bin/s/--filter default/--filter fast/' suites/dsd2pcm.toml;; esac
+          dsd-measure run suites/dsd2pcm.toml --only reference_floor levels noise alias_tones 2>&1 | tee gate-out/run.log
+          dsd-measure signals target/quality/signals --profile quick --only multitone
+          sha256sum target/quality/signals/multitone.dsf | tee gate-out/multitone.sha
+          grep -q 100d1ba2cb46d98374ee5b8591b995712d12cd21c7d9370d50a1d68da3c030fc gate-out/multitone.sha
+          null() { dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "$1" --device "$2" -o "target/quality/null/$3"; }
+          null "old fast 40 88200" "new fast 40 88200" fast-40-88200
+          null "old fast 40 176400" "new fast 40 176400" fast-40-176400
+          null "old fast 40 352800" "new fast 40 352800" fast-40-352800
+          null "old fast wide 176400" "new fast wide 176400" fast-wide-176400
+          null "old fast wide 352800" "new fast wide 352800" fast-wide-352800
+          null "old pysacd 88200" "new pysacd 88200" pysacd-88200
+          null "old pysacd 176400" "new pysacd 176400" pysacd-176400
+          null "old fast 40 88200" "new precise 40 88200" precise-40-88200
+          null "old fast 40 176400" "new precise 40 176400" precise-40-176400
+          null "old fast 40 352800" "new precise 40 352800" precise-40-352800
+          null "old fast wide 176400" "new precise wide 176400" precise-wide-176400
+          null "old fast wide 352800" "new precise wide 352800" precise-wide-352800
+          cp -r target/quality/report target/quality/null gate-out/
+          python3 -I .forgejo/gate/quality-compare.py target/quality/report target/quality/null gate-out/quality.md
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: quality
+          path: gate-out
+          if-no-files-found: warn
+  perf:
+    runs-on: lab-perf
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 240
+    needs: [tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - run: mkdir -p gate-out
+      - name: Build the previous release and the candidate
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          prev=$(.forgejo/gate/previous-release.sh)
+          echo "previous release: $prev" | tee gate-out/previous.txt
+          cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$prev" --root $PWD/target/prev dsd2pcm-cli
+          cargo build --release --locked -p dsd2pcm-cli --examples
+      - name: Performance against the previous release, same machine, quiet host only (load recorded; busy = invalid)
+        run: |
+          uname -a | tee gate-out/host.txt; grep -m1 'model name' /proc/cpuinfo | tee -a gate-out/host.txt
+          .forgejo/gate/perf-prev.sh target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-prev 5 2>&1 | tee gate-out/perf-prev.log
+      - name: Speed in a consumer's release profile (profile-ab.sh, 7 rounds, 1.05) and the crate benchmark
+        run: |
+          .github/scripts/profile-ab.sh 7 1.05 2>&1 | tee gate-out/profile-ab.log
+          cargo build --release --locked -p dsd2pcm --examples
+          .github/scripts/bench-rounds.sh gate-out/bench 5 60 2>&1 | tail -n 5
+          python3 -I .github/scripts/bench-summary.py gate-out/bench x86_64-linux-lab | tee gate-out/bench-summary.md
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: perf
+          path: gate-out
+          if-no-files-found: warn
+  verdict:
+    runs-on: lab-container
+    if: always()
+    needs: [tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality, perf]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Verdict
+        env:
+          RESULTS: ${{ needs.tests.result }} ${{ needs.fuzz.result }} ${{ needs.soak.result }} ${{ needs.miri.result }} ${{ needs.capi.result }} ${{ needs.quickstart.result }} ${{ needs.docs.result }} ${{ needs.safety.result }} ${{ needs.quality.result }} ${{ needs.perf.result }}
+          NAMES: tests fuzz soak miri capi quickstart docs safety quality perf
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          sha=$(git rev-parse HEAD); state=success
+          set -- $RESULTS; for n in $NAMES; do r=$1; shift; echo "$n: $r"; [ "$r" = success ] || state=failure; done
+          echo "tested commit $sha: $state"
+          code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
+            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
+          echo "status post http $code"; head -c 300 /tmp/out; echo
+          [ "$code" = 201 ] || { echo "could not record the status"; exit 1; }
+          [ "$state" = success ]
