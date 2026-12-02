@@ -24,11 +24,11 @@ what to do when a conversion fails. Every option is listed in [options.md](optio
 
 ## Convert a file
 
-`dsd2pcm` converts one DSF or DFF file (DSD64) to a 24-bit WAV file, by default at
+`dsd2pcm` converts one DSF or DFF file (DSD64, DSD128 or DSD256) to a 24-bit WAV file, by default at
 176.4 kHz with the 40 kHz filter, on all cores. With the tool on the `PATH` (`cargo install
 dsd2pcm-cli`, or the release archive of the [Quick start](../README.md#quick-start)):
 
-<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.2.0/dsd2pcm-0.2.0-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.2.0-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.2.0-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
+<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.2.1/dsd2pcm-0.2.1-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.2.1-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.2.1-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
 ```sh
 dsd2pcm "01 - Track.dsf" "01 - Track.wav"
 ```
@@ -99,6 +99,7 @@ builds); targets that use the x87 unit (i586 and older) are not covered.
 With the precise and fast filters the DSD idle pattern (0x69) converts to exact zeros; the pysacd filter's dither leaves ±1 LSB. On x86 the filters use AVX2 and FMA
 when the CPU has them, chosen at run time, with the same output; the environment variable
 `DSD2PCM_SIMD` (`generic`, `sse2` on x86 and x86_64, `avx2` or `avx2fma`) caps the level.
+`dsd2pcm --version` prints the version and the level in use (`simd: avx2fma`); put both lines in a bug report.
 
 One intended difference: a DSF file whose sample count is not a multiple of 8 ends in a
 byte with padding bits past the last sample, usually zeros. The reader delivers those bits
@@ -165,7 +166,8 @@ may remain next to the output; it is safe to delete. The library installs no sig
   DSF type from a mask (the type of the count when no type has that mask). A DSD to WAV
   conversion writes the input's layout as the WAV channel mask (since 0.2), or the mask of
   the channel count when the input declares none.
-- Converts DSD64 to PCM. The command-line tool converts DSF and DFF only; WAV and FLAC
+- Converts DSD64, DSD128 and DSD256 to PCM (DSD128 and DSD256 with the precise filter at the
+  standard and 30 kHz cutoffs). The command-line tool converts DSF and DFF only; WAV and FLAC
   input is read by the library.
 
 ## Use the library
@@ -223,7 +225,7 @@ Unzip the release archive to a folder of your choice, for example `C:\Tools`:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-Expand-Archive dsd2pcm-0.2.0-x86_64-windows.zip -DestinationPath C:\Tools
+Expand-Archive dsd2pcm-0.2.1-x86_64-windows.zip -DestinationPath C:\Tools
 ```
 
 To run it as `dsd2pcm` from any folder, add its folder to your user `PATH` (no
@@ -231,7 +233,7 @@ administrator rights needed), then open a new PowerShell window:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\dsd2pcm-0.2.0-x86_64-windows", "User")
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\dsd2pcm-0.2.1-x86_64-windows", "User")
 ```
 
 Each release unzips to a folder named after its version; after an update, change the `PATH`
@@ -255,7 +257,7 @@ To run the tool by a quoted path, put the call operator `&` first:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-& "C:\Tools\dsd2pcm-0.2.0-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.wav"
+& "C:\Tools\dsd2pcm-0.2.1-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.wav"
 ```
 
 Tab completion adds the quotes, and the `&`, by itself.
@@ -280,13 +282,14 @@ PowerShell instead.
 
 ### The C library
 
-The C library for Windows is a separate archive, `libdsd2pcm-0.2.0-x86_64-windows.zip` for
+The C library for Windows is a separate archive, `libdsd2pcm-0.2.1-x86_64-windows.zip` for
 MSVC (and, from 0.2.0, an archive for MinGW-w64 gcc): see
 [C interface](c-api.md#binary-releases).
 
 ## Limits
 
-Limits of this version: DSD64 input only for PCM output; WAV output up to 4 GiB.
+Limits of this version: DSD64, DSD128 and DSD256 input for PCM output (above DSD64 only with
+`--filter precise` and `--cutoff` 30 or 40); WAV output up to 4 GiB.
 [plan.md](plan.md) lists what comes next.
 
 ## Troubleshooting
@@ -297,6 +300,10 @@ Limits of this version: DSD64 input only for PCM output; WAV output up to 4 GiB.
 | `invalid argument: the wide filter is not available at 88.2 kHz` | `--cutoff wide` needs `--rate 176400` or `--rate 352800`. |
 | `invalid argument: the pysacd filter has 88.2 and 176.4 kHz only` | `--filter pysacd` needs `--rate 88200` or `--rate 176400`. |
 | `invalid argument: gain 30 dB is outside -120 to +24 dB` | `--gain` takes -120 to +24. |
+| `unsupported: PCM output from 22579200 Hz DSD (DSD64, DSD128 and DSD256 only)` | The input is DSD512 or DSD1024: the files are read, but only DSD64, DSD128 and DSD256 convert. |
+| `unsupported: only the precise filter converts DSD128 and DSD256` | `--filter fast` needs DSD64 input; use `--filter precise` (the default). |
+| `unsupported: the pysacd filter converts DSD64 only` | Use `--filter precise`, or DSD64 input. |
+| `unsupported: the wide filter is not available for DSD128 and DSD256 yet` | Use `--cutoff 40` (the default) or 30 for DSD128 and DSD256 input. |
 | `unsupported: DST-compressed DSDIFF; decompress it first` | The DFF file is DST-compressed; decompress it to plain DFF or DSF first. |
 | `invalid argument: output is the input file` | The output path names the input file (also through a link). |
 | `invalid argument: output path names a directory, not a file` | Give a file name, not a folder. |

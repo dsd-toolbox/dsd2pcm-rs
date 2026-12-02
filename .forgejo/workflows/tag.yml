@@ -1,0 +1,23 @@
+name: tag
+# Tag by rule (docs/pipeline-products.md): after a merge, and every 15 minutes while a release is pending. Computes the next version from the
+# conventional commits since the last release tag, asks the candidate gate to run (release candidate tag), and creates the final tag only when
+# `candidate-gate / verdict` is green on exactly the tip and the manifest and CHANGELOG already name the version. Else it opens an issue.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+jobs:
+  tag:
+    runs-on: pipeline-small
+    steps:
+      - name: tag by rule
+        env:
+          TOKEN: ${{ secrets.BOT_TOKEN }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=main"
+          python3 -I -B /tmp/pipeline.py tag

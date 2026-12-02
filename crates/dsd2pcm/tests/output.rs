@@ -47,11 +47,18 @@ const PRECIOUS: &[u8] = b"an existing file that a failed conversion must not tou
 #[test]
 fn failed_conversion_leaves_existing_output() {
     let d = dir("fail");
-    let (dsd128, out) = (d.join("in128.dsf"), d.join("out.wav"));
+    // DSD512 is read but not converted; DSD128 with the fast filter is refused too.
+    let (dsd512, dsd128, out) = (d.join("in512.dsf"), d.join("in128.dsf"), d.join("out.wav"));
+    std::fs::write(&dsd512, dsf(10_000, 22_579_200)).unwrap();
     std::fs::write(&dsd128, dsf(10_000, 5_644_800)).unwrap();
     std::fs::write(&out, PRECIOUS).unwrap();
     let opts = PcmOptions::new(PcmRate::Hz176400);
-    let r = convert_file(&dsd128, &out, &opts);
+    let r = convert_file(&dsd512, &out, &opts);
+    assert!(matches!(r, Err(Error::Unsupported(_))), "{r:?}");
+    assert_eq!(std::fs::read(&out).unwrap(), PRECIOUS);
+    let mut fast = opts;
+    fast.filter = dsd2pcm::Filter::Fast;
+    let r = convert_file(&dsd128, &out, &fast);
     assert!(matches!(r, Err(Error::Unsupported(_))), "{r:?}");
     assert_eq!(std::fs::read(&out).unwrap(), PRECIOUS);
     // Bad options and a missing input also fail before the output is touched.
@@ -62,7 +69,7 @@ fn failed_conversion_leaves_existing_output() {
     assert!(convert_file(&inp, &out, &bad).is_err());
     assert!(convert_file(&d.join("missing.dsf"), &out, &opts).is_err());
     assert_eq!(std::fs::read(&out).unwrap(), PRECIOUS);
-    assert_eq!(names(&d), ["in.dsf", "in128.dsf", "out.wav"]);
+    assert_eq!(names(&d), ["in.dsf", "in128.dsf", "in512.dsf", "out.wav"]);
     std::fs::remove_dir_all(&d).unwrap();
 }
 

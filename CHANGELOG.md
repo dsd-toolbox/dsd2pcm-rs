@@ -9,6 +9,30 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## Unreleased
 
+### Added
+
+- DSD128 and DSD256 input converts to PCM (DSF and DFF, the command-line tool, the library and the
+  C interface): with the precise filter at the standard and 30 kHz cutoffs, at 88.2, 176.4 and
+  352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
+  its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
+  only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
+  a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
+
+### Fixed
+
+- The command-line tool refuses `--threads N` together with `--single-thread` (usage error, exit status 2); until now the later one won silently.
+
+## 0.2.1 - 2026-11-26
+
+A small release: the version and the SIMD level in use, for bug reports. No output byte changes
+(the golden hashes and the identity tests are unchanged); no change to the filters, the readers or
+the C ABI (version 1).
+
+### Added
+
+- `dsd2pcm --version` (also `-V`) prints the version and the SIMD level in use (`simd: avx2fma`), for bug reports.
+- The library reports that level: `dsd2pcm::simd_level()` in Rust and `dsd2pcm_simd_level()` in the C interface (appended; the ABI version stays 1). No output byte changes.
+
 ## 0.2.0 - 2026-11-24
 
 Quality: [docs/quality/0.2.0.md](docs/quality/0.2.0.md), every filter measured against 0.1.2

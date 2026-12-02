@@ -120,6 +120,46 @@ scarletbook-pcm: it is the lowest rate that holds every cutoff, `wide` included.
 The CLI and the C interface refuse `wide` at 88.2 kHz rather than substituting another
 filter.
 
+## DSD128 and DSD256 input
+
+The precise filter converts DSD128 and DSD256 input at the standard and 30 kHz cutoffs and at
+the same three output rates (the decimation from the input rate is 2 and 4 times DSD64's).
+Only the first stage S1 differs: it decimates the bit stream to 352.8 kHz by table lookup as
+for DSD64, every second (DSD128) or fourth (DSD256) byte, with a longer window; the stages
+after it, and so the output rates, cutoffs and the exact-integer arithmetic, are those of
+the DSD64 plans. Each output is still centred on a DSD sample, with no delay, and DSD idle
+converts to exact zeros (the factor `(1 + z^-1)^2 (1 + z^-4)` is in these S1 too).
+
+| Input | S1 | Taps (window) | Worst stopband of S1 | Passband ripple of S1 |
+|---|---|---|---|---|
+| DSD64 | `S1` | 95 (12 bytes) | 157.8 dB | 1.1e-6 |
+| DSD128 | `S1_X2` | 159 (20 bytes) | 161.0 dB | 2.5e-5 |
+| DSD256 | `S1_X4` | 287 (36 bytes) | 155.1 dB | 9.5e-5 |
+
+(The figures are `design_precise.py --report`'s: the worst of S1's stopbands where the input
+folds into the band the later stages keep, k times 352.8 kHz plus or minus 48 kHz, and its
+largest deviation from unit gain up to 40 kHz.)
+
+- **Tap scale.** The DSD128 and DSD256 first stages are scaled by 2^30, one bit finer than
+  DSD64's: with the longer windows, rounding the taps to 2^29 left 128 to 146 dB of stopband
+  at every length tried, and 2^30 is the finest scale at which the sum of the absolute taps
+  (2^30.4 and 2^30.3) still fits S1's 32-bit table sums. The proof in `exact.rs` runs for
+  these plans as for the others: every product and partial sum after S1 stays below 2^53
+  (a test proves it for each of these plans), so the output does not depend on the order
+  of summation.
+- **The taps** come from `design_precise.py` like the others (multiband Remez design, rounding
+  to integers, the greedy integer search of the DSD64 tables), followed for these tables by a
+  randomised search (simulated annealing on the largest stopband error, a fixed seed, under the
+  same passband limit), which gained 3 to 9 dB over the greedy search alone at these lengths.
+  The generator regenerates and checks the tables in CI.
+- **Kernels.** DSD128 and DSD256 input runs the ordered kernels only (no lanes, paired tables
+  or carry) so far, and S1's generic window path for the 20- and 36-byte windows; speed has
+  not been measured.
+- **Not offered (yet):** the fast and pysacd filters (their design is DSD64's), the wide
+  cutoff, and DSD512 and DSD1024 (which the readers accept). The passband of the composite
+  filters at these input rates has not been measured; a 1260 Hz tone at 0.4 of full modulation
+  comes out within 0.3 % of its level at every output rate and cutoff, as for DSD64 (a test).
+
 ## Arithmetic, rounding and dither
 
 **Chosen.** Integer arithmetic carried in `f64`. Samples between stages are integers on a

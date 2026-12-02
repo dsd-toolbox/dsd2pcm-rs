@@ -1,0 +1,20 @@
+name: release-major
+# The owner's one click for a major version (run this workflow by hand). Any other actor is refused. It creates the release candidate tag of the
+# next major version; the tag workflow then waits for the candidate gate and creates the final tag.
+on:
+  workflow_dispatch:
+jobs:
+  major:
+    runs-on: pipeline-small
+    steps:
+      - name: only the owner may run this
+        env:
+          TOKEN: ${{ secrets.BOT_TOKEN }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -eu
+          test "$ACTOR" = aclater || { echo "REFUSED: only the owner may release a major version (actor $ACTOR)"; exit 1; }
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=main"
+          python3 -I -B /tmp/pipeline.py major
