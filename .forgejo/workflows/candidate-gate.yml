@@ -349,12 +349,13 @@ jobs:
           RESULTS: ${{ needs.tests.result }} ${{ needs.fuzz.result }} ${{ needs.soak.result }} ${{ needs.miri.result }} ${{ needs.capi.result }} ${{ needs.quickstart.result }} ${{ needs.docs.result }} ${{ needs.safety.result }} ${{ needs.quality.result }} ${{ needs.perf.result }}
           NAMES: tests fuzz soak miri capi quickstart docs safety quality perf
           SHA: ${{ needs.resolve.outputs.sha }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the job's own token is not accepted as a verdict
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           sha=$SHA; state=success
+          [ -n "$TOKEN" ] || { echo "the Actions secret VERDICT_TOKEN is not set: no verdict can be recorded"; exit 1; }
           [ -n "$sha" ] || { echo "no commit was resolved: no verdict"; exit 1; }
           set -- $RESULTS; for n in $NAMES; do r=$1; shift; echo "$n: $r"; [ "$r" = success ] || state=failure; done
           echo "tested commit $sha: $state"
