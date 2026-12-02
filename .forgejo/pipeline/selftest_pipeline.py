@@ -39,6 +39,16 @@ class Selftest(unittest.TestCase):
         state, _ = pl.evaluate(["x"], [], both, HEAD, "c", ["a", "b"], 2)
         self.assertEqual(state, "success")
 
+    def test_verdict_counts_only_from_the_verdict_account(self):
+        def st(i, who, state, ctx="candidate-gate / verdict"):
+            return {"id": i, "context": ctx, "status": state, "creator": {"login": who}}
+        gate, acct = "candidate-gate / verdict", "gate-verdict"
+        self.assertIsNone(pl.gate_verdict([st(1, "gitea-actions", "success")], gate, acct))
+        self.assertIsNone(pl.gate_verdict([{"id": 1, "context": gate, "status": "success"}], gate, acct))
+        self.assertEqual(pl.gate_verdict([st(1, acct, "failure"), st(2, "gitea-actions", "success")], gate, acct), "failure")
+        self.assertEqual(pl.gate_verdict([st(2, acct, "success"), st(1, acct, "failure")], gate, acct), "success")
+        self.assertIsNone(pl.gate_verdict([st(1, acct, "success", "other")], gate, acct))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,8 @@
 
 Environment: TOKEN (status/issue/tag rights), API (http://host/api/v1), REPO (owner/name), PR (security), ACTOR (major).
 Config on the base branch: .forgejo/pipeline.json
-{"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict"}.
+{"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict","verdict_account":"gate-verdict"}.
+The gate verdict counts only when the account `verdict_account` posted it: a status posted by a job's own token does not.
 Everything is read through the API; no code of a pull request is run."""
 import base64
 import json
@@ -19,6 +20,7 @@ import urllib.request
 
 FOOT = "\n\n(pipeline step, no agent involved)"
 GATE_DEFAULT = "candidate-gate / verdict"
+VERDICT_ACCOUNT_DEFAULT = "gate-verdict"
 STABLE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -402,11 +404,20 @@ def issue_once(api, repo, title, body, labels):
     print("issue opened:", title)
 
 
+def gate_verdict(statuses, gate, account):
+    """The newest status named `gate` that `account` posted, or None. Statuses by anyone else (a job's own token) are ignored."""
+    verdict = None
+    for s in sorted(statuses, key=lambda s: s["id"]):
+        if s["context"] == gate and ((s.get("creator") or {}).get("login") == account):
+            verdict = s["status"]
+    return verdict
+
+
 def cmd_tag(env, major=False):
     api, repo = Api(env["API"], env["TOKEN"]), env["REPO"]
-    cfg = json.loads(api.file(repo, ".forgejo/pipeline.json", "main") or "{}")
-    gate = cfg.get("gate", GATE_DEFAULT)
     branch = api.get(f"/repos/{repo}")["default_branch"]
+    cfg = json.loads(api.file(repo, ".forgejo/pipeline.json", branch) or "{}")
+    gate = cfg.get("gate", GATE_DEFAULT)
     tip = api.get(f"/repos/{repo}/branches/{branch}")["commit"]["id"]
     tags = {t["name"]: (t.get("commit") or {}).get("sha") for t in api.pages(f"/repos/{repo}/tags")}
     tip_tags = [n for n, s in tags.items() if s == tip]
@@ -421,10 +432,7 @@ def cmd_tag(env, major=False):
     texts = {p: api.file(repo, p, tip) for p in ("Cargo.toml", "pyproject.toml")}
     changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), tip)
     st = api.get(f"/repos/{repo}/commits/{tip}/statuses?limit=100")
-    verdict = None
-    for s in sorted(st, key=lambda s: s["id"]):
-        if s["context"] == gate:
-            verdict = s["status"]
+    verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
     gh = github_from_status(st) if cfg.get("public") else None
     action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh)
     print(action, detail, f"(tip {tip[:8]})")
