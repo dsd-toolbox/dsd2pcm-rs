@@ -1,14 +1,24 @@
 #!/bin/bash
 # Performance of the candidate's dsd2pcm against the previous release's, same machine, alternating order.
 #   perf-prev.sh OLD_BIN NEW_BIN OUTDIR [ROUNDS]   (default 5; a 60 s 2-channel and 6-channel music-like DSF)
-# Records the load average before and after; exits 3 (invalid) if the machine was busy (1-minute load over 2
-# before the first round). Fails if the candidate's best time is more than 5 % slower than the old one's.
+# Records the load average before and after; waits up to 30 min for the 1-minute load to be at most 2.0, then measures;
+# exits 3 (not measured) if it never gets quiet. Fails if the candidate's best time is more than 5 % slower than the old one's.
 set -euo pipefail
 old=$1 new=$2 out=$3 rounds=${4:-5}
 mkdir -p "$out"
-load=$(cut -d' ' -f1 /proc/loadavg)
-echo "load1 before: $load" | tee "$out/load.txt"
-awk -v l="$load" 'BEGIN{exit !(l>2.0)}' && { echo "INVALID: the machine is busy (load $load)"; exit 3; }
+# The builds are done before this runs; wait for the host to go quiet (poll every WAIT_STEP s, up to WAIT_MAX s).
+step=${WAIT_STEP:-30}; max=${WAIT_MAX:-1800}; waited=0
+while :; do
+    load=$(cut -d' ' -f1 /proc/loadavg)
+    awk -v l="$load" 'BEGIN{exit !(l>2.0)}' || break
+    if (( waited >= max )); then
+        echo "load1 before: $load" | tee "$out/load.txt"
+        echo "INVALID: the machine stayed busy for ${waited} s (load $load); not measured"; exit 3
+    fi
+    echo "load1 $load above 2.0; waiting ${step} s (${waited}/${max} s)"
+    sleep "$step"; waited=$(( waited + step ))
+done
+echo "load1 before: $load (waited ${waited} s)" | tee "$out/load.txt"
 rc=0
 for ch in 2 6; do
     python3 -I .github/scripts/make-test-dsf.py --music 60 "$ch" "$out/in-${ch}ch.dsf"
