@@ -323,7 +323,7 @@ jobs:
           echo "previous release: $prev" | tee gate-out/previous.txt
           cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$prev" --root $PWD/target/prev dsd2pcm-cli
           cargo build --release --locked -p dsd2pcm-cli --examples
-      - name: Performance against the previous release, same machine, quiet host only (load recorded; busy = invalid)
+      - name: Performance against the previous release, same machine, waits up to 30 min for a quiet host (load recorded; never quiet = not measured, red)
         run: |
           uname -a | tee gate-out/host.txt; grep -m1 'model name' /proc/cpuinfo | tee -a gate-out/host.txt
           .forgejo/gate/perf-prev.sh target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-prev 5 2>&1 | tee gate-out/perf-prev.log
