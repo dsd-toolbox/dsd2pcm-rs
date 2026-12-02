@@ -23,14 +23,34 @@ defaults:
   run:
     shell: bash
 jobs:
+  resolve:
+    # The commit under test is fixed once: every job below checks out this SHA and the verdict is posted on it.
+    runs-on: lab-container
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.r.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: r
+        env:
+          REF: ${{ inputs.ref || github.sha }}
+        run: |
+          sha=$(git rev-parse --verify "origin/$REF^{commit}" 2>/dev/null || git rev-parse --verify "$REF^{commit}")
+          echo "tested commit: $sha (from $REF)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
   tests:
     runs-on: lab-container
+    needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: 1-2. Test suite at every SIMD level (generic, sse2, avx2, avx2fma), golden hashes and scarletbook-pcm identity
@@ -50,12 +70,14 @@ jobs:
           if-no-files-found: warn
   fuzz:
     runs-on: lab-container
+    needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: 3. Fuzzing, every target at once, 1800 seconds each
@@ -71,12 +93,14 @@ jobs:
           if-no-files-found: warn
   soak:
     runs-on: lab-container
+    needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: 4. Leak soak, one hour
@@ -90,12 +114,14 @@ jobs:
           if-no-files-found: warn
   miri:
     runs-on: lab-container
+    needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: 5. Miri, C interface and core crate, complete
@@ -109,12 +135,14 @@ jobs:
           if-no-files-found: warn
   capi:
     runs-on: lab-container
+    needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: 7. C interface under ASan, LSan and UBSan, 1000 leak-loop iterations
@@ -147,12 +175,14 @@ jobs:
           if-no-files-found: warn
   quickstart:
     runs-on: lab-container
+    needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: 8. README Quick start in a fresh container, from the tree (the tool is built and packed as the release archive)
@@ -178,12 +208,14 @@ jobs:
           if-no-files-found: warn
   docs:
     runs-on: lab-container
+    needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: 9. Docs checks (versions, README Quick start, lychee offline)
@@ -197,12 +229,14 @@ jobs:
           if-no-files-found: warn
   safety:
     runs-on: lab-container
+    needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: 10. File-safety regressions
@@ -216,12 +250,14 @@ jobs:
           if-no-files-found: warn
   quality:
     runs-on: lab-container
+    needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: Previous release
@@ -271,11 +307,12 @@ jobs:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 240
-    needs: [tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
+    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
       - name: Build the previous release and the candidate
@@ -305,21 +342,20 @@ jobs:
   verdict:
     runs-on: lab-container
     if: always()
-    needs: [tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality, perf]
+    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality, perf]
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.sha }}
       - name: Verdict
         env:
           RESULTS: ${{ needs.tests.result }} ${{ needs.fuzz.result }} ${{ needs.soak.result }} ${{ needs.miri.result }} ${{ needs.capi.result }} ${{ needs.quickstart.result }} ${{ needs.docs.result }} ${{ needs.safety.result }} ${{ needs.quality.result }} ${{ needs.perf.result }}
           NAMES: tests fuzz soak miri capi quickstart docs safety quality perf
+          SHA: ${{ needs.resolve.outputs.sha }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          sha=$(git rev-parse HEAD); state=success
+          sha=$SHA; state=success
+          [ -n "$sha" ] || { echo "no commit was resolved: no verdict"; exit 1; }
           set -- $RESULTS; for n in $NAMES; do r=$1; shift; echo "$n: $r"; [ "$r" = success ] || state=failure; done
           echo "tested commit $sha: $state"
           code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
