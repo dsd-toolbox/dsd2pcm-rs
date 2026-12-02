@@ -45,7 +45,8 @@ class Selftest(unittest.TestCase):
         gate, acct = "candidate-gate / verdict", "gate-verdict"
         self.assertIsNone(pl.gate_verdict([st(1, "gitea-actions", "success")], gate, acct))
         self.assertIsNone(pl.gate_verdict([{"id": 1, "context": gate, "status": "success"}], gate, acct))
-        self.assertEqual(pl.gate_verdict([st(1, acct, "failure"), st(2, "gitea-actions", "success")], gate, acct), "failure")
+        mixed = [st(1, acct, "failure"), st(2, "gitea-actions", "success")]
+        self.assertEqual(pl.gate_verdict(mixed, gate, acct), "failure")
         self.assertEqual(pl.gate_verdict([st(2, acct, "success"), st(1, acct, "failure")], gate, acct), "success")
         self.assertIsNone(pl.gate_verdict([st(1, acct, "success", "other")], gate, acct))
 

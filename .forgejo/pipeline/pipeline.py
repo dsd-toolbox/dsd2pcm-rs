@@ -6,8 +6,9 @@
 
 Environment: TOKEN (status/issue/tag rights), API (http://host/api/v1), REPO (owner/name), PR (security), ACTOR (major).
 Config on the base branch: .forgejo/pipeline.json
-{"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict","verdict_account":"gate-verdict"}.
-The gate verdict counts only when the account `verdict_account` posted it: a status posted by a job's own token does not.
+{"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict",
+"verdict_account":"gate-verdict"}.
+The gate verdict counts only when the account `verdict_account` posted it (not a job's own token).
 Everything is read through the API; no code of a pull request is run."""
 import base64
 import json
@@ -405,7 +406,7 @@ def issue_once(api, repo, title, body, labels):
 
 
 def gate_verdict(statuses, gate, account):
-    """The newest status named `gate` that `account` posted, or None. Statuses by anyone else (a job's own token) are ignored."""
+    """The newest status named `gate` that `account` posted, or None. Statuses by anyone else are ignored."""
     verdict = None
     for s in sorted(statuses, key=lambda s: s["id"]):
         if s["context"] == gate and ((s.get("creator") or {}).get("login") == account):
