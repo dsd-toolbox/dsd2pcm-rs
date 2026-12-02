@@ -1,5 +1,9 @@
 # Rules for contributors and agents
 
+- **Before every push run `make check`** (format, clippy, docs, script syntax, fast unit tests;
+  `.github/scripts/check.sh`; CI's lint job runs the same). CI also runs the heavier checks: the
+  tests at every SIMD level and on every platform, soak, sanitizers, Miri, fuzzing, the C
+  library, MSRV, cargo-deny and the speed check.
 - **Licence boundary.** No GPL or LGPL code, tables or coefficients. Code ported from permissively
   licensed projects (for example scarletbook-pcm, MIT OR Apache-2.0) keeps its notice; record every
   source in `PROVENANCE.md`.

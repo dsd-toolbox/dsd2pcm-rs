@@ -71,7 +71,7 @@ jobs:
         shell: bash
     steps:
       - name: Packages
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc make && dnf clean all
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -81,16 +81,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}  # PRs read main's cache, only main writes it
           prefix-key: v0-rust-ubi10
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Docs, every warning (rustdoc's and cargo's) an error
-        run: |
-          cargo doc --workspace --no-deps --locked 2>&1 | tee "$RUNNER_TEMP/doc.log"
-          if grep -q '^warning' "$RUNNER_TEMP/doc.log"; then echo "::error::cargo doc warned"; exit 1; fi
-        env:
-          RUSTDOCFLAGS: -D warnings
-      - name: Shell scripts parse
-        run: for f in .github/scripts/*.sh; do bash -n "$f"; done
+      - name: make check (format, clippy, docs with every warning an error, scripts parse, unit tests)
+        run: make check
 
   # The precise filter's tables are what tools/filters/design_precise.py generates, with the
   # hash-pinned NumPy (x86-64 only: the committed tables were made there).
