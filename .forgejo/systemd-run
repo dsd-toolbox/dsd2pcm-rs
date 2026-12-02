@@ -1,0 +1,11 @@
+#!/bin/sh
+# Lab-runner stand-in for `systemd-run --user --scope -q -p X ... CMD`: the job container already
+# has its CPU and memory caps, so run CMD directly.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -p|--property|-E|--setenv|-u|--unit) shift 2;;
+    -*) shift;;
+    *) break;;
+  esac
+done
+exec "$@"
