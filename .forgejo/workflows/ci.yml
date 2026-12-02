@@ -2,11 +2,23 @@
 # (Miri, ThreadSanitizer), fuzz.yml (smoke) and the offline docs checks do for Linux x86-64, on every push and
 # pull request. aarch64 Linux, macOS and Windows stay on GitHub. Every job runs in the image of
 # .forgejo/dsd2pcm-gate.Containerfile (docs/lab-ci.md).
+#
+# When the long checks run (docs/lab-ci.md): Miri (4 jobs) and fuzz-smoke take 60 to 90 minutes, so
+#   pull request: only if `changes` finds a touched file that needs them. The list is in
+#                 .github/scripts/needs-long-checks.sh: the core crate's src/ (parsers, decimator inner loops,
+#                 dispatch), the C interface crate, fuzz/, the CLI's windows.rs, manifests/lock files/toolchain
+#                 pins, the scripts and workflows that run them, and any file containing `unsafe`;
+#                 when in doubt a path is in the list.
+#   push to main: never (the pull request already had them if it needed them).
+#   nightly:      always, on main (and nothing else runs at night).
+#   candidate gate (candidate-gate.yml): always, on the commit it tests.
 name: CI
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '17 2 * * *'   # nightly, 02:17 on the default branch: the long checks (Miri, fuzz smoke)
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -18,7 +30,31 @@ defaults:
   run:
     shell: bash
 jobs:
+  changes:
+    # Which pull requests need the long checks (Miri, fuzz smoke): see the top of this file.
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 10
+    outputs:
+      long: ${{ steps.diff.outputs.long }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git config --global --add safe.directory "$PWD"
+          long=true
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+              out=$(.github/scripts/needs-long-checks.sh "$BASE_SHA" "$HEAD_SHA")
+              printf '%s\n' "$out"
+              long=$(tail -n1 <<< "$out")
+          fi
+          echo "long=$long" >> "$GITHUB_OUTPUT"
   private-names:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 20
@@ -31,6 +67,7 @@ jobs:
       - name: Scan tracked files and commit identities (PRIVATE_NAMES, a repository variable on GitHub, is not set here)
         run: .github/scripts/check-private-names.sh
   lint:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 45
@@ -47,6 +84,7 @@ jobs:
       - name: Shell scripts parse
         run: for f in .github/scripts/*.sh; do bash -n "$f"; done
   filter-tables:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 20
@@ -77,6 +115,7 @@ jobs:
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
         run: cargo test --workspace --locked --release
   test-i686:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -94,6 +133,7 @@ jobs:
           cargo build --locked -p dsd2pcm-cli --target "$TARGET"
           file "target/$TARGET/debug/dsd2pcm" | tee /dev/stderr | grep 'ELF 32-bit.*Intel' >/dev/null
   capi:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
@@ -114,6 +154,7 @@ jobs:
           if [[ $rc -ne 1 ]] || ! grep 'claxon symbols' <<< "$out" > /dev/null; then printf '%s\n' "$out"; echo "failed for another reason (status $rc)"; exit 1; fi
           echo "the check catches a library built with the flac feature"
   capi-src:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 30
@@ -127,6 +168,7 @@ jobs:
           .github/scripts/make-capi-src.sh "$HOME/dist"
           .github/scripts/check-capi-src.sh "$HOME"/dist/libdsd2pcm-*-src.tar.gz
   msrv:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 45
@@ -149,6 +191,7 @@ jobs:
           .github/scripts/make-capi-src.sh "$HOME/dist"
           .github/scripts/check-capi-src.sh "$HOME"/dist/libdsd2pcm-*-src.tar.gz
   deny:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 20
@@ -164,6 +207,8 @@ jobs:
           config=../deny.toml; [[ -f deny.toml ]] && config=deny.toml
           cargo-deny --log-level warn --all-features --config "$config" check advisories bans licenses sources
   fuzz-smoke:
+    needs: [changes]
+    if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.long == 'true')
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 45
@@ -176,6 +221,8 @@ jobs:
         if: failure()
         with: {name: fuzz-artifacts, path: fuzz/artifacts/}
   miri:
+    needs: [changes]
+    if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.long == 'true')
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: ${{ matrix.timeout }}
@@ -201,7 +248,7 @@ jobs:
         env: {PART: "${{ matrix.part }}"}
         run: .github/scripts/miri-core.sh "${PART#core-}"
   tsan:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -221,6 +268,7 @@ jobs:
       - name: ThreadSanitizer, C interface
         run: cargo test -Zbuild-std --target x86_64-unknown-linux-gnu --locked -p dsd2pcm-capi --lib
   docs:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 30
