@@ -361,7 +361,7 @@ jobs:
           RESULTS: ${{ needs.tests.result }} ${{ needs.fuzz.result }} ${{ needs.soak.result }} ${{ needs.miri.result }} ${{ needs.capi.result }} ${{ needs.quickstart.result }} ${{ needs.docs.result }} ${{ needs.safety.result }} ${{ needs.quality.result }} ${{ needs.perf.result }}
           NAMES: tests fuzz soak miri capi quickstart docs safety quality perf
           SHA: ${{ needs.resolve.outputs.sha }}
-          TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the job's own token is not accepted as a verdict
+          TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the tag pipeline does not yet check who posted the status
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
