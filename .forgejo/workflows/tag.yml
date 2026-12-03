@@ -1,16 +1,24 @@
 name: tag
-# Tag by rule (docs/pipeline-products.md): after a merge, and every 15 minutes while a release is pending. Computes the next version from the
-# conventional commits since the last release tag, asks the candidate gate to run (release candidate tag), and creates the final tag only when
-# `candidate-gate / verdict` is green on exactly the tip and the manifest and CHANGELOG already name the version. Else it opens an issue.
+# Tag by rule (docs/pipeline-products.md). Computes the next version from the conventional commits since the last release tag, asks the
+# candidate gate to run (release candidate tag), and creates the final tag only when `candidate-gate / verdict` is green on exactly the tip
+# and the manifest and CHANGELOG already name the version. Else it opens an issue.
+# Triggers: a push to the default branch (decides, may create the rc tag); the rc tag push that starts the gate (this run then waits for the
+# gate verdict and the public checks, polling the API every minute, and tags when they are green; a newer run cancels an older waiting one);
+# a manual run; and one daily run as a safety net for a waiter that timed out or died. There is no 15-minute schedule.
 on:
   push:
     branches: [main]
+    tags: ['v*-rc*']
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '17 4 * * *'
   workflow_dispatch:
+concurrency:
+  group: tag-${{ github.repository }}
+  cancel-in-progress: true
 jobs:
   tag:
     runs-on: pipeline-small
+    timeout-minutes: 300
     steps:
       - name: tag by rule
         env:
@@ -19,5 +27,15 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -eu
-          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=main"
-          python3 -I -B /tmp/pipeline.py tag
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=${{ github.event.repository.default_branch }}"
+          # one decision per minute while the answer is "wait" (gate running, public checks running), at most about 4.5 hours
+          for i in $(seq 1 270); do
+            # no pipe: the step takes python's own exit status, a failed decision must turn the job red
+            python3 -I -B /tmp/pipeline.py tag > /tmp/out || { cat /tmp/out; exit 1; }
+            cat /tmp/out
+            grep -q '^wait ' /tmp/out || exit 0
+            sleep 60
+          done
+          echo "still waiting after 4.5 hours; the daily run or a manual run continues"
+          # non-zero on purpose: a gate or check that never settles must not look like a pass
+          exit 1
