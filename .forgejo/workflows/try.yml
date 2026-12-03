@@ -1,0 +1,40 @@
+# Fast "try" lane: run ONE command on a lab runner against any branch or commit and read the output,
+# without waiting for the full per-change CI. Started by hand (workflow_dispatch), for example with
+# `forge try REPO REF -- CMD...`. It is a scratch check, not a replacement for the CI; it holds no secrets.
+# The command reaches the shell through an environment variable, never through the script text.
+# Same label, image and environment as the test-x86_64 job in ci.yml (toolchain comes with the image).
+name: try
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to test
+        required: true
+      cmd:
+        description: One shell command line, e.g. cargo test --locked -p dsd2pcm --lib
+        required: true
+env:
+  CARGO_PROFILE_DEV_OPT_LEVEL: "2"
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  try:
+    name: try
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Commit under test
+        run: git log -1 --format='commit %H %s'
+      - name: Run the command
+        env:
+          TRY_CMD: ${{ inputs.cmd }}
+        run: |
+          set -o pipefail
+          bash -c "$TRY_CMD" 2>&1
