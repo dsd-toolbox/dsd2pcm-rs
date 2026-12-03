@@ -266,7 +266,7 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
 
 
 def github_from_status(statuses, account=None):
-    """The mirror (venus, with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the
+    """The mirror host (with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the
     commit status `github-checks` here (the lab's runners share one address and the unauthenticated GitHub limit is
     60 an hour for all of it). With `account` set, only statuses that account created count. -> (state, names)"""
     cur = None
