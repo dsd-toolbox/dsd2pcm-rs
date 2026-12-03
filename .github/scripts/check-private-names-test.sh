@@ -107,6 +107,9 @@ expect 1 "another home.arpa address"
 repo
 git -C "$work/r" -c user.name=DummyHost3 -c user.email=agent-x@noreply.home.arpa commit -q --allow-empty -m lab
 expect 1 "a private name beside a lab address" PRIVATE_NAMES='dummyhost[0-9]+'
+repo
+git -C "$work/r" -c user.email=dummyhost3@noreply.home.arpa commit -q --allow-empty -m lab
+expect 1 "a private name in the local part of a lab address" PRIVATE_NAMES='dummyhost[0-9]+'
 
 if [[ $failures -gt 0 ]]; then
     echo "::error::$failures check-private-names test(s) failed"

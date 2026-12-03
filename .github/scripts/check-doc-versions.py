@@ -112,7 +112,7 @@ def main() -> int:
             errors.append(f"CHANGELOG.md: newest version section is {newest!r}, not {version}")
 
     docs = [root / "README.md", root / "SECURITY.md"] + sorted(
-        p for p in (root / "docs").rglob("*.md") if "internal" not in p.relative_to(root / "docs").parts
+        p for p in (root / "docs").rglob("*.md") if p.relative_to(root / "docs").parts[0] != "internal"
     )
     found = {}
     for path in docs:

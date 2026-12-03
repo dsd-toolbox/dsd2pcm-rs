@@ -12,9 +12,10 @@
 #   which spell the patterns out. Binary files are skipped.
 # - Commit identities: author and committer name and e-mail address of every commit from
 #   $BASE_SHA (exclusive) to HEAD, or of the whole history without it. CI passes the commits a
-#   change adds (pull request base, or the pushed range on main). The e-mail addresses of the
-#   lab's own accounts (lab_identities below) are not private details and are removed from the
-#   log before matching; names and every other address are still checked.
+#   change adds (pull request base, or the pushed range on main). The lab's own e-mail
+#   domain and fixed accounts (lab_identities below) are not private details and are removed from
+#   the log before matching (the local part of a noreply address is kept);
+#   names and every other address are still checked.
 # Exit status: 0 clean, 1 private details found, 2 the check itself failed (a bad regex, a
 # git error). An error never passes. Tests: check-private-names-test.sh.
 # Adapted from the same check in sacdfs, which skips private addresses in files; here they
@@ -56,7 +57,8 @@ case $rc in
 esac
 
 # Known lab commit addresses: the agents' noreply domain, the operator and pipeline accounts.
-lab_identities='<[A-Za-z0-9._-]+@noreply\.home\.arpa>|<(labops|pipeline)@home\.arpa>'
+# Only the lab domain is removed; the local part of a noreply address stays visible to the scan.
+lab_identities='s/@noreply\.home\.arpa>/@lab>/g; s/<(labops|pipeline)@home\.arpa>/<lab>/g'
 
 range=HEAD
 if [[ -n "${BASE_SHA:-}" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]] \
@@ -65,7 +67,7 @@ if [[ -n "${BASE_SHA:-}" && "$BASE_SHA" != 0000000000000000000000000000000000000
 fi
 if git rev-parse --verify -q HEAD > /dev/null; then
     log=$(git log --format='%h %an <%ae> %cn <%ce>' "$range") || fail "git log exited with $?"
-    log=$(printf '%s\n' "$log" | sed -E "s/$lab_identities/<lab>/g") || fail "sed exited with $?"
+    log=$(printf '%s\n' "$log" | sed -E "$lab_identities") || fail "sed exited with $?"
     rc=0
     hits=$(printf '%s\n' "$log" | grep -iE -e "$patterns") || rc=$?
     case $rc in

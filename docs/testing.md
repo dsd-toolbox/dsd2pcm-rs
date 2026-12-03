@@ -263,9 +263,9 @@ rest still reachable at exit (under 200 KB) are the standard library's own buffe
 each new commit must hold no `home.arpa` name, no private (RFC 1918) IPv4 address and no
 match of the repository variable `PRIVATE_NAMES`, a regular expression kept outside the
 repository; without the variable the built-in patterns still run (the lab CI job fails when
-the `PRIVATE_NAMES` secret is not set). The lab's own commit e-mail addresses
-(the agents' noreply addresses and the operator and pipeline accounts; the exact patterns are `lab_identities` in the script) are exempt in commit
-identities only. CI scans the commits a change adds. It exits 0 when clean, 1
+the `PRIVATE_NAMES` secret is not set). The lab's own commit e-mail domain
+(the agents' noreply domain, and the operator and pipeline accounts; the exact patterns are `lab_identities` in the script) is exempt in commit
+identities only: the local part of a noreply address is still checked. CI scans the commits a change adds. It exits 0 when clean, 1
 on a hit and 2 when the check itself fails (an invalid or match-everything regex, a git
 error), so an error never passes; `.github/scripts/check-private-names-test.sh` (run first
 in the same job) checks each of those cases in throwaway repositories. Locally:
