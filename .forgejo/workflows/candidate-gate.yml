@@ -259,12 +259,18 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
+      # gate scripts come from the workflow's own ref, not from the tag under test (an older tag may lack them)
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: .gate-src
       - run: mkdir -p gate-out
       - name: Previous release
         env:
           PREVIOUS: ${{ inputs.previous }}
         run: |
-          prev=$(.forgejo/gate/previous-release.sh)
+          prev=$(.gate-src/.forgejo/gate/previous-release.sh)
           echo "previous release: $prev" | tee gate-out/previous.txt
           echo "PREV=$prev" >> "$GITHUB_ENV"
       - name: 11. Quality comparison with the previous release (dsd-measure 0.1.2 as the suite pins it)
@@ -296,7 +302,7 @@ jobs:
           null "old fast wide 176400" "new precise wide 176400" precise-wide-176400
           null "old fast wide 352800" "new precise wide 352800" precise-wide-352800
           cp -r target/quality/report target/quality/null gate-out/
-          python3 -I .forgejo/gate/quality-compare.py target/quality/report target/quality/null gate-out/quality.md
+          python3 -I .gate-src/.forgejo/gate/quality-compare.py target/quality/report target/quality/null gate-out/quality.md
       - uses: actions/upload-artifact@v3
         if: always()
         with:
@@ -314,19 +320,25 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
+      # gate scripts come from the workflow's own ref, not from the tag under test (an older tag may lack them)
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: .gate-src
       - run: mkdir -p gate-out
       - name: Build the previous release and the candidate
         env:
           PREVIOUS: ${{ inputs.previous }}
         run: |
-          prev=$(.forgejo/gate/previous-release.sh)
+          prev=$(.gate-src/.forgejo/gate/previous-release.sh)
           echo "previous release: $prev" | tee gate-out/previous.txt
           cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$prev" --root $PWD/target/prev dsd2pcm-cli
           cargo build --release --locked -p dsd2pcm-cli --examples
       - name: Performance against the previous release, same machine, waits up to 30 min for a quiet host (load recorded; never quiet = not measured, red)
         run: |
           uname -a | tee gate-out/host.txt; grep -m1 'model name' /proc/cpuinfo | tee -a gate-out/host.txt
-          .forgejo/gate/perf-prev.sh target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-prev 5 2>&1 | tee gate-out/perf-prev.log
+          .gate-src/.forgejo/gate/perf-prev.sh target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-prev 5 2>&1 | tee gate-out/perf-prev.log
       - name: Speed in a consumer's release profile (profile-ab.sh, 7 rounds, 1.05) and the crate benchmark
         run: |
           .github/scripts/profile-ab.sh 7 1.05 2>&1 | tee gate-out/profile-ab.log
