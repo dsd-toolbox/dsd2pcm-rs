@@ -373,8 +373,11 @@ def cmd_security(env):
         done = approvers(latest_reviews(reviews), head, author, cfg.get("reviewers", []))
         want = [u for u in cfg.get("reviewers", []) if u != author and u not in asked and u not in done]
         if want:
-            c, _ = api.call("POST", f"/repos/{repo}/pulls/{pr_no}/requested_reviewers", {"reviewers": want})
-            print("reviewers requested:", ", ".join(want), f"(http {c})")
+            try:  # a failed request must never stop the status post below
+                c, _ = api.call("POST", f"/repos/{repo}/pulls/{pr_no}/requested_reviewers", {"reviewers": want})
+                print("reviewers requested:", ", ".join(want), f"(http {c})")
+            except Exception as e:  # noqa: BLE001
+                print("reviewer request failed:", type(e).__name__)
     c, _ = api.call("POST", f"/repos/{repo}/statuses/{head}",
                     {"context": "security-approvals", "state": state, "description": desc[:140]})
     print("security-approvals", state, desc, f"(status post {c})")
