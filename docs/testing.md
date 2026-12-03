@@ -271,6 +271,8 @@ error), so an error never passes; `.github/scripts/check-private-names-test.sh` 
 in the same job) checks each of those cases in throwaway repositories. Locally:
 `PRIVATE_NAMES='pattern' .github/scripts/check-private-names.sh`.
 
+Stopgap of 3 Dec 2026: the identity check lets the agents' commit address (`<product>-agent@noreply` plus the lab's private domain, matched as a whole e-mail) pass; it is removed when the agents get a publishable bot identity, and commits carrying it must not be published to the public mirror as they are.
+
 ## See also
 
 - [Development](development.md): the checks CI runs
