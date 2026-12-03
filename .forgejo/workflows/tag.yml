@@ -30,8 +30,12 @@ jobs:
           curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=${{ github.event.repository.default_branch }}"
           # one decision per minute while the answer is "wait" (gate running, public checks running), at most about 4.5 hours
           for i in $(seq 1 270); do
-            python3 -I -B /tmp/pipeline.py tag | tee /tmp/out
+            # no pipe: the step takes python's own exit status, a failed decision must turn the job red
+            python3 -I -B /tmp/pipeline.py tag > /tmp/out || { cat /tmp/out; exit 1; }
+            cat /tmp/out
             grep -q '^wait ' /tmp/out || exit 0
             sleep 60
           done
           echo "still waiting after 4.5 hours; the daily run or a manual run continues"
+          # non-zero on purpose: a gate or check that never settles must not look like a pass
+          exit 1
