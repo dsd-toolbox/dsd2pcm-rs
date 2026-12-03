@@ -265,31 +265,13 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     return "rc", version
 
 
-def github_state(runs, combined):
-    """runs: GitHub check runs of a commit; combined: its combined legacy status. -> (state, names of the red ones)"""
-    bad, running = [], False
-    for r in runs:
-        if r.get("status") != "completed":
-            running = True
-        elif r.get("conclusion") not in ("success", "neutral", "skipped"):
-            bad.append(r.get("name", "?"))
-    for st in combined.get("statuses", []):
-        if st.get("state") in ("failure", "error"):
-            bad.append(st.get("context", "?"))
-        elif st.get("state") == "pending":
-            running = True
-    if bad:
-        return "red", sorted(set(bad))
-    return ("running" if running or not runs else "ok"), []
-
-
-def github_from_status(statuses):
+def github_from_status(statuses, account=None):
     """The mirror (venus, with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the
     commit status `github-checks` here (the lab's runners share one address and the unauthenticated GitHub limit is
-    60 an hour for all of it). -> (state, names)"""
+    60 an hour for all of it). With `account` set, only statuses that account created count. -> (state, names)"""
     cur = None
     for s in sorted(statuses, key=lambda x: x["id"]):
-        if s["context"] == "github-checks":
+        if s["context"] == "github-checks" and (account is None or (s.get("creator") or {}).get("login") == account):
             cur = s
     if cur is None:
         return "absent", []
@@ -402,7 +384,7 @@ def issue_once(api, repo, title, body, labels):
     for i in api.pages(f"/repos/{repo}/issues?state=open&type=issues"):
         if i["title"] == title:
             return
-        if prefix and i["title"].startswith(prefix):    # an older issue for another version or commit
+        if prefix and i["title"].startswith(prefix):    # an older issue of the same kind (for "GitHub checks red": the same commit only)
             api.call("PATCH", f"/repos/{repo}/issues/{i['number']}", {"state": "closed"})
     ids = [x for x in (label_id(api, repo, name) for name in labels) if x]
     api.call("POST", f"/repos/{repo}/issues", {"title": title, "body": body + FOOT, "labels": ids})
@@ -438,7 +420,7 @@ def cmd_tag(env, major=False):
     changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), tip)
     st = api.get(f"/repos/{repo}/commits/{tip}/statuses?limit=100")
     verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
-    gh = github_from_status(st) if cfg.get("public") else None
+    gh = github_from_status(st, cfg.get("github_account")) if cfg.get("public") else None
     action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh)
     print(action, detail, f"(tip {tip[:8]})")
     if env.get("DRY"):
