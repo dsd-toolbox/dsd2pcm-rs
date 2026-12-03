@@ -88,15 +88,30 @@ pub const MAX_GAPS: usize = 65_536;
 pub(crate) const SALVAGE_PIECE: usize = 4096;
 
 /// Adds a gap, joining it to the last one when they touch and share a reason. Errors when
-/// there would be more than [`MAX_GAPS`].
+/// there would be more than [`MAX_GAPS`]. A [`GapReason::Truncated`] gap, which is recorded
+/// at open and lies at the end of the audio, stays last: later gaps go before it, so the
+/// list stays in position order.
 pub(crate) fn push_gap(gaps: &mut Vec<Gap>, gap: Gap) -> Result<()> {
+    let tail = match gaps.last() {
+        Some(l) if l.reason == GapReason::Truncated && gap.reason != GapReason::Truncated => {
+            gaps.pop()
+        }
+        _ => None,
+    };
+    let cap = MAX_GAPS - usize::from(tail.is_some());
+    let res = push_gap_capped(gaps, gap, cap);
+    gaps.extend(tail);
+    res
+}
+
+fn push_gap_capped(gaps: &mut Vec<Gap>, gap: Gap, cap: usize) -> Result<()> {
     if let Some(last) = gaps.last_mut() {
         if last.reason == gap.reason && last.position.saturating_add(last.length) == gap.position {
             last.length = last.length.saturating_add(gap.length);
             return Ok(());
         }
     }
-    if gaps.len() >= MAX_GAPS {
+    if gaps.len() >= cap {
         return format_err(
             FormatErrorKind::LimitExceeded,
             "too many damaged regions to report",
