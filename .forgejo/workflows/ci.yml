@@ -64,8 +64,16 @@ jobs:
       - run: |
           git config --global --add safe.directory "$PWD"
           .github/scripts/check-private-names-test.sh
-      - name: Scan tracked files and commit identities (PRIVATE_NAMES, a repository variable on GitHub, is not set here)
-        run: .github/scripts/check-private-names.sh
+      - name: Scan tracked files and the commits this change adds
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "${PRIVATE_NAMES//[[:space:]]/}" ]]; then
+              echo "::error::the PRIVATE_NAMES secret is not set for this repository; the scan would only use its built-in patterns"
+              exit 1
+          fi
+          .github/scripts/check-private-names.sh
   lint:
     if: github.event_name != 'schedule'
     runs-on: lab-container
