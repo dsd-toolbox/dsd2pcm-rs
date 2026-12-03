@@ -50,6 +50,44 @@ class Selftest(unittest.TestCase):
         self.assertEqual(pl.gate_verdict([st(2, acct, "success"), st(1, acct, "failure")], gate, acct), "success")
         self.assertIsNone(pl.gate_verdict([st(1, acct, "success", "other")], gate, acct))
 
+    def test_lock_diff_with_an_empty_line(self):
+        diff = 'diff --git a/Cargo.lock b/Cargo.lock\n--- a/Cargo.lock\n+++ b/Cargo.lock\n\n+name = "x"\n'
+        self.assertEqual(pl.lock_additions(diff), ["x"])
+
+    def test_security_check_that_crashes_posts_red(self):
+        posts = []
+
+        class CrashingApi:
+            def __init__(self, base, token):
+                pass
+
+            def get(self, path, raw=False):
+                if path.endswith(".diff"):
+                    raise IndexError("any exception, not only the listed ones")
+                return {"head": {"sha": HEAD}, "base": {"sha": OLD, "ref": "main"}, "user": {"login": "c"}}
+
+            def file(self, repo, path, ref):
+                return None
+
+            def pages(self, path):
+                return []
+
+            def call(self, method, path, body=None, raw=False):
+                posts.append((method, path, body))
+                return 201, {}
+
+        real, pl.Api = pl.Api, CrashingApi
+        try:
+            with self.assertRaises(SystemExit) as e:
+                pl.cmd_security({"API": "", "TOKEN": "", "REPO": "o/r", "PR": "1"})
+        finally:
+            pl.Api = real
+        self.assertEqual(e.exception.code, 1)
+        status = [b for m, p, b in posts if p == f"/repos/o/r/statuses/{HEAD}"]
+        self.assertEqual(len(status), 1)
+        self.assertEqual(status[0]["state"], "failure")
+        self.assertTrue(status[0]["description"].startswith("check could not run: IndexError"))
+
 
 if __name__ == "__main__":
     unittest.main()

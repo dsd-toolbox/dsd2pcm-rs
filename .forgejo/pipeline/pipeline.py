@@ -74,7 +74,7 @@ def lock_additions(diff):
         if line.startswith("diff --git "):
             cur = line.split(" b/", 1)[-1]
             continue
-        if cur is None or not LOCK_NAMES.search(cur) or line.startswith(("+++", "---")) or line[:1] not in "+-":
+        if cur is None or not LOCK_NAMES.search(cur) or line.startswith(("+++", "---")) or line[:1] not in ("+", "-"):
             continue
         tgt = add if line[0] == "+" else rem
         m = re.match(r'^[+-]name = "([^"]+)"', line)
@@ -362,7 +362,8 @@ def cmd_security(env):
             deps += sorted(manifest_deps(api.file(repo, n, head) or "", n) - manifest_deps(old, n))
         reviews = api.pages(f"/repos/{repo}/pulls/{pr_no}/reviews")
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
-    except (RuntimeError, ValueError, KeyError, TypeError, AttributeError, OSError) as e:  # red status, never a pass
+    # Any failure posts a red status (never a pass, never no status): a crash must not leave an old green.
+    except Exception as e:  # noqa: BLE001
         desc = f"check could not run: {type(e).__name__}"
     if state == "pending":
         # Ask the reviewer seats: the dispatcher wakes a Reviewer for a pull request that asks for it (also for a new
