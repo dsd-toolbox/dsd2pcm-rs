@@ -97,6 +97,31 @@ git -C "$work/r" -c user.name=DummyHost3 commit -q --allow-empty -m id2
 expect 1 "PRIVATE_NAMES in an identity" BASE_SHA="$(git -C "$work/r" rev-parse HEAD~1)" PRIVATE_NAMES='dummyhost[0-9]+'
 expect 2 "an invalid regex with identities only" BASE_SHA="$(git -C "$work/r" rev-parse HEAD)" PRIVATE_NAMES='a['
 
+# The stopgap exemption of 3 Dec 2026: only the whole e-mail <product>-agent@noreply.home.arpa.
+agent=dsd2pcm-agent@noreply.home.arpa
+repo
+git -C "$work/r" -c user.email="$agent" commit -q --allow-empty -m id
+expect 0 "the agent address as author and committer passes"
+repo
+git -C "$work/r" -c user.email="$agent" -c user.name="Agent $agent" commit -q --allow-empty -m id
+expect 1 "the agent address inside a name still fails"
+for bad in someone@host.home.arpa "agent@noreply.home.arpa.evil" "x.$agent" "$agent.evil" "Dsd2pcm-Agent@noreply.home.arpa" "a_b-agent@noreply.home.arpa"; do
+    repo
+    git -C "$work/r" -c user.email="$bad" commit -q --allow-empty -m id
+    expect 1 "another e-mail still fails: $bad"
+done
+repo
+git -C "$work/r" -c user.email="$agent" commit -q --allow-empty -m id
+git -C "$work/r" -c user.email=me@192.168.1.5 commit -q --allow-empty -m id2
+expect 1 "the agent address next to a private one still fails"
+for text in "noreply.home.arpa" "$agent"; do
+    repo
+    echo "see $text" > "$work/r/b.txt"
+    git -C "$work/r" -c user.email="$agent" add -A
+    git -C "$work/r" -c user.email="$agent" commit -q -m b
+    expect 1 "in file content still fails: $text"
+done
+
 if [[ $failures -gt 0 ]]; then
     echo "::error::$failures check-private-names test(s) failed"
     exit 1
