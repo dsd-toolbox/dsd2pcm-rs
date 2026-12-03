@@ -15,6 +15,7 @@ The version is `[workspace.package] version` in Cargo.toml. It must also be:
   `--version` example's first line (`dsd2pcm X.Y.Z` alone), and in docs/release.md the example versions
   (`vX.Y.Z`, `"X.Y.Z"`, `=X.Y.Z`, `for X.Y.Z)`, the `## X.Y.Z - date` heading, the
   awk pattern that cuts the release notes, and the tag message);
+- (docs/internal/ holds working notes, not release documentation; it is not checked.)
 - the supported series in SECURITY.md (`X.Y.x`);
 - the `version:` of CITATION.cff, and its `date-released:` equals the date of that CHANGELOG heading.
 
@@ -110,7 +111,9 @@ def main() -> int:
         if newest != version:
             errors.append(f"CHANGELOG.md: newest version section is {newest!r}, not {version}")
 
-    docs = [root / "README.md", root / "SECURITY.md"] + sorted((root / "docs").rglob("*.md"))
+    docs = [root / "README.md", root / "SECURITY.md"] + sorted(
+        p for p in (root / "docs").rglob("*.md") if p.relative_to(root / "docs").parts[0] != "internal"
+    )
     found = {}
     for path in docs:
         if not path.exists():
