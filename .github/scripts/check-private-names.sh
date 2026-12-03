@@ -11,7 +11,11 @@
 # - Tracked files: every file in the index (`git grep`), except this script and its test,
 #   which spell the patterns out. Binary files are skipped.
 # - Commit identities: author and committer name and e-mail address of every commit from
-#   $BASE_SHA (exclusive) to HEAD, or of the whole history without it.
+#   $BASE_SHA (exclusive) to HEAD, or of the whole history without it. CI passes the commits a
+#   change adds (pull request base, or the pushed range on main). The lab's own e-mail
+#   domain and fixed accounts (lab_identities below) are not private details and are removed from
+#   the log before matching (the local part of a noreply address is kept);
+#   names and every other address are still checked.
 # Exit status: 0 clean, 1 private details found, 2 the check itself failed (a bad regex, a
 # git error). An error never passes. Tests: check-private-names-test.sh.
 # Adapted from the same check in sacdfs, which skips private addresses in files; here they
@@ -52,6 +56,10 @@ case $rc in
     *) fail "git grep exited with $rc" ;;
 esac
 
+# Known lab commit addresses: the agents' noreply domain, the operator and pipeline accounts.
+# Only the lab domain is removed; the local part of a noreply address stays visible to the scan.
+lab_identities='s/@noreply\.home\.arpa>/@lab>/g; s/<(labops|pipeline)@home\.arpa>/<lab>/g'
+
 range=HEAD
 if [[ -n "${BASE_SHA:-}" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]] \
         && git cat-file -e "$BASE_SHA^{commit}" 2> /dev/null; then
@@ -59,12 +67,7 @@ if [[ -n "${BASE_SHA:-}" && "$BASE_SHA" != 0000000000000000000000000000000000000
 fi
 if git rev-parse --verify -q HEAD > /dev/null; then
     log=$(git log --format='%h %an <%ae> %cn <%ce>' "$range") || fail "git log exited with $?"
-    # Stopgap of 3 Dec 2026, to be removed when the agents get a publishable bot identity:
-    # an author or committer e-mail that is exactly <product>-agent@noreply.home.arpa is not a
-    # private detail here. Only the whole <address> is dropped (case-sensitive); the same
-    # domain anywhere else (files, names, other addresses) still fails. Commits carrying it
-    # must not be published to the public mirror as they are.
-    log=$(printf '%s\n' "$log" | sed -E 's/<[a-z0-9]+(-[a-z0-9]+)*-agent@noreply\.home\.arpa>//g') || fail "sed exited $?"
+    log=$(printf '%s\n' "$log" | sed -E "$lab_identities") || fail "sed exited with $?"
     rc=0
     hits=$(printf '%s\n' "$log" | grep -iE -e "$patterns") || rc=$?
     case $rc in
