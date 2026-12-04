@@ -6,5 +6,6 @@
  "need": 2,
  "paths_file": ".forgejo/security-paths",
  "gate": "candidate-gate / verdict",
- "changelog": "CHANGELOG.md"
+ "changelog": "CHANGELOG.md",
+ "public": "dsd-toolbox/dsd2pcm-rs"
 }
