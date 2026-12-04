@@ -1,4 +1,4 @@
-# Security paths of dsd2pcm-rs: a change touching one of these needs two approvals on its exact head (owner-approved list, 30 Nov 2026).
+# Security paths of dsd2pcm-rs: a change touching one of these needs the approval of the Security Reviewer (account reviewer-1) on its exact head; until 4 Dec 2026: two approvals (owner-approved list, 30 Nov 2026).
 # gitignore-like: * within a folder, ** any depth, trailing / = everything below. Read from the base branch, never from the pull request.
 # Reads untrusted audio files (DSF, DFF, WAV, FLAC) and command-line paths
 crates/dsd2pcm/src/dsf.rs         # DSF reader
