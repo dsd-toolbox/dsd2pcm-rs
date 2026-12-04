@@ -2,6 +2,10 @@
 
 # Development
 
+Before every push run `make check`: format, clippy, the docs build (warnings are errors), a
+syntax check of the shell scripts and the fast unit tests, quiet when green
+(`.github/scripts/check.sh`). CI's `fmt + clippy + docs` job runs the same command.
+
 CI (`.github/workflows`) runs fmt, clippy, the docs build and the tests on Linux (x86_64,
 aarch64, i686), macOS (arm64) and Windows (x86_64), the tests once per SIMD level the CPU
 has, plus a short soak test, the C tests under AddressSanitizer and LeakSanitizer, the
