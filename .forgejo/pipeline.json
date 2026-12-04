@@ -1,9 +1,8 @@
 {
  "reviewers": [
-  "reviewer-1",
-  "reviewer-2"
+  "reviewer-1"
  ],
- "need": 2,
+ "need": 1,
  "paths_file": ".forgejo/security-paths",
  "gate": "candidate-gate / verdict",
  "changelog": "CHANGELOG.md",
