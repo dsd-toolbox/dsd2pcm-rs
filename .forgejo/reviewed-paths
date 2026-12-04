@@ -1,5 +1,5 @@
-# Pipeline files: a pull request touching one of these needs one approval on its exact head from a reviewer account (docs/pipeline-products.md).
-# The release-signing and publishing workflows and the pipeline mechanism are on .forgejo/security-paths (two approvals).
+# Pipeline files: a pull request touching one of these needs the approval of the Infrastructure Reviewer (account reviewer-2) on its exact head (docs/pipeline-products.md).
+# The release-signing and publishing workflows and the pipeline mechanism are on .forgejo/security-paths as well (both Reviewers; before 4 Dec 2026: two approvals).
 .forgejo/
 .github/
 Containerfile
