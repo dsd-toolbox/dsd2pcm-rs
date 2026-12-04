@@ -374,8 +374,10 @@ def cmd_security(env):
         want = [u for u in cfg.get("reviewers", []) if u != author and u not in asked and u not in done]
         if want:
             try:  # a failed request must never stop the status post below
-                c, _ = api.call("POST", f"/repos/{repo}/pulls/{pr_no}/requested_reviewers", {"reviewers": want})
-                print("reviewers requested:", ", ".join(want), f"(http {c})")
+                # its own name for the answer: `c` is the answer of the status post and decides the exit code below. With one name for both, a 422 here
+                # ("already requested") failed the job, and the red `(pull_request)` check outlived the approval.
+                rc, _ = api.call("POST", f"/repos/{repo}/pulls/{pr_no}/requested_reviewers", {"reviewers": want})
+                print("reviewers requested:", ", ".join(want), f"(http {rc})")
             except Exception as e:  # noqa: BLE001
                 print("reviewer request failed:", type(e).__name__)
     c, _ = api.call("POST", f"/repos/{repo}/statuses/{head}",
