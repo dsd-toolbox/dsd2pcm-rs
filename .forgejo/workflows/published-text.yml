@@ -1,0 +1,26 @@
+name: published-text
+# Fails a pull request that adds internal-only text (the pipeline's own words) to a file the mirror publishes; devsys issue 667.
+# The program and the pattern list are read from the BASE branch, so a change cannot loosen its own check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+concurrency:
+  group: published-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  published-text:
+    runs-on: pipeline-small
+    steps:
+      - name: published-text
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -eu
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/published_text.py "$API/repos/$REPO/raw/.forgejo/pipeline/published_text.py?ref=$BASE"
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/internal-text.txt "$API/repos/$REPO/raw/.forgejo/pipeline/internal-text.txt?ref=$BASE"
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pr.diff "$API/repos/$REPO/pulls/$PR.diff"
+          python3 -I -B /tmp/published_text.py /tmp/internal-text.txt < /tmp/pr.diff

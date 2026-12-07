@@ -1,0 +1,9 @@
+# Internal-only text that must not be added to a published file of a product repository (devsys issue 667). One regular expression per line.
+# Names of private repositories and hosts are the PRIVATE_NAMES secret's job; this list is the words of our own pipeline.
+needs: owner
+internal twin
+docs/internal/
+\bagent: (go|running)\b
+\bpipeline-(small|large)\b
+\blab runners?\b
+aclater/[a-z0-9-]+-(work|dev)\b
