@@ -1,0 +1,5 @@
+# ruff scope for .forgejo/pipeline/ only (a nested config replaces the product's ruff.toml for these files).
+# The pipeline program is a security path (two approvals) and is changed only through the setup repository, so style rules
+# of the product do not apply to it. Syntax errors and undefined names do. To undo: delete this file.
+[lint]
+select = ["E9", "F63", "F7", "F82"]
