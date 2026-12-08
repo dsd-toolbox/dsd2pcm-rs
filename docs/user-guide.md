@@ -120,6 +120,26 @@ samples, with K at most `ceil(context_bytes / k) + 1` (`k` input bytes per outpu
 | pysacd | 88.2 kHz | 40 | 55 |
 | pysacd | 176.4 kHz | 40 | 27 |
 
+## Salvage mode
+
+By default damaged DSF and DFF input is refused with a clear error. `--salvage` on the command
+line, `PcmOptions::salvage` (`with_salvage`) in Rust and `dsd2pcm_file_options.salvage` in C
+convert as much of it as possible instead, for when most of a track is better than nothing:
+
+- a file that ends early is converted up to its last complete block;
+- a stretch in the middle that cannot be read (an I/O error) becomes silence of the same
+  length, so the timing and the track length stay right;
+- the damage is never hidden: `Report::gaps` lists every gap (`Gap`: position and length in input
+  samples per channel, and a `GapReason`), the command-line tool prints them with a warning
+  on standard error and exits with status 3 (converted, with damage) rather than 0, and the C
+  call returns `DSD2PCM_SALVAGED`.
+
+The headers must be intact: a file whose header is damaged, or that holds not one complete block,
+is still refused. The bounds on memory and work are those of normal reading, and a file with
+more than 65,536 damaged stretches is refused. The undamaged parts convert to the same bytes as in
+a normal conversion, apart from the filter's ramp-in around each gap. With the library's readers,
+`DsfReader::new_salvage` and `DffReader::new_salvage` do the same and `DsdRead::gaps` lists the gaps.
+
 ## Output files and interruptions
 
 `convert_file` and `convert_file_with` (and the `dsd2pcm` tool) check the input, its rate,

@@ -37,8 +37,8 @@ pub mod io;
 pub mod wav;
 
 pub use convert::{
-    convert_file, convert_file_to, convert_file_with, open_input, Input, OutputOptions, PcmOptions,
-    Progress, ProgressHook, Report, Threads,
+    convert_file, convert_file_to, convert_file_with, open_input, open_input_with, Input,
+    OutputOptions, PcmOptions, Progress, ProgressHook, Report, Threads,
 };
 pub use decimator::{simd_level, Cutoff, PcmRate};
 pub use error::{

@@ -50,6 +50,26 @@ class Selftest(unittest.TestCase):
         self.assertEqual(pl.gate_verdict([st(2, acct, "success"), st(1, acct, "failure")], gate, acct), "success")
         self.assertIsNone(pl.gate_verdict([st(1, acct, "success", "other")], gate, acct))
 
+    def test_github_from_status(self):
+        def st(i, state, desc="", who=pl.MIRROR_ACCOUNT_DEFAULT):
+            return {"id": i, "context": "github-checks", "status": state, "description": desc, "creator": {"login": who}}
+        self.assertEqual(pl.github_from_status([]), ("absent", []))
+        self.assertEqual(pl.github_from_status([st(1, "pending")]), ("running", []))
+        self.assertEqual(pl.github_from_status([st(1, "success")]), ("ok", []))
+        self.assertEqual(pl.github_from_status([st(1, "failure", "red: a, b")]), ("red", ["a", "b"]))
+        self.assertEqual(pl.github_from_status([st(2, "success"), st(1, "failure", "red: a")]), ("ok", []))
+        mixed = [st(1, "success"), st(2, "failure", "red: a", "other")]
+        self.assertEqual(pl.github_from_status(mixed, pl.MIRROR_ACCOUNT_DEFAULT), ("ok", []))
+        self.assertEqual(pl.github_from_status(mixed, "nobody"), ("absent", []))
+
+    def test_decide_with_each_github_state(self):
+        args = ([("feat: x", "feat: x")], ["v1.0.0"], [], "1.1.0", "## 1.1.0\n", "success")
+        self.assertEqual(pl.decide(*args)[0], "tag")
+        self.assertEqual(pl.decide(*args, gh=("ok", []))[0], "tag")
+        self.assertEqual(pl.decide(*args, gh=("running", []))[0], "wait")
+        self.assertEqual(pl.decide(*args, gh=("absent", []))[0], "wait")
+        self.assertEqual(pl.decide(*args, gh=("red", ["x"]))[0], "issue-ghred")
+
     def test_lock_diff_with_an_empty_line(self):
         diff = 'diff --git a/Cargo.lock b/Cargo.lock\n--- a/Cargo.lock\n+++ b/Cargo.lock\n\n+name = "x"\n'
         self.assertEqual(pl.lock_additions(diff), ["x"])
@@ -78,12 +98,10 @@ class Selftest(unittest.TestCase):
 
         real, pl.Api = pl.Api, CrashingApi
         try:
-            with self.assertRaises(SystemExit) as e:
-                pl.cmd_security({"API": "", "TOKEN": "", "REPO": "o/r", "PR": "1"})
+            pl.cmd_security({"API": "", "TOKEN": "", "REPO": "o/r", "PR": "1"})    # the job stays green: the status carries the verdict
         finally:
             pl.Api = real
-        self.assertEqual(e.exception.code, 1)
-        status = [b for m, p, b in posts if p == f"/repos/o/r/statuses/{HEAD}"]
+        status = [b for m, p, b in posts if p == f"/repos/o/r/statuses/{HEAD}" and b["context"] == "security-approvals"]
         self.assertEqual(len(status), 1)
         self.assertEqual(status[0]["state"], "failure")
         self.assertTrue(status[0]["description"].startswith("check could not run: IndexError"))

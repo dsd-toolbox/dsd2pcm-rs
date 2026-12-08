@@ -18,10 +18,21 @@ jobs:
           TOKEN: ${{ secrets.BOT_TOKEN }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -eu
           # No BOT_TOKEN on this repository (the host cannot set it until it has the owner's token, devsys issue 350): nothing can tag, and a red run
           # on every push says nothing new. Say it in the log and end green; with the secret set the step below runs as before.
           if [ -z "$TOKEN" ]; then echo "tag: repository secret BOT_TOKEN is not set; no tag is made (see docs/pipeline-products.md, Credential)"; exit 0; fi
-          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=main"
-          python3 -I -B /tmp/pipeline.py tag
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=$BRANCH"
+          # one decision per minute while the answer is "wait" (gate running, public checks running), at most about 4.5 hours
+          for i in $(seq 1 270); do
+            # no pipe: the step takes python's own exit status, a failed decision must turn the job red
+            python3 -I -B /tmp/pipeline.py tag > /tmp/out || { cat /tmp/out; exit 1; }
+            cat /tmp/out
+            grep -q '^wait ' /tmp/out || exit 0
+            sleep 60
+          done
+          echo "still waiting after 4.5 hours; the daily run or a manual run continues"
+          # non-zero on purpose: a gate or check that never settles must not look like a pass
+          exit 1
