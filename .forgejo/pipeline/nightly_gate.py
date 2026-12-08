@@ -24,15 +24,19 @@ def nightly_cron(name):
     return "7 %d * * *" % NIGHTLY_HOUR.get(name, 3)
 
 
-def pick_run(runs, before, workflow=WORKFLOW):
+def pick_run(runs, before, workflow=WORKFLOW, branch=None):
     """The first gate run made by our dispatch: lowest id above `before` (highest run id read before the dispatch) among workflow_dispatch runs of the gate. Pure.
-    Matched by id, not by time, so clock offset and missing time fields do not matter (as forge try does)."""
+    Matched by id, not by time, so clock offset and missing time fields do not matter (as forge try does).
+    With `branch`, a run whose own branch field (prettyref or head_branch) is present and differs is skipped, so a hand dispatch on another ref is not followed."""
     best = None
     for r in runs or []:
         rid = r.get("id")
         if not isinstance(rid, int) or rid <= before or r.get("event", "workflow_dispatch") != "workflow_dispatch":
             continue
         if not (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow)):
+            continue
+        rb = r.get("prettyref") or r.get("head_branch")
+        if branch and rb and str(rb).split("/")[-1] != branch.split("/")[-1]:
             continue
         if best is None or rid < best["id"]:
             best = r
@@ -135,7 +139,7 @@ def run_gate(api, repo, branch, token, wait=int(os.environ.get("GATE_WAIT", "288
             continue
         runs = d.get("workflow_runs") or []
         if run is None:
-            run = pick_run(runs, before)
+            run = pick_run(runs, before, branch=branch)
         if run is not None:
             run = next((r for r in runs if r.get("id") == run["id"]), run)
             if outcome(run):
