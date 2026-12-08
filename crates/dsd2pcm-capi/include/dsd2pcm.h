@@ -60,6 +60,12 @@ template <typename T> static inline T dsd2pcm_init_() {
 // was. (Since 0.2.0.)
 #define DSD2PCM_E_EXISTS 9
 
+// Not an error: the conversion finished and the output file is written, but the input was
+// damaged and `dsd2pcm_file_options.salvage` was set. The report is filled in
+// (`gap_count`, `gap_samples`) and `dsd2pcm_last_error` lists the gaps. Returned only with
+// `salvage` set. (Since 0.3.0.)
+#define DSD2PCM_SALVAGED 10
+
 // Output layout: packed 3-byte little-endian samples (24-bit WAV and FLAC).
 #define DSD2PCM_FORMAT_S24LE 0
 
@@ -147,6 +153,13 @@ typedef struct dsd2pcm_file_options {
   // during the conversion. Other values are reserved. Appended in 0.2.0: a caller built
   // against an older header passes the 0.1.0 size, and this reads as 0.
   uint32_t no_clobber;
+  // Reserved: ignored (it is padding of the 0.2.0 layout, which callers need not zero).
+  uint32_t reserved;
+  // 0: damaged DSF or DFF input is refused, as before. 1: salvage mode: convert what can
+  // be read (a file that ends early up to its last complete block; an unreadable stretch
+  // as silence of the same length) and return `DSD2PCM_SALVAGED` instead of
+  // `DSD2PCM_OK` when there was damage. Other values are reserved. Appended in 0.3.0.
+  uint32_t salvage;
 } dsd2pcm_file_options;
 
 // What `dsd2pcm_convert_file` did; written on success only. Start from
@@ -170,6 +183,11 @@ typedef struct dsd2pcm_file_report {
   uint64_t clipped[DSD2PCM_MAX_CHANNELS];
   // Sum of `clipped`.
   uint64_t clipped_total;
+  // The number of damaged stretches of the input that salvage mode found (0 when the
+  // input was intact or `salvage` was not set). Appended in 0.3.0.
+  uint64_t gap_count;
+  // The input samples per channel in those stretches. Appended in 0.3.0.
+  uint64_t gap_samples;
 } dsd2pcm_file_report;
 
 // Settings for `dsd2pcm_frames_new`. Start from `DSD2PCM_FRAMES_CONFIG_INIT` and set

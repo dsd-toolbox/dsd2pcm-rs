@@ -534,6 +534,7 @@ pub(crate) fn dsd64_to_pcm<W: Write + Seek>(
         seconds: info.samples as f64 / f64::from(info.sample_rate),
         out_samples: n_out,
         clipped,
+        gaps: r.gaps().to_vec(),
     })
 }
 

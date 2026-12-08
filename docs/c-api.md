@@ -67,7 +67,8 @@ standard and low cutoffs) to a 24-bit WAV file. `options` holds the rate (88200,
 176400, 352800), cutoff, filter, gain (-120 to +24 dB), `threads` (0: all cores, 1: the
 calling thread only, n: at most n threads, up to 256; values above 1 since 0.2.0; the
 output is the same with any value), `no_clobber` (0: replace an existing output, 1: refuse
-it; since 0.2.0) and an optional progress callback:
+it; since 0.2.0), `salvage` (0: damaged input is refused; 1: salvage mode, see
+[Salvage mode](#salvage-mode); since 0.3.0) and an optional progress callback:
 
 ```c
 typedef int (*dsd2pcm_progress_fn)(uint64_t done, uint64_t total, void *user_data);
@@ -217,11 +218,30 @@ Both run without arguments.
   the struct 56 bytes on 64-bit targets, 40 on i686 Linux and 48 on other 32-bit targets.
   The status code `DSD2PCM_E_EXISTS` (9) is new in 0.2.0; the library returns it only
   when `no_clobber` is set.
+- Appended in 0.3.0: `dsd2pcm_file_options.reserved` (`uint32_t`, ignored: it is the padding of
+  the 0.2.0 layout, which a caller need not have zeroed) and `dsd2pcm_file_options.salvage`
+  (`uint32_t`), which make the struct 64 bytes on 64-bit targets, 48 on i686 Linux and 56 on
+  other 32-bit targets; `dsd2pcm_file_report.gap_count` and `gap_samples` (`uint64_t` each),
+  which make the report 104 bytes. The status code `DSD2PCM_SALVAGED` (10) is new; the library
+  returns it only when `salvage` is set. A caller built against an older header never sets
+  `salvage` and gets the old behaviour.
 - `tests/struct_size.c` checks this from C, under AddressSanitizer and
   UndefinedBehaviorSanitizer too: a `dsd2pcm_file_options` of the 0.1.0 size (a heap block
   of exactly that size, and one followed by a set `no_clobber` that must not be read), of
   the current size, larger with the extra bytes 0 and larger with one of them set, and
   the same for the other structs.
+
+## Salvage mode
+
+With `dsd2pcm_file_options.salvage` set to 1, `dsd2pcm_convert_file` converts what it can of a
+damaged DSF or DFF file instead of refusing it: a file that ends before its declared audio is
+converted up to its last complete block, and a stretch that cannot be read becomes silence of
+the same length. When the input had such damage it returns `DSD2PCM_SALVAGED` (10, not an
+error: the output file is written and the report is filled in) rather than `DSD2PCM_OK`.
+`gap_count` and `gap_samples` of the report give the number of damaged stretches and the input
+samples per channel in them; `dsd2pcm_last_error` lists them (position and length in input
+samples, and the reason, for the first 64). The headers must be intact. Without `salvage`
+nothing changes: damaged input is refused with `DSD2PCM_E_FORMAT` or `DSD2PCM_E_IO`.
 
 ## Building from source
 

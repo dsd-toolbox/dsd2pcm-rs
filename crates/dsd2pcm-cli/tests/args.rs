@@ -272,3 +272,47 @@ fn threads_count() {
     assert!(String::from_utf8_lossy(&o.stdout).contains("--threads N"));
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// `--salvage`: a damaged (truncated) file is refused by default; with the option it is
+/// converted, the gaps are listed on standard error and the exit status is 3. An intact file
+/// still exits 0.
+#[test]
+fn salvage() {
+    let d = dir("salvage");
+    small_dsf(&d.join("ok.dsf"));
+    let whole = std::fs::read(d.join("ok.dsf")).unwrap();
+    std::fs::write(d.join("cut.dsf"), &whole[..whole.len() - 100]).unwrap();
+
+    let o = run(&d, &os(&["cut.dsf", "refused.wav"]));
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(!d.join("refused.wav").exists());
+
+    // The only block group is incomplete: nothing to salvage.
+    let o = run(&d, &os(&["--salvage", "cut.dsf", "none.wav"]));
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(!d.join("none.wav").exists());
+
+    let o = run(&d, &os(&["--salvage", "ok.dsf", "ok.wav"]));
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(!stderr(&o).contains("gap"));
+
+    // Two block groups, the second cut: the first is converted.
+    let mut two = whole.clone();
+    two.extend(whole[92..].iter());
+    // Header sizes: data chunk size and sample count cover both groups.
+    let data = 2 * 8192u64;
+    two[12..20].copy_from_slice(&(92 + data).to_le_bytes());
+    two[28 + 12 + 24..28 + 12 + 32].copy_from_slice(&(2 * 4096u64 * 8).to_le_bytes());
+    two[28 + 52 + 4..28 + 52 + 12].copy_from_slice(&(12 + data).to_le_bytes());
+    std::fs::write(d.join("two.dsf"), &two[..two.len() - 100]).unwrap();
+    let o = run(&d, &os(&["--salvage", "two.dsf", "two.wav"]));
+    assert_eq!(o.status.code(), Some(3), "{}", stderr(&o));
+    let e = stderr(&o);
+    assert!(e.contains("warning: the input is damaged"), "{e}");
+    assert!(
+        e.contains("gap: position 32768 samples") && e.contains("reason: truncated"),
+        "{e}"
+    );
+    assert!(d.join("two.wav").is_file());
+    std::fs::remove_dir_all(&d).unwrap();
+}
