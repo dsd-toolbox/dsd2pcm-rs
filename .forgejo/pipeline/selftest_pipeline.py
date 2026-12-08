@@ -101,7 +101,7 @@ class Selftest(unittest.TestCase):
             pl.cmd_security({"API": "", "TOKEN": "", "REPO": "o/r", "PR": "1"})    # the job stays green: the status carries the verdict
         finally:
             pl.Api = real
-        status = [b for m, p, b in posts if p == f"/repos/o/r/statuses/{HEAD}"]
+        status = [b for m, p, b in posts if p == f"/repos/o/r/statuses/{HEAD}" and b["context"] == "security-approvals"]
         self.assertEqual(len(status), 1)
         self.assertEqual(status[0]["state"], "failure")
         self.assertTrue(status[0]["description"].startswith("check could not run: IndexError"))
