@@ -64,7 +64,7 @@ def lock_additions(diff):
         if line.startswith("diff --git "):
             cur = line.split(" b/", 1)[-1]
             continue
-        if cur is None or not LOCK_NAMES.search(cur) or line.startswith(("+++", "---")) or not line[:1] in "+-":
+        if cur is None or not LOCK_NAMES.search(cur) or line.startswith(("+++", "---")) or line[:1] not in ("+", "-"):
             continue
         tgt = add if line[0] == "+" else rem
         m = re.match(r'^[+-]name = "([^"]+)"', line)
