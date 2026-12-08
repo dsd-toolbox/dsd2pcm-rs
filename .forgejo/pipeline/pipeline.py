@@ -310,24 +310,6 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     return "rc", version
 
 
-def github_state(runs, combined):
-    """runs: GitHub check runs of a commit; combined: its combined legacy status. -> (state, names of the red ones)"""
-    bad, running = [], False
-    for r in runs:
-        if r.get("status") != "completed":
-            running = True
-        elif r.get("conclusion") not in ("success", "neutral", "skipped"):
-            bad.append(r.get("name", "?"))
-    for st in combined.get("statuses", []):
-        if st.get("state") in ("failure", "error"):
-            bad.append(st.get("context", "?"))
-        elif st.get("state") == "pending":
-            running = True
-    if bad:
-        return "red", sorted(set(bad))
-    return ("running" if running or not runs else "ok"), []
-
-
 def github_from_status(statuses, account=MIRROR_ACCOUNT_DEFAULT):
     """The mirror (venus, with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the commit status `github-checks` here
     (the lab's runners share one address and the unauthenticated GitHub limit is 60 an hour for all of it).
@@ -467,7 +449,7 @@ def issue_once(api, repo, title, body, labels):
     for i in api.pages("/repos/%s/issues?state=open&type=issues" % repo):
         if i["title"] == title:
             return
-        if prefix and i["title"].startswith(prefix):      # an older preparation issue for a version that is not the next one any more
+        if prefix and i["title"].startswith(prefix):      # closes an older "Release preparation" issue for another version; a "GitHub checks red" issue is closed only for the same commit
             api.call("PATCH", "/repos/%s/issues/%d" % (repo, i["number"]), {"state": "closed"})
     ids = [x for x in (label_id(api, repo, l) for l in labels) if x]
     api.call("POST", "/repos/%s/issues" % repo, {"title": title, "body": body + FOOT, "labels": ids})
