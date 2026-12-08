@@ -10,8 +10,7 @@ on:
   workflow_dispatch:
 jobs:
   tag:
-    runs-on: pipeline-wait   # waits for the quiet time and the gate verdict (up to 4.5 h): a seat of its own, limit 11 h (issue 572)
-    timeout-minutes: 300
+    runs-on: pipeline-small   # TEMPORARY (issue 762): no `pipeline-wait` runner is registered yet, so the job waited for ever; 30 min limit applies until it is (issue 572)
     steps:
       - name: tag by rule
         env:
