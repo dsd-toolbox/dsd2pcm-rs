@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Product pipeline steps that run on the internal Git server (docs/pipeline-products.md). Standard library only.
 
   pipeline.py security   a pull request: post the commit status `security-approvals` on its head
@@ -6,22 +7,19 @@
 
 Environment: TOKEN (status/issue/tag rights), API (http://host/api/v1), REPO (owner/name), PR (security), ACTOR (major).
 Config on the base branch: .forgejo/pipeline.json
-{"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict",
-"verdict_account":"gate-verdict"}.
-The gate verdict counts only when the account `verdict_account` posted it (not a job's own token).
+{"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict","verdict_account":"gate-verdict",
+"mirror_account":"github-mirror","rc_quiet_minutes":30,"release_owner":true,"public":"<public repo>","changelog":"CHANGELOG.md"}.
+`verdict_account`: the gate verdict counts only when this account posted it (default gate-verdict; not a job's own token).
+`mirror_account`: `github-checks` counts only when this account posted it (default github-mirror).
+`rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off; not for the major release).
+`release_owner`: candidates only while the release freeze is on, with a budget (docs/release-owner.md).
 Everything is read through the API; no code of a pull request is run."""
-import base64
-import json
-import os
-import re
-import sys
-import urllib.error
-import urllib.parse
-import urllib.request
+import base64, datetime, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 FOOT = "\n\n(pipeline step, no agent involved)"
 GATE_DEFAULT = "candidate-gate / verdict"
 VERDICT_ACCOUNT_DEFAULT = "gate-verdict"
+MIRROR_ACCOUNT_DEFAULT = "github-mirror"
 STABLE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -33,26 +31,20 @@ def glob_re(p):
     out, i = "", 0
     while i < len(p):
         if p.startswith("**/", i):
-            out += "(?:.*/)?"
-            i += 3
+            out += "(?:.*/)?"; i += 3
         elif p.startswith("**", i):
-            out += ".*"
-            i += 2
+            out += ".*"; i += 2
         elif p[i] == "*":
-            out += "[^/]*"
-            i += 1
+            out += "[^/]*"; i += 1
         elif p[i] == "?":
-            out += "[^/]"
-            i += 1
+            out += "[^/]"; i += 1
         else:
-            out += re.escape(p[i])
-            i += 1
+            out += re.escape(p[i]); i += 1
     return re.compile("^" + out + "$")
 
 
 def read_patterns(text):
-    lines = [line.split("#", 1)[0] for line in text.splitlines()]
-    return [glob_re(line) for line in lines if line.strip()]
+    return [glob_re(l.split("#", 1)[0]) for l in text.splitlines() if l.split("#", 1)[0].strip()]
 
 
 def path_hits(files, patterns):
@@ -60,11 +52,9 @@ def path_hits(files, patterns):
 
 
 # ---- new dependency detector ----------------------------------------------------------------------
-LOCK_NAMES = re.compile(
-    r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*requirements[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
+LOCK_NAMES = re.compile(r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*requirements[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
 MANIFESTS = re.compile(r"(^|/)(Cargo\.toml|pyproject\.toml)$")
-NOT_DEPS = {"classifiers", "keywords", "authors", "maintainers", "license-files", "requires-python", "readme",
-            "description", "urls", "scripts", "gui-scripts", "entry-points"}
+NOT_DEPS = {"classifiers", "keywords", "authors", "maintainers", "license-files", "requires-python", "readme", "description", "urls", "scripts", "gui-scripts", "entry-points"}
 
 
 def lock_additions(diff):
@@ -112,12 +102,12 @@ def manifest_deps(text, path):
                     for k in ("git", "registry"):
                         sm = re.search(k + r'\s*=\s*"([^"]+)"', mm.group(2))
                         if sm:
-                            out.add(f"source:{mm.group(1)}:{sm.group(1)}")
+                            out.add("source:%s:%s" % (mm.group(1), sm.group(1)))
             elif re.match(r".*dependencies\.[^.\s]+$", sec):
                 for k in ("git", "registry"):
-                    sm = re.match(rf'^{k}\s*=\s*"([^"]+)"', s)
+                    sm = re.match(r'^%s\s*=\s*"([^"]+)"' % k, s)
                     if sm:
-                        out.add(f"source:{sec.rsplit('.', 1)[-1]}:{sm.group(1)}")
+                        out.add("source:%s:%s" % (sec.rsplit(".", 1)[-1], sm.group(1)))
             continue
         # pyproject
         mm = re.match(r"^([A-Za-z0-9_\-]+)\s*=\s*\[", s)
@@ -125,20 +115,53 @@ def manifest_deps(text, path):
             key = mm.group(1)
         elif re.match(r"^[A-Za-z0-9_\-\"]+\s*=", s):
             key = None
-        is_dep_array = (sec in ("project", "build-system", "dependency-groups")
-                        or sec.startswith(("project.optional-dependencies", "dependency-groups")))
-        if (key and key not in NOT_DEPS and is_dep_array and (sec != "project" or key == "dependencies")
-                and (sec != "build-system" or key == "requires")):
+        is_dep_array = sec in ("project", "build-system", "dependency-groups") or sec.startswith(("project.optional-dependencies", "dependency-groups"))
+        if key and key not in NOT_DEPS and is_dep_array and (sec != "project" or key == "dependencies") and (sec != "build-system" or key == "requires"):
             for q in re.findall(r'"([^"]+)"', s):
                 dm = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*(\[[^\]]*\])?\s*(?:[<>=!~;@ ,(]|$)", q)
                 if dm and (q == s.strip('",') or s.startswith('"') or "= [" in s or "=[" in s):
                     out.add(dm.group(1).lower().replace("_", "-"))
                     um = re.search(r"@\s*(\S+)", q)
                     if um:
-                        out.add(f"source:{dm.group(1).lower()}:{um.group(1)}")
-        if (s.endswith("]") and not s.startswith('"') and "= [" not in s) or s == "]":
+                        out.add("source:%s:%s" % (dm.group(1).lower(), um.group(1)))
+        if s.endswith("]") and not s.startswith('"') and "= [" not in s:
+            key = None
+        elif s == "]":
             key = None
     return out
+
+
+# ---- review class (devsys issue 405, part 2) -----------------------------------------------------
+# Computed from the changed paths alone, fails closed: anything not positively low risk is two Reviewers.
+# Low risk = every changed path is documentation, a changelog or a test file, and none of them is a security path, a pipeline/CI/build file
+# or a dependency change. The allow list is read from the base branch (.forgejo/low-risk-paths); DENY below always wins over it.
+DENY = [glob_re(g) for g in (".forgejo/**", ".github/**", ".gitea/**", "**/Containerfile*", "**/Dockerfile*", "**/*.yml", "**/*.yaml", "Makefile",
+                              "**/Makefile", "**/*.toml", "**/*.lock", "**/*requirements*", "**/*.sh", "**/*.py", "**/conftest.py", "tests/fixtures/**",
+                              "**/sign*", "**/release*", "**/build*", "**/package*")]
+DEFAULT_LOW = ["*.md", "**/*.md", "docs/**", "CHANGELOG*", "**/CHANGELOG*", "LICENSE*", "COPYING*"]
+
+
+def review_class(names, security_hits, deps, low_patterns):
+    """-> ("one"|"two", reason). Two unless every path is positively low risk (empty list, an unknown path, a security hit or a new dependency = two)."""
+    if security_hits:
+        return "two", "security path %s" % security_hits[0]
+    if deps:
+        return "two", "dependency change %s" % deps[0]
+    if not names:
+        return "two", "no changed paths known"
+    low = low_patterns or [glob_re(g) for g in DEFAULT_LOW]
+    for n in sorted(set(names)):
+        if any(d.match(n) for d in DENY):
+            return "two", "high-risk path %s" % n
+        if not any(m.match(n) for m in low):
+            return "two", "unclassified path %s" % n
+    return "one", "documentation, changelog or tests only (%d paths)" % len(set(names))
+
+
+def check_files(files, diff):
+    """Fail closed: an empty file list is believable only when the raw diff is empty too."""
+    if not files and (diff or "").strip():
+        raise ValueError("empty file list with a non-empty diff")
 
 
 # ---- security-approvals evaluation ----------------------------------------------------------------
@@ -154,8 +177,7 @@ def latest_reviews(reviews):
 
 def approvers(latest, head, author, reviewers):
     """Configured reviewers (not the author) whose latest review is an approval of exactly this head."""
-    return sorted(u for u, r in latest.items()
-                  if r["state"] == "APPROVED" and u in reviewers and u != author and r.get("commit_id") == head)
+    return sorted(u for u, r in latest.items() if r["state"] == "APPROVED" and u in reviewers and u != author and r.get("commit_id") == head)
 
 
 def evaluate(touched, deps, reviews, head, author, reviewers, need):
@@ -165,17 +187,16 @@ def evaluate(touched, deps, reviews, head, author, reviewers, need):
     ok = approvers(latest, head, author, reviewers)
     why = []
     if touched:
-        why.append(f"security path {touched[0]}")
+        why.append("security path %s" % touched[0])
     if deps:
-        why.append(f"new dependency {deps[0]}")
+        why.append("new dependency %s" % deps[0])
     if not why:
         return "success", "no security path touched, no new dependency"
     if blocking:
         return "failure", "changes requested by " + ", ".join(blocking)
-    text = f"{'; '.join(why)}: {len(ok)}/{need} approvals on {head[:7]}"
     if len(ok) >= need:
-        return "success", f"{text} ({', '.join(ok)})"
-    return "pending", text
+        return "success", "%s: %d/%d approvals on %s (%s)" % ("; ".join(why), len(ok), need, head[:7], ", ".join(ok))
+    return "pending", "%s: %d/%d approvals on %s" % ("; ".join(why), len(ok), need, head[:7])
 
 
 # ---- release rule ---------------------------------------------------------------------------------
@@ -183,8 +204,9 @@ def classify(commits):
     """commits: [(subject, body)] -> 'breaking' | 'minor' | 'patch' | None"""
     kinds = set()
     for subj, body in commits:
+        subj = re.sub(r"^[\w.-]+: PR#\d+\s+", "", subj)      # the merge commit wraps the title: "<repo>: PR#N fix: ..."
         m = re.match(r"^(\w+)(\([^)]*\))?(!)?:\s", subj)
-        if (m and m.group(3)) or re.search(r"^BREAKING[ -]CHANGE:", body, re.MULTILINE):
+        if (m and m.group(3)) or re.search(r"^BREAKING[ -]CHANGE:", body, re.M):
             return "breaking"
         if m and m.group(1) == "feat":
             kinds.add("minor")
@@ -197,14 +219,29 @@ def dotted(version):
     return ".".join(str(x) for x in version)
 
 
+WRAPPED = re.compile(r"^[\w.-]+: PR#\d+\s")
+
+
+def release_commits(compare_commits):
+    """[(subject, message)] for the release rule: single-parent commits, plus merge commits whose
+    subject is the PR-wrapped form "<repo>: PR#N <title>" (plain "Merge branch ..." merges are skipped)."""
+    out = []
+    for c in compare_commits:
+        msg = c["commit"]["message"]
+        subj = msg.split("\n", 1)[0]
+        if len(c.get("parents") or []) <= 1 or WRAPPED.match(subj):
+            out.append((subj, msg))
+    return out
+
+
 def bump(last, kind):
     a, b, c = last
     return {"minor": (a, b + 1, 0), "patch": (a, b, c + 1), "major": (a + 1, 0, 0)}[kind]
 
 
 def last_stable(tags):
-    found = [tuple(int(x) for x in m.groups()) for t in tags if (m := STABLE.match(t))]
-    return max(found) if found else None
+    v = [tuple(int(x) for x in m.groups()) for t in tags if (m := STABLE.match(t))]
+    return max(v) if v else None
 
 
 def manifest_version(texts):
@@ -224,61 +261,89 @@ def manifest_version(texts):
 
 
 def changelog_names(text, version):
-    return bool(text) and re.search(rf"^#{{1,3}}\s*\[?v?{re.escape(version)}\]?(\s|$)", text, re.MULTILINE) is not None
+    return bool(text) and re.search(r"^#{1,3}\s*\[?v?%s\]?(\s|$)" % re.escape(version), text, re.M) is not None
 
 
-def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None):
-    """-> (action, detail).
-    action: none | issue-major | issue-prep | rc | wait | issue-ghred | issue-failed | tag. detail = version or text."""
+RC_BUDGET = 3   # candidates per release (docs/release-owner.md); each closed budget issue of the version allows one more
+
+
+def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None, freeze=None, rc_allowed=RC_BUDGET, quiet=0, age=None):
+    """-> (action, detail). action: none | issue-major | issue-prep | rc | wait | issue-failed | issue-budget | tag. detail = version or text.
+    freeze: None = candidates on every merge (no release owner for the product); True/False = the release owner's freeze is on/off, and a candidate is
+    asked for only while it is on. rc_allowed: candidates this version may have (RC_BUDGET plus one per closed budget issue).
+    quiet: minutes the tip must be old before a candidate is tagged (a newer candidate cancels the running gate, so tagging during a stream of
+    merges throws every gate away); age: minutes since the tip was committed, None = unknown."""
     if any(STABLE.match(t) for t in tip_tags):
         return "none", "the tip already carries a release tag"
     last = last_stable(tags)
     if last is None:
         return "none", "no stable tag yet: the first tag is made by hand"
-    nxt = f"{last[0] + 1}.0.0"
-    # only the owner's workflow creates this rc tag
-    owner_started = any(re.match(rf"^v{re.escape(nxt)}-rc\.?\d+$", t) for t in tip_tags)
+    nxt = "%d.0.0" % (last[0] + 1)
+    owner_started = any(re.match(r"^v%s-rc\.?\d+$" % re.escape(nxt), t) for t in tip_tags)   # only the owner's workflow creates this rc tag
     kind = "major" if (major_forced or owner_started) else classify(commits)
     if kind is None:
-        return "none", f"no feat or fix commit since v{dotted(last)}"
+        return "none", "no feat or fix commit since v%d.%d.%d" % last
     if kind == "breaking":
-        return "issue-major", f"breaking change since v{dotted(last)}: the owner starts the major release"
-    version = dotted(bump(last, kind))
+        return "issue-major", "breaking change since v%d.%d.%d: the owner starts the major release" % last
+    version = "%d.%d.%d" % bump(last, kind)
     if manifest != version or not changelog_names(changelog, version):
-        has = "names" if changelog_names(changelog, version) else "does not name"
-        return "issue-prep", f"release v{version}: the manifest says {manifest} and CHANGELOG {has} v{version}"
+        return "issue-prep", "release v%s: the manifest says %s and CHANGELOG %s v%s" % (version, manifest, "names" if changelog_names(changelog, version) else "does not name", version)
     if verdict == "success":
-        # GitHub's own checks run after the mirror pushed this commit (owner decision 30 Nov 2026):
-        # no tag while they run or are red.
-        # gh: None = not required (no public repo configured), else (state, names), state ok | running | absent | red
+        # GitHub's own checks run after the mirror pushed this commit (owner decision 30 Nov 2026): no tag while they run or are red.
+        # gh: None = not required (no public repo configured), else (state, names) with state ok | running | absent | red
         if gh is None or gh[0] == "ok":
             return "tag", version
         if gh[0] == "red":
-            return "issue-ghred", f"GitHub checks red on the tip: {', '.join(gh[1])}"
-        late = ("not started: the commit is not on public main yet (the mirror is off or behind)"
-                if gh[0] == "absent" else "still running")
-        return "wait", f"GitHub checks {late} for v{version}"
+            return "issue-ghred", "GitHub checks red on the tip: %s" % ", ".join(gh[1])
+        return "wait", "GitHub checks %s for v%s" % ("not started: the commit is not on public main yet (the mirror is off or behind)" if gh[0] == "absent" else "still running", version)
     if verdict in ("failure", "error"):
         return "issue-failed", version
-    if any(re.match(rf"^v{re.escape(version)}-rc\.?\d+$", t) for t in tip_tags):
-        return "wait", f"candidate gate for v{version} running"
+    if any(re.match(r"^v%s-rc\.?\d+$" % re.escape(version), t) for t in tip_tags):
+        return "wait", "candidate gate for v%s running" % version
+    if freeze is False:
+        return "wait", "no release freeze for v%s: the release owner asks for a candidate" % version
+    used = sum(1 for t in tags if re.match(r"^v%s-rc\.?\d+$" % re.escape(version), t))
+    if used >= rc_allowed:
+        return "issue-budget", version
+    if quiet and age is not None and age < quiet:
+        return "wait", "quiet time for v%s: the tip is %.0f of %s minutes old" % (version, age, quiet)
     return "rc", version
 
 
-def github_from_status(statuses, account=None):
-    """The mirror host (with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the
-    commit status `github-checks` here (the lab's runners share one address and the unauthenticated GitHub limit is
-    60 an hour for all of it). With `account` set, only statuses that account created count. -> (state, names)"""
+def github_state(runs, combined):
+    """runs: GitHub check runs of a commit; combined: its combined legacy status. -> (state, names of the red ones)"""
+    bad, running = [], False
+    for r in runs:
+        if r.get("status") != "completed":
+            running = True
+        elif r.get("conclusion") not in ("success", "neutral", "skipped"):
+            bad.append(r.get("name", "?"))
+    for st in combined.get("statuses", []):
+        if st.get("state") in ("failure", "error"):
+            bad.append(st.get("context", "?"))
+        elif st.get("state") == "pending":
+            running = True
+    if bad:
+        return "red", sorted(set(bad))
+    return ("running" if running or not runs else "ok"), []
+
+
+def github_from_status(statuses, account=MIRROR_ACCOUNT_DEFAULT):
+    """The mirror (venus, with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the commit status `github-checks` here
+    (the lab's runners share one address and the unauthenticated GitHub limit is 60 an hour for all of it).
+    Only statuses that `account` posted count; any other creator is ignored, so a job's own token cannot release a tag. -> (state, names)"""
     cur = None
     for s in sorted(statuses, key=lambda x: x["id"]):
-        if s["context"] == "github-checks" and (account is None or (s.get("creator") or {}).get("login") == account):
+        if s["context"] == "github-checks" and (s.get("creator") or {}).get("login") == account:
             cur = s
     if cur is None:
         return "absent", []
     d = {"success": "ok", "pending": "running"}.get(cur["status"], "red")
     if d != "red":
         return d, []
-    return d, [x.strip() for x in cur.get("description", "").split(":", 1)[-1].split(",") if x.strip()]
+    names = [x.strip() for x in (cur.get("description") or "").split(":", 1)[-1].split(",") if x.strip()]
+    # a red status with an empty description (issue 636) must still say what is wrong, not look like a bare red
+    return d, names or ["github-checks (status posted by %s without a check name: read GitHub's check runs of this commit)" % ((cur.get("creator") or {}).get("login") or "unknown")]
 
 
 # ---- Forgejo API ------------------------------------------------------------------------------------
@@ -287,9 +352,8 @@ class Api:
         self.base, self.token = base, token
 
     def call(self, method, path, body=None, raw=False):
-        data = None if body is None else json.dumps(body).encode()
-        headers = {"Authorization": "token " + self.token, "Content-Type": "application/json"}
-        rq = urllib.request.Request(self.base + path, method=method, data=data, headers=headers)
+        rq = urllib.request.Request(self.base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                    headers={"Authorization": "token " + self.token, "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(rq, timeout=60) as r:
                 t = r.read()
@@ -300,17 +364,22 @@ class Api:
                 return e.code, json.loads(t)
             except ValueError:
                 return e.code, None
+        except (urllib.error.URLError, OSError, ValueError) as e:     # no answer at all (network, timeout): code 0, never a traceback
+            print("api %s %s: no answer (%s)" % (method, path.split("?")[0], type(e).__name__))
+            return 0, None
 
     def get(self, path, raw=False):
         c, j = self.call("GET", path, raw=raw)
         if c != 200:
-            raise RuntimeError(f"GET {path.split('?')[0]} -> {c}")
+            raise RuntimeError("GET %s -> %s" % (path.split("?")[0], c))
         return j
 
     def pages(self, path):
         out, n = [], 1
         while True:
-            chunk = self.get(f"{path}{'&' if '?' in path else '?'}limit=50&page={n}")
+            chunk = self.get("%s%slimit=50&page=%d" % (path, "&" if "?" in path else "?", n))
+            if chunk is None:                  # the server answers `null` for an empty list (a pull request without changed files)
+                chunk = []
             chunk = chunk if isinstance(chunk, list) else chunk.get("commits", [])
             out += chunk
             if len(chunk) < 50:
@@ -318,76 +387,90 @@ class Api:
             n += 1
 
     def file(self, repo, path, ref):
-        q = urllib.parse.quote
-        c, j = self.call("GET", f"/repos/{repo}/contents/{q(path)}?ref={q(ref, safe='')}")
-        if c == 200 and j and j.get("content") is not None:
-            return base64.b64decode(j["content"]).decode(errors="replace")
-        return None
+        c, j = self.call("GET", "/repos/%s/contents/%s?ref=%s" % (repo, urllib.parse.quote(path), urllib.parse.quote(ref, safe="")))
+        if c == 404:        # only "not found" means absent; no answer (0) or any other code raises, so a caller fails closed
+            return None
+        if c != 200:
+            raise RuntimeError("GET contents/%s -> %s" % (path, c))
+        return base64.b64decode(j["content"]).decode(errors="replace") if j and j.get("content") is not None else None
 
 
 def cmd_security(env):
     api, repo, pr_no = Api(env["API"], env["TOKEN"]), env["REPO"], env["PR"]
-    pr = api.get(f"/repos/{repo}/pulls/{pr_no}")
+    pr = api.get("/repos/%s/pulls/%s" % (repo, pr_no))
     head, base_sha, author = pr["head"]["sha"], pr["base"]["sha"], pr["user"]["login"]
     base_ref = pr["base"]["ref"]
-    state, desc, cfg, reviews = "failure", "check could not run", {}, []
+    state, desc, cfg, seen, reviews = "failure", "check could not run", {}, {}, []
     try:
         cfg = json.loads(api.file(repo, ".forgejo/pipeline.json", base_ref) or "{}")
         pats = read_patterns(api.file(repo, cfg.get("paths_file", ".forgejo/security-paths"), base_ref) or "")
-        files = api.pages(f"/repos/{repo}/pulls/{pr_no}/files")
+        files = api.pages("/repos/%s/pulls/%s/files" % (repo, pr_no))
         names = [n for f in files for n in (f["filename"], f.get("previous_filename")) if n]
         touched = path_hits(names, pats)
-        deps = lock_additions(api.get(f"/repos/{repo}/pulls/{pr_no}.diff", raw=True))
-        manifests = {f["filename"] for f in files if MANIFESTS.search(f["filename"]) and f.get("status") != "removed"}
-        for n in sorted(manifests):
+        seen["names"], seen["touched"] = names, touched
+        diff = api.get("/repos/%s/pulls/%s.diff" % (repo, pr_no), raw=True)
+        check_files(files, diff)
+        deps = lock_additions(diff)
+        for n in sorted({f["filename"] for f in files if MANIFESTS.search(f["filename"]) and f.get("status") != "removed"}):
             old = api.file(repo, n, pr.get("merge_base") or base_sha) or ""
-            deps += sorted(manifest_deps(api.file(repo, n, head) or "", n) - manifest_deps(old, n))
-        reviews = api.pages(f"/repos/{repo}/pulls/{pr_no}/reviews")
+            deps += [d for d in sorted(manifest_deps(api.file(repo, n, head) or "", n) - manifest_deps(old, n))]
+        seen["deps"] = deps
+        reviews = api.pages("/repos/%s/pulls/%s/reviews" % (repo, pr_no))
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
-    # Any failure posts a red status (never a pass, never no status): a crash must not leave an old green.
+    except Exception as e:  # noqa: BLE001  fail closed: any error becomes a failure status, never a missing one
+        state, desc = "failure", "check could not run: " + (str(e) if isinstance(e, ValueError) else type(e).__name__)
+    # the status first: nothing after it may stop it from being posted
+    for attempt in range(3):    # the one thing the job must achieve: retry a status post that got no 201 (server busy, network)
+        c, _ = api.call("POST", "/repos/%s/statuses/%s" % (repo, head), {"context": "security-approvals", "state": state, "description": desc[:140]})
+        if c == 201:
+            break
+        time.sleep(0 if os.environ.get("PIPELINE_NO_SLEEP") else 5 * (attempt + 1))
+    print("security-approvals", state, desc, "(status post %s)" % c)
+    try:        # informational status only, after the security-approvals status: it changes no requirement and its failure never changes that result (docs/pipeline-products.md, review class)
+        try:
+            if len(seen) < 3:
+                raise ValueError("inputs incomplete")
+            lp = read_patterns(api.file(repo, ".forgejo/low-risk-paths", base_ref) or "")
+            klass, why = review_class(seen["names"], seen["touched"], seen["deps"], lp)
+        except Exception as e:  # noqa: BLE001
+            klass, why = "two", "class could not be computed: %s" % type(e).__name__
+        api.call("POST", "/repos/%s/statuses/%s" % (repo, head), {"context": "review-class", "state": "success", "description": ("%s Reviewer%s: %s" % (klass, "" if klass == "one" else "s", why))[:140]})
     except Exception as e:  # noqa: BLE001
-        desc = f"check could not run: {type(e).__name__}"
-    if state == "pending":
-        # Ask the reviewer seats: the dispatcher wakes a Reviewer for a pull request that asks for it (also for a new
-        # dependency, which no path list shows). Not those who asked already, and not those who approved this head:
-        # a submitted review clears the request and runs this step again.
-        asked = [(r or {}).get("login") for r in (pr.get("requested_reviewers") or [])]
-        done = approvers(latest_reviews(reviews), head, author, cfg.get("reviewers", []))
-        want = [u for u in cfg.get("reviewers", []) if u != author and u not in asked and u not in done]
-        if want:
-            try:  # a failed request must never stop the status post below
-                c, _ = api.call("POST", f"/repos/{repo}/pulls/{pr_no}/requested_reviewers", {"reviewers": want})
-                print("reviewers requested:", ", ".join(want), f"(http {c})")
-            except Exception as e:  # noqa: BLE001
-                print("reviewer request failed:", type(e).__name__)
-    c, _ = api.call("POST", f"/repos/{repo}/statuses/{head}",
-                    {"context": "security-approvals", "state": state, "description": desc[:140]})
-    print("security-approvals", state, desc, f"(status post {c})")
-    if c != 201 or desc.startswith("check could not run"):
+        print("review-class status failed:", type(e).__name__)
+    if state == "pending":      # ask the two reviewer seats: the dispatcher wakes a Reviewer for a pull request that asks for it (also for a new dependency, which no path list shows)
+        try:                    # only logged: a failed request must not turn the pending status into an error
+            asked = [(r or {}).get("login") for r in (pr.get("requested_reviewers") or [])]
+            done = approvers(latest_reviews(reviews), head, author, cfg.get("reviewers", []))      # a submitted review clears the request and runs this step again
+            want = [u for u in cfg.get("reviewers", []) if u != author and u not in asked and u not in done]
+            if want:    # a refusal (422: already requested) is only logged
+                rc, _ = api.call("POST", "/repos/%s/pulls/%s/requested_reviewers" % (repo, pr_no), {"reviewers": want})
+                if rc not in (200, 201):
+                    print("reviewer request answered http %s (not an error)" % rc)
+        except Exception as e:  # noqa: BLE001
+            print("reviewer request failed:", type(e).__name__)
+    # The job's own context ("security-approvals / gate (pull_request)") is read by the merge bot too and the later review-event run reports under another
+    # context, so a red job would stay red after the approvals. The verdict is the status `security-approvals`; the job fails only when that status was not posted.
+    if c != 201:
         sys.exit(1)
 
 
 def label_id(api, repo, name):
-    for label in api.pages(f"/repos/{repo}/labels"):
-        if label["name"] == name:
-            return label["id"]
-    c, j = api.call("POST", f"/repos/{repo}/labels", {"name": name, "color": "#0e8a16"})
+    for l in api.pages("/repos/%s/labels" % repo):
+        if l["name"] == name:
+            return l["id"]
+    c, j = api.call("POST", "/repos/%s/labels" % repo, {"name": name, "color": "#0e8a16"})
     return j["id"] if c == 201 else None
 
 
 def issue_once(api, repo, title, body, labels):
-    prefix = None
-    if title.startswith("Release preparation:"):
-        prefix = "Release preparation:"
-    elif title.startswith("GitHub checks red on "):
-        prefix = "GitHub checks red on " + title.split(" ")[4]
-    for i in api.pages(f"/repos/{repo}/issues?state=open&type=issues"):
+    prefix = title.split(":")[0] + ":" if title.startswith("Release preparation:") else ("GitHub checks red on " + title.split(" ")[4]) if title.startswith("GitHub checks red on ") else None
+    for i in api.pages("/repos/%s/issues?state=open&type=issues" % repo):
         if i["title"] == title:
             return
-        if prefix and i["title"].startswith(prefix):    # an older issue of the same kind (for "GitHub checks red": the same commit only)
-            api.call("PATCH", f"/repos/{repo}/issues/{i['number']}", {"state": "closed"})
-    ids = [x for x in (label_id(api, repo, name) for name in labels) if x]
-    api.call("POST", f"/repos/{repo}/issues", {"title": title, "body": body + FOOT, "labels": ids})
+        if prefix and i["title"].startswith(prefix):      # an older preparation issue for a version that is not the next one any more
+            api.call("PATCH", "/repos/%s/issues/%d" % (repo, i["number"]), {"state": "closed"})
+    ids = [x for x in (label_id(api, repo, l) for l in labels) if x]
+    api.call("POST", "/repos/%s/issues" % repo, {"title": title, "body": body + FOOT, "labels": ids})
     print("issue opened:", title)
 
 
@@ -402,56 +485,61 @@ def gate_verdict(statuses, gate, account):
 
 def cmd_tag(env, major=False):
     api, repo = Api(env["API"], env["TOKEN"]), env["REPO"]
-    branch = api.get(f"/repos/{repo}")["default_branch"]
+    branch = api.get("/repos/%s" % repo)["default_branch"]
     cfg = json.loads(api.file(repo, ".forgejo/pipeline.json", branch) or "{}")
     gate = cfg.get("gate", GATE_DEFAULT)
-    tip = api.get(f"/repos/{repo}/branches/{branch}")["commit"]["id"]
-    tags = {t["name"]: (t.get("commit") or {}).get("sha") for t in api.pages(f"/repos/{repo}/tags")}
+    tip_info = api.get("/repos/%s/branches/%s" % (repo, branch))["commit"]
+    tip = tip_info["id"]
+    age = None
+    try:
+        when = datetime.datetime.fromisoformat(tip_info["timestamp"])
+        age = max(0.0, (datetime.datetime.now(datetime.timezone.utc) - when).total_seconds() / 60)
+    except (KeyError, ValueError, TypeError, AttributeError):
+        pass    # unknown age: no quiet time (a candidate is tagged as before)
+    tags = {t["name"]: (t.get("commit") or {}).get("sha") for t in api.pages("/repos/%s/tags" % repo)}
     tip_tags = [n for n, s in tags.items() if s == tip]
     last = last_stable(tags)
     commits = []
     if last:
-        cmp_ = api.get(f"/repos/{repo}/compare/v{dotted(last)}...{tip}")
-        for c in cmp_.get("commits", []):
-            if len(c.get("parents") or []) <= 1:
-                msg = c["commit"]["message"]
-                commits.append((msg.split("\n", 1)[0], msg))
+        cmp_ = api.get("/repos/%s/compare/v%s...%s" % (repo, dotted(last), tip))
+        commits = release_commits(cmp_.get("commits", []))
     texts = {p: api.file(repo, p, tip) for p in ("Cargo.toml", "pyproject.toml")}
     changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), tip)
-    st = api.get(f"/repos/{repo}/commits/{tip}/statuses?limit=100")
+    st = api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tip))
     verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
-    gh = github_from_status(st, cfg.get("github_account")) if cfg.get("public") else None
-    action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh)
-    print(action, detail, f"(tip {tip[:8]})")
+    gh = github_from_status(st, cfg.get("mirror_account", MIRROR_ACCOUNT_DEFAULT)) if cfg.get("public") else None
+    quiet = 0 if major else int(cfg.get("rc_quiet_minutes", 0))
+    freeze = None
+    allowed = RC_BUDGET
+    if cfg.get("release_owner"):    # opt-in per product (.forgejo/pipeline.json): candidates at the freeze only, with a budget
+        issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
+        freeze = any(i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])) for i in issues)
+        want = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, 10 ** 6)
+        if want[0] in ("rc", "issue-budget"):
+            allowed += sum(1 for i in issues if i.get("state") == "closed" and i["title"].startswith("Candidate budget used for v%s:" % want[1]))
+    action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age)
+    print(action, detail, "(tip %s)" % tip[:8])
     if env.get("DRY"):
         return
     if action == "issue-major":
-        issue_once(api, repo, "Major release needs the owner",
-                   detail + ". The owner runs the workflow release-major.", ["owner"])
+        issue_once(api, repo, "Major release needs the owner", detail + ". The owner runs the workflow release-major.", ["owner"])
     elif action == "issue-prep":
-        issue_once(api, repo, "Release preparation: " + detail.split(":")[0],
-                   detail + ". Prepare the manifest version and the changelog entry, then merge.", ["agent: go"])
+        issue_once(api, repo, "Release preparation: " + detail.split(":")[0], detail + ". Prepare the manifest version and the changelog entry, then merge.", ["agent: go"])
     elif action == "issue-ghred":
-        issue_once(api, repo, f"GitHub checks red on {tip[:8]}: {', '.join(gh[1])[:120]}",
-                   detail + ". The commit is public; fix it with an internal pull request. "
-                   "No tag is made for a commit with red GitHub checks.", ["agent: go"])
+        issue_once(api, repo, "GitHub checks red on %s: %s" % (tip[:8], ", ".join(gh[1])[:120]), detail + ". The commit is public; fix it with an internal pull request. No tag is made for a commit with red GitHub checks.", ["agent: go"])
     elif action == "issue-failed":
-        issue_once(api, repo, f"Candidate gate failed for v{detail} on {tip[:8]}",
-                   f"The candidate gate verdict is red for the tip of {branch}. Find the cause, fix it, merge.",
-                   ["agent: go"])
+        issue_once(api, repo, "Candidate gate failed for v%s on %s" % (detail, tip[:8]), "The candidate gate verdict is red for the tip of %s. Find the cause, fix it, merge." % branch, ["agent: go"])
+    elif action == "issue-budget":
+        issue_once(api, repo, "Candidate budget used for v%s: %d candidates" % (detail, allowed), "v%s has used its %d release candidates and the tip needs another. The release owner writes why one more is needed and closes this issue; that allows one more candidate. Nothing is tagged until then." % (detail, allowed), ["agent: go"])
     elif action == "rc":
-        found = [int(m.group(1)) for t in tags for m in [re.match(rf"^v{re.escape(detail)}-rc\.?(\d+)$", t)] if m]
-        n = 1 + max(found or [0])
-        c, _ = api.call("POST", f"/repos/{repo}/tags",
-                        {"tag_name": f"v{detail}-rc{n}", "target": tip,
-                         "message": f"release candidate v{detail}-rc{n}"})
-        print(f"rc tag v{detail}-rc{n} http {c}")
+        n = 1 + max([int(m.group(1)) for t in tags for m in [re.match(r"^v%s-rc\.?(\d+)$" % re.escape(detail), t)] if m] or [0])
+        c, j = api.call("POST", "/repos/%s/tags" % repo, {"tag_name": "v%s-rc%d" % (detail, n), "target": tip, "message": "release candidate v%s-rc%d" % (detail, n)})
+        print("rc tag v%s-rc%d http %s" % (detail, n, c))
         if c not in (201, 409):
             sys.exit(1)
     elif action == "tag":
-        c, _ = api.call("POST", f"/repos/{repo}/tags",
-                        {"tag_name": "v" + detail, "target": tip, "message": f"release v{detail}"})
-        print(f"tag v{detail} http {c}")
+        c, j = api.call("POST", "/repos/%s/tags" % repo, {"tag_name": "v" + detail, "target": tip, "message": "release v%s" % detail})
+        print("tag v%s http %s" % (detail, c))
         if c not in (201, 409):
             sys.exit(1)
 

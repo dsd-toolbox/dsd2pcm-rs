@@ -7,6 +7,9 @@ on:
     types: [opened, synchronize, reopened]
   pull_request_review:
     types: [submitted, dismissed, edited]
+concurrency:   # a newer head cancels an older pull_request run, a newer review an older review run (issue 538); the event name keeps a review from cancelling the pull_request run of the same head
+  group: security-approvals-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   gate:
     runs-on: pipeline-small
