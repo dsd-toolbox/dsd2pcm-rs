@@ -7,8 +7,7 @@ on:
   workflow_dispatch:
 jobs:
   nightly-gate:
-    runs-on: pipeline-wait   # waits up to 8 h: a seat of its own, limit 11 h (issue 572)
-    timeout-minutes: 600
+    runs-on: pipeline-small   # TEMPORARY (issue 762): no `pipeline-wait` runner is registered yet; the 30 min limit applies until it is (issue 572)
     steps:
       - name: start the gate on main and follow it
         env:
