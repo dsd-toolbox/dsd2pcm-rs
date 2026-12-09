@@ -1,0 +1,96 @@
+# aarch64 Linux test legs on the lab's ARM board (docs/arm-test-plan.md). Kept apart from ci.yml: no required check depends on it.
+# A job whose runner label nobody serves would wait in the queue for ever, so each leg is gated by a repository variable:
+#   LAB_ARM64     = true  once a runner with the label `lab-arm64` is registered
+#   LAB_ARM64_FUSE = true once a runner with the label `lab-arm64-fuse` is registered
+# While a variable is not "true" the `notice` job says so and the legs are skipped (not failed, not queued).
+# Set the variable to "false" (or delete it) to take the legs out again.
+name: CI-arm64
+on:
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/scripts/test-simd-levels.sh'
+      - '.forgejo/workflows/ci-arm64.yml'
+  schedule:
+    - cron: '37 3 * * *'   # nightly: the wide matrix
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_PROFILE_DEV_OPT_LEVEL: "2"
+defaults:
+  run:
+    shell: bash
+jobs:
+  notice:
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 5
+    steps:
+      - name: Say which ARM legs are skipped
+        env:
+          ARM64: ${{ vars.LAB_ARM64 }}
+          ARM64_FUSE: ${{ vars.LAB_ARM64_FUSE }}
+        run: |
+          [[ "$ARM64" == true ]] || echo "::notice::ARM legs SKIPPED: no runner with label lab-arm64 is registered yet (repository variable LAB_ARM64 is not true). This is not a failure; see docs/arm-test-plan.md."
+          [[ "$ARM64_FUSE" == true ]] || echo "::notice::ARM mount legs SKIPPED: no runner with label lab-arm64-fuse is registered yet (repository variable LAB_ARM64_FUSE is not true)."
+          echo "ARM64=${ARM64:-unset} ARM64_FUSE=${ARM64_FUSE:-unset}"
+  test-aarch64:
+    # Per pull request: the tests at the one aarch64 level, the short soak, the consumer's release profile.
+    if: vars.LAB_ARM64 == 'true'
+    runs-on: lab-arm64
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: The host is aarch64
+        run: |
+          test "$(uname -m)" = aarch64
+          rustc -vV | grep -q '^host: aarch64-unknown-linux-gnu'
+      - name: Tests at every SIMD level (generic and the aarch64 kernels)
+        run: .github/scripts/test-simd-levels.sh
+      - name: Soak test, short
+        env: {DSD2PCM_SOAK_ITERATIONS: "1000"}
+        run: cargo test --locked -p dsd2pcm --test soak -- --ignored --nocapture --test-threads=1
+      - name: Tests in a consumer's release profile
+        env:
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+        run: cargo test --workspace --locked --release
+  capi-aarch64:
+    if: vars.LAB_ARM64 == 'true'
+    runs-on: lab-arm64
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Header and C tests, also under the sanitizers
+        env: {ASAN_CC: clang, LEAKLOOP_ITERATIONS: "100"}
+        run: .github/scripts/capi-check.sh crates/dsd2pcm-capi
+  musl-aarch64:
+    # Nightly or by hand: the statically linked build that is published for aarch64.
+    if: vars.LAB_ARM64 == 'true' && github.event_name != 'pull_request'
+    runs-on: lab-arm64
+    timeout-minutes: 60
+    env: {TARGET: aarch64-unknown-linux-musl}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: rustup target add "$TARGET"
+      - name: Build the CLI and run it
+        run: |
+          cargo build --locked --release -p dsd2pcm-cli --target "$TARGET"
+          file "target/$TARGET/release/dsd2pcm" | tee /dev/stderr | grep 'ELF 64-bit.*ARM aarch64' >/dev/null
+          "target/$TARGET/release/dsd2pcm" --version
+  mount-aarch64:
+    # Legs that need a mount (FUSE): none exist yet; this one only proves the label works once registered.
+    if: vars.LAB_ARM64_FUSE == 'true' && github.event_name != 'pull_request'
+    runs-on: lab-arm64-fuse
+    timeout-minutes: 15
+    steps:
+      - name: FUSE is usable
+        run: test -c /dev/fuse && uname -m
