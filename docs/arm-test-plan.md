@@ -39,7 +39,6 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
 | bare board | every leg above runs on the board itself (RHEL 9.8 image) | as above | as above | the board |
 
 (The two "planned" rows are not written: they need the runner, rootless containers and KVM for the test account, in that order.)
-the test account, in that order.)
 
 ## Product checks on ARM
 
