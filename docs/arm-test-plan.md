@@ -1,0 +1,72 @@
+# ARM (aarch64 Linux) test plan
+
+Status: plan written 9 December 2026. The legs exist in `.forgejo/workflows/ci-arm64.yml` and are
+skipped, with a notice, until the lab has a runner for them. No lab ARM run has happened yet; the
+first one is linked from the tracking issue.
+
+## What is published for ARM, and what proves it
+
+| Artifact | Built | Tested before this plan | Tested by a lab leg once the runner exists |
+|---|---|---|---|
+| `dsd2pcm-VERSION-aarch64-linux.tar.gz` (glibc 2.17 or later) | GitHub `ubuntu-24.04-arm`, zig for glibc 2.17 | tests on GitHub's native arm runner (UBI 10), and under qemu-user in the local release test plan | `test-aarch64`, `capi-aarch64` (host build, not the glibc 2.17 build) |
+| `dsd2pcm-VERSION-aarch64-linux-musl.tar.gz` | GitHub `ubuntu-24.04-arm` | built only; no test of the musl binary | `musl-aarch64` (builds, checks the ELF, runs `--version`) |
+| `libdsd2pcm-VERSION-aarch64-linux.tar.gz` | GitHub `ubuntu-24.04-arm` | C tests on x86-64 only | `capi-aarch64` (header, C tests, ASan) |
+| `dsd2pcm-VERSION-aarch64-macos.tar.gz` | GitHub `macos-15` | GitHub `macos-15` | none (Apple silicon, not Linux) |
+
+A lab leg tests a build made on the lab board from the same source, not the release artifact
+itself. The glibc 2.17 build and the musl archive are not unpacked and run on other userlands by
+any leg yet (see the matrix below: planned).
+
+## Limits
+
+One runner slot, 6 cores, 7 GiB, NVMe. Hence: a small set on every pull request, the wide matrix
+nightly or in the candidate gate, one virtual machine at a time (2 GiB).
+
+## Legs
+
+Each leg says what it needs. "Runner" means a runner with the label `lab-arm64` (or
+`lab-arm64-fuse`) registered on the board; the legs are enabled by setting the repository
+variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
+
+| Leg | What it runs | When | Blocks release | Needs |
+|---|---|---|---|---|
+| `test-aarch64` | tests at the one aarch64 level (`generic`), short soak, consumer release profile, on the board's RHEL 9.8 | pull request (when `crates/`, `Cargo.*` or the SIMD script change), nightly | not yet; to be proposed once it has 20 green runs | runner; Rust toolchain on the runner |
+| `capi-aarch64` | C header check, C tests, ASan | pull request (same paths), nightly | not yet (as above) | runner; gcc, clang |
+| `musl-aarch64` | musl CLI build, ELF check, `--version` | nightly, by hand | no | runner; musl target |
+| `mount-aarch64` | `/dev/fuse` is usable (smoke only) | nightly, by hand | no | runner with label `lab-arm64-fuse` |
+| userland matrix (planned) | the released `aarch64-linux` and `-musl` binaries in containers (Fedora, Debian, Ubuntu LTS, UBI 8/9/10, Alma, Rocky, Alpine): `--version` and a reference conversion hashed and compared with x86-64 | candidate gate, nightly | yes, for the candidate | runner; rootless containers for the test account (image fix pending) |
+| kernel matrix (planned) | the same binary in KVM guests with kernels 5.14 to 7.3, one at a time | candidate gate only | no | runner; KVM access for the test account |
+| bare board | every leg above runs on the board itself (RHEL 9.8 image) | as above | as above | the board |
+
+(The two "planned" rows are not written: they need the runner, rootless containers and KVM for the test account, in that order.)
+
+## Product checks on ARM
+
+- **Output identical to x86-64.** The golden hashes in the tests (`identity.rs`, `golden_files.rs`)
+  are the same on every platform (AGENTS.md, "Output stability"), so a green `test-aarch64` is the
+  proof for the reference set. The candidate gate adds a comparison of the released aarch64 binary's
+  output hashes with the x86-64 build's for the same inputs (planned).
+- **SIMD against scalar.** aarch64 has one level, `generic` (`.github/scripts/test-simd-levels.sh`):
+  there is no hand-written NEON path, the generic kernels are vectorised by the compiler. So
+  "SIMD against scalar" has nothing to compare on ARM; the identity tests against the x86-64 hashes
+  cover the compiled result instead. If a NEON kernel is added, add its level to the script and
+  this table.
+
+## Skipping while there is no runner
+
+A job whose label no runner serves waits in the queue and never ends, so the legs are not allowed to
+reach the queue: each has `if: vars.LAB_ARM64 == 'true'` (or `LAB_ARM64_FUSE`), and the `notice` job
+(on an x86-64 runner) prints a `::notice::` saying the ARM legs were skipped and why. The
+workflow is separate from `ci.yml` and has no required check. To enable: register the runner, set
+the variable to `true`. To disable: set it to `false`.
+
+## Not covered (plainly)
+
+- The release artifacts themselves are not run on ARM by the lab (only by a planned gate leg);
+  GitHub's runner is what proves the glibc 2.17 build today.
+- No 32-bit ARM, no big-endian, no Windows on ARM, no macOS on ARM in the lab.
+- No performance measurement on the lab board (shared board; `docs/performance.md` has GitHub-runner
+  figures only).
+- Sanitizers other than ASan in the C tests, Miri, fuzzing: x86-64 only.
+- Kernels older than 5.14 and non-Linux systems; FreeBSD guests are available on the board but no leg uses them.
+- Real-file corpus: not on the runners (candidate gate item 6).
