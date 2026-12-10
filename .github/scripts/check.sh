@@ -4,7 +4,7 @@
 # CI's lint job calls this, so the two cannot drift. Heavy checks (the tests at every SIMD
 # level, soak, sanitizers, Miri, fuzzing, the C library, speed) stay CI jobs.
 set -uo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../.." || exit 1
 
 # Tests are built optimised, as in CI (identity tests convert seconds of audio).
 export CARGO_PROFILE_DEV_OPT_LEVEL=${CARGO_PROFILE_DEV_OPT_LEVEL:-2}
