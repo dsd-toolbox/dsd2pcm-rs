@@ -13,6 +13,7 @@ on:
       - 'Cargo.lock'
       - '.github/scripts/test-simd-levels.sh'
       - '.forgejo/workflows/ci-arm64.yml'
+      - '.forgejo/scripts/arm-setup.sh'
   schedule:
     - cron: '37 3 * * *'   # nightly: the wide matrix
   workflow_dispatch:
@@ -21,6 +22,7 @@ concurrency:
   cancel-in-progress: true
 env:
   CARGO_PROFILE_DEV_OPT_LEVEL: "2"
+  RUST_STABLE: 1.100.0
 defaults:
   run:
     shell: bash
@@ -43,9 +45,15 @@ jobs:
     if: vars.LAB_ARM64 == 'true'
     runs-on: lab-arm64
     timeout-minutes: 90
+    container:
+      # Stock Fedora, pinned by digest: judy has no arm64 build of the lab image lab/ci-dsd2pcm.
+      image: registry.fedoraproject.org/fedora@sha256:27aeac3935c2eb2649d7927563e637389a60b2b60d213348c00e0f933d10264a
     steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs gcc gcc-c++ clang compiler-rt binutils diffutils findutils python3 file flac
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - run: sh .forgejo/scripts/arm-setup.sh "$RUST_STABLE"
       - name: The host is aarch64
         run: |
           test "$(uname -m)" = aarch64
@@ -65,9 +73,17 @@ jobs:
     if: vars.LAB_ARM64 == 'true'
     runs-on: lab-arm64
     timeout-minutes: 60
+    container:
+      # Stock Fedora, pinned by digest: judy has no arm64 build of the lab image lab/ci-dsd2pcm.
+      image: registry.fedoraproject.org/fedora@sha256:27aeac3935c2eb2649d7927563e637389a60b2b60d213348c00e0f933d10264a
     steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs gcc gcc-c++ clang compiler-rt binutils diffutils findutils python3 file flac
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - run: sh .forgejo/scripts/arm-setup.sh "$RUST_STABLE"
+      - name: cbindgen (the version of .github/workflows/ci.yml)
+        run: cargo install --locked cbindgen --version 0.29.4
       - name: Header and C tests, also under the sanitizers
         env: {ASAN_CC: clang, LEAKLOOP_ITERATIONS: "100"}
         run: .github/scripts/capi-check.sh crates/dsd2pcm-capi
@@ -77,10 +93,15 @@ jobs:
     runs-on: lab-arm64
     timeout-minutes: 60
     env: {TARGET: aarch64-unknown-linux-musl}
+    container:
+      # Stock Fedora, pinned by digest: judy has no arm64 build of the lab image lab/ci-dsd2pcm.
+      image: registry.fedoraproject.org/fedora@sha256:27aeac3935c2eb2649d7927563e637389a60b2b60d213348c00e0f933d10264a
     steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs gcc gcc-c++ clang compiler-rt binutils diffutils findutils python3 file flac
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - run: rustup target add "$TARGET"
+      - run: sh .forgejo/scripts/arm-setup.sh "$RUST_STABLE" "$TARGET"
       - name: Build the CLI and run it
         run: |
           cargo build --locked --release -p dsd2pcm-cli --target "$TARGET"
