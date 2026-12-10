@@ -21,7 +21,17 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=$BASE"
+          # Bootstrap (devsys#1048): the pull request that first brings .forgejo/pipeline/pipeline.py has a base without it (404), so there is no
+          # program and no rule on the base to apply; the status is posted as success with a note (the required context must report) and the job exits by that post. Any other answer fails closed.
+          code=$(curl -sS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=$BASE")
+          if [ "$code" = 404 ]; then
+            echo "bootstrap: $BASE has no .forgejo/pipeline/pipeline.py yet, no security rule to apply"
+            curl -fsS -X POST -H "Authorization: token $TOKEN" -H "Content-Type: application/json" -o /dev/null \
+              -d '{"context":"security-approvals","state":"success","description":"bootstrap: base has no pipeline.py, no security rule to apply"}' "$API/repos/$REPO/statuses/$HEAD"
+            exit
+          fi
+          [ "$code" = 200 ] || { echo "pipeline.py on $BASE: HTTP $code, failing closed"; exit 1; }
           python3 -I -B /tmp/pipeline.py security
