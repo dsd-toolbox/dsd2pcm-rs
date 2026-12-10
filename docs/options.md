@@ -39,7 +39,7 @@ option values must be UTF-8, and a value that is not is a usage error.
 `--version` prints two lines:
 
 ```text
-dsd2pcm 0.2.1
+dsd2pcm 0.2.2
 simd: avx2fma
 ```
 

@@ -9,6 +9,8 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-09
+
 ### Added
 
 - DSD128 and DSD256 input converts to PCM (DSF and DFF, the command-line tool, the library and the
