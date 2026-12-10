@@ -4,24 +4,22 @@ name: tag
 # and the manifest and CHANGELOG already name the version. Else it opens an issue.
 # Triggers: a push to the default branch (decides, may create the rc tag); the rc tag push that starts the gate (this run then waits for the
 # gate verdict and the public checks, polling the API every minute, and tags when they are green; a newer run cancels an older waiting one);
-# a manual run; and one run every hour, which goes on where a waiter stopped. There is no 15-minute schedule.
-# TEMPORARY (issue 762): no `pipeline-wait` runner is registered yet, so the job runs on `pipeline-small`, whose runner stops every job at
-# 30 minutes (issue 572). Until then a run waits 25 minutes at most and the hourly run continues. With a `pipeline-wait` runner online:
-# `runs-on: pipeline-wait`, `timeout-minutes: 300`, 270 rounds, a non-zero end after the last round, and the schedule once a day ('17 4 * * *').
+# a manual run; and one run a day (04:17 UTC), which goes on where a waiter stopped.
+# The job runs on `pipeline-wait` (two seats per host, limit 11 h, issue 572), not on `pipeline-small`, whose runner stops every job at 30 minutes.
 on:
   push:
     branches: [main]
     tags: ['v*-rc*']
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 4 * * *'
   workflow_dispatch:
 concurrency:
   group: tag-${{ github.repository }}
   cancel-in-progress: true
 jobs:
   tag:
-    runs-on: pipeline-small
-    timeout-minutes: 28
+    runs-on: pipeline-wait
+    timeout-minutes: 300
     steps:
       - name: tag by rule
         env:
@@ -35,14 +33,14 @@ jobs:
           # on every push says nothing new. Say it in the log and end green; with the secret set the step below runs as before.
           if [ -z "$TOKEN" ]; then echo "tag: repository secret BOT_TOKEN is not set; no tag is made (see docs/pipeline-products.md, Credential)"; exit 0; fi
           curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=$BRANCH"
-          # one decision per minute while the answer is "wait" (gate running, public checks running), at most about 25 minutes (see TEMPORARY above)
-          for i in $(seq 1 25); do
+          # one decision per minute while the answer is "wait" (gate running, public checks running), at most 270 minutes (the job limit is 300)
+          for i in $(seq 1 270); do
             # no pipe: the step takes python's own exit status, a failed decision must turn the job red
             python3 -I -B /tmp/pipeline.py tag > /tmp/out || { cat /tmp/out; exit 1; }
             cat /tmp/out
             grep -q '^wait ' /tmp/out || exit 0
             sleep 60
           done
-          # green on purpose while the wait is this short: a gate that takes longer than 25 minutes is the normal case, not a fault, and the
-          # hourly run goes on. The decision itself still fails the job above.
-          echo "still waiting after 25 minutes; the hourly run or a manual run continues"
+          # the wait ran out: end red so the run is seen; the daily run or a manual run goes on
+          echo "still waiting after 270 minutes; the daily run or a manual run continues"
+          exit 1
