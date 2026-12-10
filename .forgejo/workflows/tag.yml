@@ -33,8 +33,8 @@ jobs:
           # on every push says nothing new. Say it in the log and end green; with the secret set the step below runs as before.
           if [ -z "$TOKEN" ]; then echo "tag: repository secret BOT_TOKEN is not set; no tag is made (see docs/pipeline-products.md, Credential)"; exit 0; fi
           curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=$BRANCH"
-          # one decision per minute while the answer is "wait" (gate running, public checks running), at most 270 minutes (the job limit is 300)
-          for i in $(seq 1 270); do
+          # one decision per minute while the answer is "wait" (gate running, public checks running), at most 255 rounds (each decision takes a few seconds; the job limit is 300 minutes)
+          for i in $(seq 1 255); do
             # no pipe: the step takes python's own exit status, a failed decision must turn the job red
             python3 -I -B /tmp/pipeline.py tag > /tmp/out || { cat /tmp/out; exit 1; }
             cat /tmp/out
@@ -42,5 +42,5 @@ jobs:
             sleep 60
           done
           # the wait ran out: end red so the run is seen; the daily run or a manual run goes on
-          echo "still waiting after 270 minutes; the daily run or a manual run continues"
+          echo "still waiting after 255 rounds; the daily run or a manual run continues"
           exit 1
