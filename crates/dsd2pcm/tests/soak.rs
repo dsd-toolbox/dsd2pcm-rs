@@ -270,16 +270,19 @@ fn thread_count_sees_a_worker() {
 /// The names of this file's tests: the harness's threads for them.
 const TEST_NAMES: [&str; 2] = ["soak", "soak_catches_a_leak"];
 
-/// Waits up to a second for the thread count to fall back to `base`: a joined thread can
-/// stay listed for a moment after `join` returns. Returns the last count.
+/// Waits up to `SETTLE_SECS` seconds for the thread count to fall back to `base`: a joined
+/// thread can stay listed for a moment after `join` returns, and longer on a loaded runner
+/// (a one-second wait failed once at iteration 497). A thread that really leaks never goes
+/// away, so the wait costs nothing but the failing case. Returns the last count.
 fn threads_settle(base: usize) -> usize {
+    const SETTLE_SECS: u64 = 10;
     let t0 = Instant::now();
     loop {
         let n = threads().unwrap_or(base);
-        if n <= base || t0.elapsed().as_secs() >= 1 {
+        if n <= base || t0.elapsed().as_secs() >= SETTLE_SECS {
             return n;
         }
-        std::thread::yield_now();
+        std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }
 
