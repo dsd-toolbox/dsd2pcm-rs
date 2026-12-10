@@ -341,9 +341,11 @@ jobs:
           .gate-src/.forgejo/gate/perf-prev.sh target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-prev 5 2>&1 | tee gate-out/perf-prev.log
       - name: Speed in a consumer's release profile (profile-ab.sh, 7 rounds, 1.05) and the crate benchmark
         run: |
+          set -o pipefail
           .github/scripts/profile-ab.sh 7 1.05 2>&1 | tee gate-out/profile-ab.log
           cargo build --release --locked -p dsd2pcm --examples
-          .github/scripts/bench-rounds.sh gate-out/bench 5 60 2>&1 | tail -n 5
+          # 3 rounds of 30 s: the full 5 x 60 s run exceeded the runner's maximum run time (rc3); the log streams so a stall shows where
+          .github/scripts/bench-rounds.sh gate-out/bench 3 30 2>&1 | tee gate-out/bench-rounds.log | grep --line-buffered -E '^(== round|machine|cpu)'
           python3 -I .github/scripts/bench-summary.py gate-out/bench x86_64-linux-lab | tee gate-out/bench-summary.md
       - uses: actions/upload-artifact@v3
         if: always()
