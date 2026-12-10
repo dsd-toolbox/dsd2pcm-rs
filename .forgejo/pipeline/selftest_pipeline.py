@@ -74,6 +74,27 @@ class Selftest(unittest.TestCase):
         diff = 'diff --git a/Cargo.lock b/Cargo.lock\n--- a/Cargo.lock\n+++ b/Cargo.lock\n\n+name = "x"\n'
         self.assertEqual(pl.lock_additions(diff), ["x"])
 
+    def test_lock_additions_counts_new_names_and_sources_only(self):
+        def lock(path, *lines):
+            return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n" + "\n".join(lines) + "\n"
+
+        # a version change of a known package is not an addition
+        bump = lock("Cargo.lock", ' name = "a"', '-version = "1.0.0"', '+version = "1.0.1"')
+        self.assertEqual(pl.lock_additions(bump), [])
+        # new package and new source are reported, sorted; a removed name is not
+        new = lock("Cargo.lock", '+name = "zed"', '+source = "git+https://example.org/z"', '+name = "abc"', '-name = "gone"')
+        self.assertEqual(pl.lock_additions(new), ["abc", "source:git+https://example.org/z", "zed"])
+        # a name that moves inside the diff (removed and added) is not new
+        moved = lock("Cargo.lock", '-name = "a"', '+name = "a"')
+        self.assertEqual(pl.lock_additions(moved), [])
+        # pinned requirements: names are normalised; extras and index options count
+        req = lock("requirements.txt", "+My_Pkg[extra]==1.0", "+--extra-index-url https://idx.example/simple", "-old==1")
+        self.assertEqual(pl.lock_additions(req), ["my-pkg", "source:https://idx.example/simple"])
+        # lines of files that are not lock files, and the +++/--- headers, are ignored
+        other = lock("src/lib.rs", '+name = "x"')
+        self.assertEqual(pl.lock_additions(other), [])
+        self.assertEqual(pl.lock_additions(""), [])
+
     def test_security_check_that_crashes_posts_red(self):
         posts = []
 
