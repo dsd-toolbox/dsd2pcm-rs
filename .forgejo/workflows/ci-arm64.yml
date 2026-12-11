@@ -115,3 +115,21 @@ jobs:
     steps:
       - name: FUSE is usable
         run: test -c /dev/fuse && uname -m
+  report:
+    # Nightly or by hand: no one watches these runs, so a red leg gets one clear error line on the run.
+    if: always() && github.event_name != 'pull_request'
+    needs: [test-aarch64, capi-aarch64, musl-aarch64, mount-aarch64]
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 5
+    steps:
+      - name: Fail with a notice when an ARM leg is red
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "leg results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*)
+              echo "::error::ARM leg RED on ${GITHUB_REF_NAME} (${GITHUB_EVENT_NAME}): see the failed job above. Nothing opens an issue for this; the next Developer round reads the run list."
+              exit 1;;
+          esac
