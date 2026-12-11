@@ -60,6 +60,13 @@ reach the queue: each has `if: vars.LAB_ARM64 == 'true'` (or `LAB_ARM64_FUSE`), 
 workflow is separate from `ci.yml` and has no required check. To enable: register the runner, set
 the variable to `true`. To disable: set it to `false`.
 
+## Setup of the Rust legs
+
+The Rust legs run in a Fedora image pinned by digest, but `dnf` installs the toolchain packages from the
+live repositories, so those packages can change between runs. This is accepted. `arm-setup.sh` runs
+`git config --system --add safe.directory '*'`: fine in a throwaway job container; do not copy it into a
+job on a persistent host.
+
 ## Not covered (plainly)
 
 - The release artifacts themselves are not run on ARM by the lab (only by a planned gate leg);
