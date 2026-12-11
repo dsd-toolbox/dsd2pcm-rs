@@ -347,6 +347,9 @@ Each GitHub release has the C library built for nine platforms (four of them fro
 next to the command-line tool, each with a `.sha256` file and a build provenance attestation.
 The C library's source archive is in [Offline source build](#offline-source-build).
 
+The four Linux aarch64 archives may follow the rest of a release by some hours; until they are
+there, the release notes say so ([Releasing](release.md#linux-aarch64-files)).
+
 | Archive | Platform |
 |---|---|
 | `libdsd2pcm-0.2.2-x86_64-linux.tar.gz` | Linux x86_64, glibc 2.17 or later |

@@ -9,6 +9,10 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## Unreleased
 
+### Changed
+
+- Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).
+
 ## 0.2.2 - 2026-12-09
 
 ### Added
