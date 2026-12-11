@@ -2,7 +2,7 @@
 # (vX.Y.Z-rcN) or by hand with a ref. One job per item group, each running the plan's own script at the
 # plan's own size; the last job, `candidate-gate / verdict`, is green only if every job passed and then
 # posts the commit status of that name.
-# Not run here (see docs/lab-ci.md): item 1's aarch64 (qemu and native), macOS and Windows legs (GitHub),
+# Not run here: item 1's aarch64 (qemu and native), macOS and Windows legs (GitHub),
 # item 6 (real-file corpus: the library is not on the runners), item 9's by-hand walk through every
 # documented command (docs-run on GitHub), the after-release Quick start download.
 name: candidate-gate

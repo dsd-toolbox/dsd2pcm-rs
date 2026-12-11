@@ -1,7 +1,7 @@
 # Per-change checks on the lab's own runners: what .github/workflows/ci.yml, msrv.yml, deny.yml, sanitizers.yml
 # (Miri, ThreadSanitizer), fuzz.yml (smoke) and the offline docs checks do for Linux x86-64, on every push and
 # pull request. aarch64 Linux, macOS and Windows stay on GitHub. Every job runs in the image of
-# .forgejo/dsd2pcm-gate.Containerfile (docs/lab-ci.md).
+# .forgejo/dsd2pcm-gate.Containerfile.
 #
 # When the long checks run (docs/lab-ci.md): Miri (4 jobs) and fuzz-smoke take 60 to 90 minutes, so
 #   pull request: only if `changes` finds a touched file that needs them. The list is in
