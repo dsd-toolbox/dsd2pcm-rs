@@ -46,7 +46,7 @@ jobs:
     runs-on: lab-arm64
     timeout-minutes: 90
     container:
-      # Stock Fedora, pinned by digest: judy has no arm64 build of the lab image lab/ci-dsd2pcm.
+      # Stock Fedora, pinned by digest: the x86-64 lab host has no arm64 build of the lab image lab/ci-dsd2pcm.
       image: registry.fedoraproject.org/fedora@sha256:27aeac3935c2eb2649d7927563e637389a60b2b60d213348c00e0f933d10264a
     steps:
       - name: Packages
@@ -74,7 +74,7 @@ jobs:
     runs-on: lab-arm64
     timeout-minutes: 60
     container:
-      # Stock Fedora, pinned by digest: judy has no arm64 build of the lab image lab/ci-dsd2pcm.
+      # Stock Fedora, pinned by digest: the x86-64 lab host has no arm64 build of the lab image lab/ci-dsd2pcm.
       image: registry.fedoraproject.org/fedora@sha256:27aeac3935c2eb2649d7927563e637389a60b2b60d213348c00e0f933d10264a
     steps:
       - name: Packages
@@ -94,7 +94,7 @@ jobs:
     timeout-minutes: 60
     env: {TARGET: aarch64-unknown-linux-musl}
     container:
-      # Stock Fedora, pinned by digest: judy has no arm64 build of the lab image lab/ci-dsd2pcm.
+      # Stock Fedora, pinned by digest: the x86-64 lab host has no arm64 build of the lab image lab/ci-dsd2pcm.
       image: registry.fedoraproject.org/fedora@sha256:27aeac3935c2eb2649d7927563e637389a60b2b60d213348c00e0f933d10264a
     steps:
       - name: Packages
