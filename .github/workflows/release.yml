@@ -40,6 +40,7 @@ on:
     paths:
       - ".github/workflows/release.yml"
       - ".github/scripts/**"
+      - ".github/actions/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/*/Cargo.toml"
@@ -1010,6 +1011,15 @@ jobs:
       ${{ !cancelled() && github.ref_type == 'tag' && needs.check-arm.result == 'success'
       && (needs.release.result == 'success' || inputs.part == 'arm') }}
     runs-on: ubuntu-24.04
+    # A manual run with part `arm` skips `crates` and `release`, so it would reach this job
+    # without the approval they need: in that case the job runs in the environment `release`
+    # (required reviewers) too. In the run of the tag the approval of `release` stands.
+    environment: ${{ inputs.part == 'arm' && 'release' || '' }}
+    # One writer of SHA256SUMS and the notes per tag: this job of a tag run and a manual `arm`
+    # run for the same tag wait for each other.
+    concurrency:
+      group: release-arm-${{ github.ref_name }}
+      cancel-in-progress: false
     permissions:
       contents: write      # add files to the release and edit its notes
       id-token: write      # sign the provenance attestation (Sigstore, the workflow's OIDC token)
