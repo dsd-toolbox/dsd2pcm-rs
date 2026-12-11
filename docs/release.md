@@ -311,7 +311,8 @@ workflow for the tag again, aarch64 part only: Actions, release, "Run workflow",
 from": the tag, `part`: `arm`. That run builds the four archives from the tagged commit with the
 same checks, compares their output with the released x86_64 tool, and adds the files, their
 attestations and their lines in `SHA256SUMS` to the release, and closes the issue. A run of it
-for a release that already has the files replaces them with the same bytes.
+for a release that already has the files replaces them with the same bytes. The job of that
+manual run is in the environment `release`: a reviewer approves it, as for the first step.
 
 A dry run (Actions, release, on a branch) can show this: tick `arm_fail` and the aarch64 jobs
 fail on purpose while the rest completes; a second run with `part` `arm` then checks the aarch64
