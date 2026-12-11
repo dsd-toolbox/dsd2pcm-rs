@@ -21,7 +21,12 @@ crates.io, in this order (each crate after the one it depends on):
 in the list stops the release, so a new crate is never published by accident. A crate whose
 version is already on crates.io is skipped, so a failed run can be re-run.
 
-The GitHub release, with these assets:
+The GitHub release comes in two steps. The first has every file but the four Linux aarch64
+ones (the tool and the C library, glibc and musl), and its notes say that those follow. They
+are built in the same run, from the same tagged commit, with the same tests, and are added to
+the same release when they pass (see [Linux aarch64 files](#linux-aarch64-files)); a red
+aarch64 job never holds up the first step. The assets in all:
+
 
 | Asset | Platform |
 |---|---|
@@ -69,7 +74,9 @@ files, a `Cargo.lock` of the two crates only, `cargo build --offline --locked --
 dsd2pcm-capi` with an empty `CARGO_HOME` and no network, and `examples/minimal.c` run
 against the result. Every archive has a `.sha256` file and a
 build provenance attestation (`.intoto.jsonl`, also stored with GitHub). `SHA256SUMS` lists every archive:
-58 files in all (19 archives, 19 `.sha256`, 19 `.intoto.jsonl`, `SHA256SUMS`).
+58 files in all (19 archives, 19 `.sha256`, 19 `.intoto.jsonl`, `SHA256SUMS`): 46 of them in
+the first step (15 archives) and 12 more in the second (4 archives, with `SHA256SUMS` replaced by
+the full list).
 
 ## How the workflow runs
 
@@ -117,14 +124,23 @@ build provenance attestation (`.intoto.jsonl`, also stored with GitHub). `SHA256
    the smoke tests. Bare Mach-O files cannot be stapled: macOS looks the ticket up online.
    A tag without the signing secrets fails here, before anything is published; a dry run
    skips signing with a notice.
-3. **same output everywhere**: all nineteen archives (with the two source archives, job
-   `source archive`) are there and match their `.sha256`,
-   and all nine binaries made byte-identical output from the test file.
+3. **same output everywhere**: the fifteen archives of the first step (with the two source
+   archives, job `source archive`) are there and match their `.sha256`, and all seven binaries
+   made byte-identical output from the test file. The `binary (aarch64-linux)` and
+   `binary (aarch64-linux-musl)` jobs run beside it and nothing here waits for them; see
+   step 6.
 4. **publish to crates.io** (tag only): in the GitHub environment `release`, so it waits for
    a required reviewer's approval. Trusted publishing: the job's OIDC token is exchanged for
    a crates.io token valid for 30 minutes and revoked when the job ends. No crates.io token
    is stored in the repository.
-5. **GitHub release** (tag only, after the crates): checksums, attestation, release.
+5. **GitHub release** (tag only, after the crates): checksums, attestation, release, without
+   the Linux aarch64 files.
+6. **Linux aarch64** (tag only): `same output (linux aarch64)` checks the four archives (their
+   checksums, exactly these files, and the same output from the test file as the x86_64 tool)
+   and `GitHub release (linux aarch64)` adds them to the release once step 5 has made it, with
+   their own attestations, their lines in `SHA256SUMS` and the notes' line "the Linux aarch64
+   files follow" replaced by their names. If they do not pass, `issue for late aarch64 files`
+   opens one issue (label `agent: go`) that stays open until they are out.
 
 A pull request that changes the release files, or a manual run (Actions, release, "Run
 workflow"), is a dry run: steps 1 to 3, nothing published.
@@ -237,7 +253,7 @@ steps 1 to 5 for that crate alone.
    `publish to crates.io` once every build is checked. Notarisation usually takes a few
    minutes.
 5. Check: the crates on crates.io, the GitHub release with its 58 files (nineteen
-   archives, their `.sha256` and `.intoto.jsonl` files, and `SHA256SUMS`), and an asset:
+   archives, the four Linux aarch64 ones perhaps still to come, their `.sha256` and `.intoto.jsonl` files, and `SHA256SUMS`), and an asset:
 
    <!-- docs-run: skip="maintainer step: needs a GitHub login for gh" -->
    ```sh
@@ -283,6 +299,28 @@ A tag is never moved or re-created (the ruleset forbids it); a broken release ge
 patch version.
 
 <!-- docs-audit:begin -->
+## Linux aarch64 files
+
+The release for the other platforms does not wait for the Linux aarch64 jobs. When they pass,
+their four archives are added to the release within the same run. When one fails, the release
+is out without them, its notes say that they follow, and an issue ("Release vX: the Linux
+aarch64 files are not yet published") stays open until they are there. Nothing is built again
+with a new version: fix the cause (on `main` if the code needs it; the tag stays as it is, and
+so does the commit the files are built from, because the run is of the tag), then run the
+workflow for the tag again, aarch64 part only: Actions, release, "Run workflow", "Use workflow
+from": the tag, `part`: `arm`. That run builds the four archives from the tagged commit with the
+same checks, compares their output with the released x86_64 tool, and adds the files, their
+attestations and their lines in `SHA256SUMS` to the release, and closes the issue. A run of it
+for a release that already has the files replaces them with the same bytes.
+
+A dry run (Actions, release, on a branch) can show this: tick `arm_fail` and the aarch64 jobs
+fail on purpose while the rest completes; a second run with `part` `arm` then checks the aarch64
+files.
+
+GitHub's immutable releases would stop this: files cannot be added to a published release that
+is immutable, and the second step fails with a message saying so, before it changes anything.
+Keep the setting off for this repository, or build the aarch64 files for a release of their own.
+
 ## After the release: run the docs audit
 
 After the release: run the docs audit. Do it once the tag, the packages and the release notes are public, and before the release is announced.

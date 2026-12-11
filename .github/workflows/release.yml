@@ -26,6 +26,16 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      part:
+        description: "all: the whole release (a dry run on a branch). arm: only the Linux aarch64 files, to deliver or repeat them for the release of the tag this run is made from"
+        type: choice
+        options: [all, arm]
+        default: all
+      arm_fail:
+        description: "Dry run on a branch only: make the Linux aarch64 jobs fail on purpose, to show that the rest does not wait for them"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - ".github/workflows/release.yml"
@@ -78,6 +88,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-preflight.sh
       - name: The crates package and verify (cargo publish --dry-run)
+        if: ${{ inputs.part != 'arm' }}
         run: .github/scripts/publish-crates.sh --dry-run
 
   # Linux binaries linked against glibc 2.17's symbols, so that they run on RHEL 7 era systems
@@ -96,22 +107,17 @@ jobs:
   linux:
     name: binary (${{ matrix.name }})
     needs: preflight
+    if: ${{ inputs.part != 'arm' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          # target-cpu is always set on x86, never left to a toolchain's default; the AVX2
-          # kernels are chosen at run time.
           - {name: x86_64-linux, arch: x86_64, target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04,
              libc: gnu, zig_target: x86_64-unknown-linux-gnu.2.17, shstk: true,
              rustflags: "-C target-cpu=x86-64", capi_rustflags: "",
              zig_sha256: 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00}
-          - {name: aarch64-linux, arch: aarch64, target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm,
-             libc: gnu, zig_target: aarch64-unknown-linux-gnu.2.17, shstk: false,
-             rustflags: "", capi_rustflags: "",
-             zig_sha256: ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17}
           - {name: i686-linux, arch: x86_64, target: i686-unknown-linux-gnu, runner: ubuntu-24.04,
              libc: gnu, zig_target: i686-unknown-linux-gnu.2.17, shstk: false,
              rustflags: "-C target-cpu=pentium4", capi_rustflags: "",
@@ -120,6 +126,49 @@ jobs:
              libc: musl, zig_target: x86_64-unknown-linux-musl, shstk: true,
              rustflags: "-C target-cpu=x86-64", capi_rustflags: "-C target-feature=-crt-static",
              zig_sha256: 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      NAME: ${{ matrix.name }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      ZIG_TARGET: ${{ matrix.zig_target }}
+      LIBC: ${{ matrix.libc }}
+      GLIBC_MAX: "2.17"
+      ZIG_VERSION: 0.16.0
+      ZIG_SHA256: ${{ matrix.zig_sha256 }}
+      CARGO_ZIGBUILD_VERSION: 0.24.0
+      MATRIX_RUSTFLAGS: ${{ matrix.rustflags }}
+      CAPI_RUSTFLAGS: ${{ matrix.capi_rustflags }}
+      # The musl C library's check, in the oldest Alpine the docs name (3.17, musl 1.2.3) and
+      # a current one (3.24, musl 1.2.5); image indexes pinned by digest.
+      ALPINE_IMAGES: >-
+        docker.io/library/alpine:3.17.10@sha256:8fc3dacfb6d69da8d44e42390de777e48577085db99aa4e4af35f483eb08b989
+        docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+      SHSTK: ${{ matrix.shstk }}
+      ARTIFACT: bin-${{ matrix.name }}
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-release
+
+  # The same for Linux aarch64 (glibc and musl), in a job of its own: the release for the other
+  # platforms does not wait for it, whatever its result, and its files follow in the same release
+  # (check-arm, release-arm below). A manual run with part `arm` on the tag builds only these.
+  linux-arm:
+    name: binary (${{ matrix.name }})
+    needs: preflight
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: aarch64-linux, arch: aarch64, target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm,
+             libc: gnu, zig_target: aarch64-unknown-linux-gnu.2.17, shstk: false,
+             rustflags: "", capi_rustflags: "",
+             zig_sha256: ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17}
           - {name: aarch64-linux-musl, arch: aarch64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm,
              libc: musl, zig_target: aarch64-unknown-linux-musl, shstk: false,
              rustflags: "", capi_rustflags: "-C target-feature=-crt-static",
@@ -142,140 +191,22 @@ jobs:
       ALPINE_IMAGES: >-
         docker.io/library/alpine:3.17.10@sha256:8fc3dacfb6d69da8d44e42390de777e48577085db99aa4e4af35f483eb08b989
         docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+      SHSTK: ${{ matrix.shstk }}
+      # Not bin-*: the first release step takes every bin-* artifact and nothing else.
+      ARTIFACT: arm-${{ matrix.name }}
       CARGO_PROFILE_RELEASE_STRIP: symbols
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Rust, zig and cargo-zigbuild
+      # A test hook for dry runs: make this job fail on purpose, to show that the release for
+      # the other platforms does not wait for it (never on a tag).
+      - name: Failure on request (dry run only)
+        if: github.event_name == 'workflow_dispatch' && inputs.arm_fail && github.ref_type != 'tag'
         run: |
-          rustup toolchain install "$RUST_STABLE" --profile minimal --target "$TARGET"
-          rustup default "$RUST_STABLE"
-          zig="zig-$ARCH-linux-$ZIG_VERSION"
-          curl -sSfL --proto =https --tlsv1.2 -o "$RUNNER_TEMP/$zig.tar.xz" \
-            "https://ziglang.org/download/$ZIG_VERSION/$zig.tar.xz"
-          echo "$ZIG_SHA256  $RUNNER_TEMP/$zig.tar.xz" | sha256sum -c
-          tar -C "$RUNNER_TEMP" -xJf "$RUNNER_TEMP/$zig.tar.xz"
-          echo "$RUNNER_TEMP/$zig" >> "$GITHUB_PATH"
-          cargo install --locked cargo-zigbuild --version "$CARGO_ZIGBUILD_VERSION"
-          # The runner's paths are left out of the binary.
-          echo "RUSTFLAGS=$MATRIX_RUSTFLAGS --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/dsd2pcm" >> "$GITHUB_ENV"
-      - name: The 32-bit C libraries, to run the i686 tests
-        if: matrix.target == 'i686-unknown-linux-gnu'
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends gcc-multilib
-      - name: Build and test, linked against glibc 2.17 (or musl)
-        run: |
-          zig version
-          cargo zigbuild --release --locked -p dsd2pcm-cli --target "$ZIG_TARGET"
-          cargo-zigbuild test --release --locked --workspace --target "$ZIG_TARGET"
-      # The C library (shared, SONAME libdsd2pcm.so.1 from its build.rs, and static), and the
-      # system libraries the static one needs, for the pkg-config file.
-      - name: The C library, linked against glibc 2.17 (or musl)
-        env:
-          CARGO_TERM_COLOR: never  # rustc's notes plain: the library list goes into dsd2pcm.pc
-        run: |
-          RUSTFLAGS="$RUSTFLAGS $CAPI_RUSTFLAGS" cargo-zigbuild rustc --release --locked -p dsd2pcm-capi --lib \
-            --target "$ZIG_TARGET" -- --print native-static-libs 2>&1 | tee "$RUNNER_TEMP/capi.log"
-          sed -e 's/\x1b\[[0-9;]*m//g' -n -e 's/.*native-static-libs: //p' "$RUNNER_TEMP/capi.log" | tail -n 1 > "$RUNNER_TEMP/static-libs"
-          cat "$RUNNER_TEMP/static-libs"
-          ls -l "target/$TARGET/release/libdsd2pcm.so" "target/$TARGET/release/libdsd2pcm.a"
-      # Intel CET (x86_64): the static library's objects marked SHSTK; with glibc the shared
-      # library is then linked again from them, so that it carries the mark too.
-      - name: The C library marked for the CET shadow stack
-        if: matrix.shstk
-        run: |
-          python3 -I .github/scripts/clib-shstk.py "target/$TARGET/release/libdsd2pcm.a"
-      - name: glibc 2.17 or later (or musl), stripped
-        run: |
-          for bin in "target/$TARGET/release/dsd2pcm" "target/$TARGET/release/libdsd2pcm.so"; do
-            file "$bin"
-            readelf -d "$bin" | grep -E 'NEEDED|SONAME' || true
-            if [[ "$LIBC" == musl ]]; then
-              # The tool is static; the shared library needs musl's libc only.
-              if [[ "$bin" == */dsd2pcm ]]; then
-                readelf -d "$bin" | grep NEEDED > /dev/null && { echo "::error::$bin is not static"; exit 1; }
-              else
-                needed=$(readelf -d "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | tr '\n' ' ')
-                [[ "$needed" == "libc.so " ]] || { echo "::error::$bin needs $needed"; exit 1; }
-              fi
-            else
-              max=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
-              echo "newest glibc symbol version: $max"
-              if [[ "$(printf '%s\n' "$max" "$GLIBC_MAX" | sort -V | tail -n 1)" != "$GLIBC_MAX" ]]; then
-                echo "::error::$bin needs glibc $max, newer than $GLIBC_MAX"; exit 1
-              fi
-            fi
-            # grep without -q: under pipefail, grep -q exits at the first match, the writer
-            # can die of SIGPIPE and the pipeline then fails although it matched (here: a
-            # binary with a symbol table would pass as stripped). grep reads all its input.
-            if readelf -S "$bin" | grep '\.symtab' > /dev/null; then
-              echo "::error::$bin is not stripped"; exit 1
-            fi
-          done
-      - name: Package
-        run: |
-          pkg="dsd2pcm-$VERSION-$NAME"
-          mkdir -p "dist/$pkg"
-          install -m 0755 "target/$TARGET/release/dsd2pcm" "dist/$pkg/dsd2pcm"
-          install -m 0644 README.md LICENSE-MIT LICENSE-APACHE NOTICE "dist/$pkg/"
-          # The C library's archive (.github/scripts/stage-capi.sh).
-          cpkg=$(.github/scripts/stage-capi.sh "$VERSION" "$NAME" "$TARGET" "target/$TARGET/release" dist "$(cat "$RUNNER_TEMP/static-libs")")
-          # Reproducible: fixed order, owner and times (the commit's), no gzip timestamp.
-          mtime=$(git log -1 --format=%ct)
-          for p in "$pkg" "$cpkg"; do
-            tar -C dist --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" \
-              -cf - "$p" | gzip -n -9 > "dist/$p.tar.gz"
-            rm -rf "dist/$p"
-            (cd dist && sha256sum "$p.tar.gz" > "$p.tar.gz.sha256" && cat "$p.tar.gz.sha256")
-          done
-          echo "PKG=$pkg" >> "$GITHUB_ENV"
-          echo "CPKG=$cpkg" >> "$GITHUB_ENV"
-      - name: The packed binary converts the test file
-        run: |
-          mkdir -p "$RUNNER_TEMP/check"
-          tar -C "$RUNNER_TEMP/check" -xzf "dist/$PKG.tar.gz"
-          python3 -I .github/scripts/make-test-dsf.py "$RUNNER_TEMP/test.dsf"
-          "$RUNNER_TEMP/check/$PKG/dsd2pcm" "$RUNNER_TEMP/test.dsf" "$RUNNER_TEMP/test.wav"
-          (cd "$RUNNER_TEMP" && sha256sum test.wav) | tee "dist/smoke-$NAME.sha256"
-      - name: The packed C library builds and runs a C program (pkg-config, SONAME)
-        env:
-          CC: ${{ matrix.target == 'i686-unknown-linux-gnu' && 'gcc -m32' || 'gcc' }}
-        run: |
-          tar -C "$RUNNER_TEMP/check" -xzf "dist/$CPKG.tar.gz"
-          ls -lR "$RUNNER_TEMP/check/$CPKG"
-          if [[ "$LIBC" == musl ]]; then
-            # In Alpine (musl), with its gcc; the archives, the test file and the script mounted
-            # read-only. The static tool converts the test file there too, to the same bytes.
-            wav=$(cd "$RUNNER_TEMP" && sha256sum test.wav | cut -d ' ' -f 1)
-            for image in $ALPINE_IMAGES; do
-              docker run --rm -e CC=gcc -e WAV="$wav" \
-                -v "$RUNNER_TEMP/check/$CPKG:/archive:ro" -v "$RUNNER_TEMP/check/$PKG:/tool:ro" \
-                -v "$RUNNER_TEMP/test.dsf:/test.dsf:ro" -v "$GITHUB_WORKSPACE/.github/scripts:/scripts:ro" \
-                "$image" sh -euc 'apk add --no-cache -q bash binutils gcc musl-dev pkgconf
-                  echo "Alpine $(cat /etc/alpine-release)"; { /lib/ld-musl-*.so.1 || true; } 2>&1 | head -n 2
-                  /tool/dsd2pcm /test.dsf /tmp/test.wav
-                  [ "$(sha256sum /tmp/test.wav | cut -d " " -f 1)" = "$WAV" ] || { echo "the tool gave other output"; exit 1; }
-                  bash /scripts/check-capi-archive.sh /archive
-                  # A fully static program (docs/c-api.md): -static, -lgcc_eh in place of -lgcc_s.
-                  gcc -std=c99 -static -I /archive/include -o /tmp/minimal-full-static /archive/examples/minimal.c \
-                    /archive/lib/libdsd2pcm.a -lgcc_eh -lc
-                  readelf -d /tmp/minimal-full-static | grep NEEDED > /dev/null && { echo "not static"; exit 1; }
-                  /tmp/minimal-full-static'
-            done
-          else
-            .github/scripts/check-capi-archive.sh "$RUNNER_TEMP/check/$CPKG"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: bin-${{ matrix.name }}
-          # dist/ only: the artifact keeps paths relative to it.
-          path: |
-            dist/*.tar.gz
-            dist/*.sha256
-          if-no-files-found: error
-          retention-days: 7
+          echo "::error::arm_fail: this job fails on purpose"
+          exit 1
+      - uses: ./.github/actions/linux-release
 
   # macOS arm64 and x86_64, in three jobs so that the signing credentials reach one job and one
   # step only: "macos" builds and tests (no secrets) on each architecture's own runner (x86_64
@@ -283,6 +214,7 @@ jobs:
   # (environment `release` on a tag: one approval, one notarisation), "macos-check" unpacks
   # the archives on a clean runner of each architecture and checks them.
   macos:
+    if: ${{ inputs.part != 'arm' }}
     name: binary (${{ matrix.name }})
     needs: preflight
     runs-on: ${{ matrix.runner }}
@@ -357,6 +289,7 @@ jobs:
   # files are deleted in the next step whatever happens. This job builds nothing: it runs
   # codesign, notarytool and the packing script from the checked-out tag.
   macos-sign:
+    if: ${{ inputs.part != 'arm' }}
     name: sign and notarise (macos)
     needs: [preflight, macos]
     runs-on: macos-15
@@ -519,6 +452,7 @@ jobs:
   # notarised; then the tool converts the test file and the C library builds and runs a C
   # program.
   macos-check:
+    if: ${{ inputs.part != 'arm' }}
     name: check (${{ matrix.name }})
     needs: [preflight, macos-sign]
     runs-on: ${{ matrix.runner }}
@@ -586,6 +520,7 @@ jobs:
   # Windows x86_64, with the C runtime linked in (no Visual C++ redistributable needed),
   # packed as a zip.
   windows:
+    if: ${{ inputs.part != 'arm' }}
     name: binary (x86_64-windows)
     needs: preflight
     runs-on: windows-2025
@@ -683,6 +618,7 @@ jobs:
   # tool is built and tested here but not published (the MSVC one is). Rust's toolchain for
   # this host; gcc, binutils and pkgconf from MSYS2.
   windows-gnu:
+    if: ${{ inputs.part != 'arm' }}
     name: binary (x86_64-windows-gnu)
     needs: preflight
     runs-on: windows-2025
@@ -781,6 +717,7 @@ jobs:
   # same bytes a second time, the expected files, an offline build in a network namespace
   # of its own, the example run against it).
   source:
+    if: ${{ inputs.part != 'arm' }}
     name: source archive
     needs: preflight
     runs-on: ubuntu-24.04
@@ -839,7 +776,8 @@ jobs:
           retention-days: 7
 
   # Every platform's binary made the same bytes from the test file, and every archive matches
-  # its .sha256. On a dry run, the list of what a tag would publish.
+  # its .sha256. On a dry run, the list of what a tag would publish. This is the first release
+  # step: fifteen archives, without the Linux aarch64 ones (check-arm checks those).
   check:
     name: same output everywhere
     needs: [preflight, linux, macos-check, windows, windows-gnu, source]
@@ -857,18 +795,20 @@ jobs:
           cd dist
           sha256sum -c ./*.tar.gz.sha256 ./*.zip.sha256
           ls -l
+          # No Linux aarch64 file in this step, however it came here.
+          ! compgen -G './*aarch64-linux*' > /dev/null || { echo "::error::a Linux aarch64 file is in the first release step"; exit 1; }
           tr -d '\r' < <(cat smoke-*.sha256) | tee /dev/stderr | awk '{print $1}' | sort -u > hashes
           n=$(wc -l < hashes)
           [[ "$n" -eq 1 ]] || { echo "::error::the platforms' binaries converted the test file to $n different outputs"; exit 1; }
           smokes=$(find . -maxdepth 1 -name 'smoke-*.sha256' | wc -l)
-          [[ "$smokes" -eq 9 ]] || { echo "::error::expected nine platforms' outputs, found $smokes"; exit 1; }
+          [[ "$smokes" -eq 7 ]] || { echo "::error::expected seven platforms' outputs, found $smokes"; exit 1; }
           tools=$(find . -maxdepth 1 \( -name 'dsd2pcm-*.tar.gz' -o -name 'dsd2pcm-*.zip' \) ! -name '*-src.tar.gz' | wc -l)
-          [[ "$tools" -eq 8 ]] || { echo "::error::expected eight archives of the tool, found $tools"; exit 1; }
+          [[ "$tools" -eq 6 ]] || { echo "::error::expected six archives of the tool, found $tools"; exit 1; }
           [[ -f "dsd2pcm-${VERSION}-src.tar.gz" ]] || { echo "::error::no source archive"; exit 1; }
           [[ -f "libdsd2pcm-${VERSION}-src.tar.gz" ]] || { echo "::error::no source archive of the C library"; exit 1; }
           clibs=$(find . -maxdepth 1 \( -name 'libdsd2pcm-*.tar.gz' -o -name 'libdsd2pcm-*.zip' \) ! -name '*-src.tar.gz' | wc -l)
-          [[ "$clibs" -eq 9 ]] || { echo "::error::expected nine archives of the C library, found $clibs"; exit 1; }
-          echo "all nine binaries: the same output"
+          [[ "$clibs" -eq 7 ]] || { echo "::error::expected seven archives of the C library, found $clibs"; exit 1; }
+          echo "all seven binaries: the same output"
       - name: What a tag would publish
         if: github.ref_type != 'tag'
         run: |
@@ -879,6 +819,8 @@ jobs:
             echo
             (cd dist && ls -1 ./*.tar.gz ./*.zip ./*.sha256 | grep -v smoke- | sed 's|^\./|- |')
             echo "- SHA256SUMS, and an attestation (.intoto.jsonl) per archive"
+            echo
+            echo "The Linux aarch64 files follow in a second step (check-arm, release-arm)."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Publishing to crates.io, on a tag only, in the environment `release` (required reviewers:
@@ -961,30 +903,211 @@ jobs:
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           done
       - name: Publish the release
+        env:
+          GITHUB_SHA: ${{ github.sha }}
         run: |
-          {
-            echo "dsd2pcm $VERSION: the crates [dsd2pcm](https://crates.io/crates/dsd2pcm/$VERSION) and [dsd2pcm-cli](https://crates.io/crates/dsd2pcm-cli/$VERSION) (\`cargo install dsd2pcm-cli\`), and the command-line tool \`dsd2pcm\` for:"
-            echo
-            echo "- \`dsd2pcm-$VERSION-x86_64-linux.tar.gz\`: Linux x86_64, glibc 2.17 or later."
-            echo "- \`dsd2pcm-$VERSION-aarch64-linux.tar.gz\`: Linux aarch64 (64-bit ARM), glibc 2.17 or later."
-            echo "- \`dsd2pcm-$VERSION-i686-linux.tar.gz\`: Linux 32-bit x86 (Pentium 4 and later), glibc 2.17 or later."
-            echo "- \`dsd2pcm-$VERSION-x86_64-linux-musl.tar.gz\`, \`dsd2pcm-$VERSION-aarch64-linux-musl.tar.gz\`: Linux x86_64 and aarch64, statically linked (musl): any Linux, Alpine included."
-            echo "- \`dsd2pcm-$VERSION-aarch64-macos.tar.gz\`: macOS 11 or later on Apple silicon. Signed with a Developer ID and notarised by Apple (the tool and the C library's \`libdsd2pcm.1.dylib\`)."
-            echo "- \`dsd2pcm-$VERSION-x86_64-macos.tar.gz\`: macOS 11 or later on Intel. Signed and notarised the same way."
-            echo "- \`dsd2pcm-$VERSION-x86_64-windows.zip\`: Windows 10 or 11, x86_64. Not code-signed."
-            echo
-            echo "The C library (\`include/dsd2pcm.h\`, shared and static libraries, a pkg-config file; ABI version 1), \`libdsd2pcm-$VERSION-<platform>\` for the same eight platforms (on Linux with musl: musl 1.2.3 or later) and for Windows with MinGW-w64 (\`x86_64-windows-gnu\`, for gcc): \`.tar.gz\`, and \`.zip\` for Windows. On x86_64 Linux the static libraries are marked for the CET shadow stack. See [docs/c-api.md](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/docs/c-api.md#binary-releases)."
-            echo
-            echo "The source: \`dsd2pcm-$VERSION-src.tar.gz\`, the tagged commit's whole tree (\`git archive --format=tar --prefix=dsd2pcm-$VERSION/ v$VERSION | gzip -n -9\` makes the same bytes)."
-            echo
-            echo "The C library's source: \`libdsd2pcm-$VERSION-src.tar.gz\`, the crates dsd2pcm and dsd2pcm-capi as a workspace of their own whose Cargo.lock lists only them, for \`cargo build --offline --locked --release -p dsd2pcm-capi\` with no network (\`.github/scripts/make-capi-src.sh\` on the tag makes the same bytes). See [docs/c-api.md](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/docs/c-api.md#offline-source-build)."
-            echo
-            echo "Verify a download: \`sha256sum -c <asset>.sha256\` and \`gh attestation verify <asset> -R $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml --source-ref refs/tags/v$VERSION --deny-self-hosted-runners\`."
-            echo
-            echo "Built from $GITHUB_SHA."
-          } > release-notes.md
+          .github/scripts/release-notes.sh main > release-notes.md
           pre=()
           [[ "$VERSION" == *-* ]] && pre=(--prerelease)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" \
             --title "dsd2pcm $VERSION" --notes-file release-notes.md --generate-notes \
             dist/*.tar.gz dist/*.zip dist/*.sha256 dist/*.intoto.jsonl dist/SHA256SUMS
+
+  # The Linux aarch64 files, the second release step. They are built in the run of the tag, in
+  # parallel with everything else, and nothing above waits for them. Their files are checked
+  # on their own, as `check` does for the others: their checksums, exactly these eight files
+  # (two tools and two C libraries, each with its .sha256), and the same output from the test
+  # file as the x86_64 tool of the first step (this run's, or the released one in a manual run).
+  check-arm:
+    name: same output (linux aarch64)
+    needs: [preflight, linux-arm, linux]
+    if: ${{ !cancelled() && needs.linux-arm.result == 'success' }}
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      REF_TYPE: ${{ github.ref_type }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: arm-*
+          path: dist
+          merge-multiple: true
+      # The reference: this run's x86_64 tool when the first step ran in this run; else, on a
+      # tag, the released one (verified); else none (a manual run on a branch).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: needs.linux.result == 'success'
+        with:
+          name: bin-x86_64-linux
+          path: ref
+      - name: The released x86_64 tool, the reference
+        if: needs.linux.result != 'success' && github.ref_type == 'tag'
+        run: |
+          pkg="dsd2pcm-$VERSION-x86_64-linux"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D ref -p "$pkg.tar.gz" -p "$pkg.tar.gz.sha256"
+          gh attestation verify "ref/$pkg.tar.gz" -R "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "refs/tags/$TAG" --deny-self-hosted-runners
+      - name: Checksums and the exact list of files
+        run: |
+          cd dist
+          sha256sum -c ./*.tar.gz.sha256
+          ls -l
+          # This step's own list.
+          want="dsd2pcm-$VERSION-aarch64-linux dsd2pcm-$VERSION-aarch64-linux-musl libdsd2pcm-$VERSION-aarch64-linux libdsd2pcm-$VERSION-aarch64-linux-musl"
+          for f in $want; do
+            [[ -f "$f.tar.gz" && -f "$f.tar.gz.sha256" ]] || { echo "::error::$f.tar.gz or its .sha256 is missing"; exit 1; }
+          done
+          [[ -f smoke-aarch64-linux.sha256 && -f smoke-aarch64-linux-musl.sha256 ]] || { echo "::error::a smoke hash is missing"; exit 1; }
+          files=$(find . -maxdepth 1 -type f | wc -l)
+          [[ "$files" -eq 10 ]] || { echo "::error::expected ten files (four archives, their sums, two smoke hashes), found $files"; exit 1; }
+      - name: Identical output
+        run: |
+          python3 -I .github/scripts/make-test-dsf.py "$RUNNER_TEMP/test.dsf"
+          pkg="dsd2pcm-$VERSION-x86_64-linux"
+          if [[ -f "ref/$pkg.tar.gz" ]]; then
+            (cd ref && sha256sum -c "$pkg.tar.gz.sha256" && tar -xzf "$pkg.tar.gz")
+            ref/"$pkg"/dsd2pcm "$RUNNER_TEMP/test.dsf" "$RUNNER_TEMP/test.wav"
+            (cd "$RUNNER_TEMP" && sha256sum test.wav) > dist/smoke-x86_64-linux.sha256
+          else
+            echo "::notice::no x86_64 tool to compare with: the two aarch64 outputs are compared with each other"
+          fi
+          cd dist
+          tr -d '\r' < <(cat smoke-*.sha256) | tee /dev/stderr | awk '{print $1}' | sort -u > hashes
+          n=$(wc -l < hashes)
+          [[ "$n" -eq 1 ]] || { echo "::error::the binaries converted the test file to $n different outputs"; exit 1; }
+          rm -f smoke-*.sha256 hashes
+      - name: What the second step would publish
+        if: github.ref_type != 'tag'
+        run: |
+          {
+            echo "### Dry run: nothing published"
+            echo
+            echo "Release assets the Linux aarch64 step would add:"
+            echo
+            (cd dist && ls -1 ./*.tar.gz ./*.sha256 | sed 's|^\./|- |')
+            echo "- an attestation (.intoto.jsonl) per archive, and SHA256SUMS with their sums added"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Adds the Linux aarch64 files to the release of the tag: on a tag, after `release` made it
+  # (the same run), or alone in a manual run with part `arm` from the tag, to repeat the step
+  # without a new version. The files get their own attestation (this run's), SHA256SUMS gets
+  # their lines, and the notes lose the line that says the files follow.
+  # If the release cannot take new files (GitHub's immutable releases), the job stops before it
+  # changes anything, and says so.
+  release-arm:
+    name: GitHub release (linux aarch64)
+    needs: [preflight, release, check-arm]
+    if: >-
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.check-arm.result == 'success'
+      && (needs.release.result == 'success' || inputs.part == 'arm') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write      # add files to the release and edit its notes
+      id-token: write      # sign the provenance attestation (Sigstore, the workflow's OIDC token)
+      attestations: write  # store the attestation with the repository
+      issues: write        # close the issue that says the files are late
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: arm-*
+          path: dist
+          merge-multiple: true
+      - name: The release takes new files
+        run: |
+          immutable=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.immutable // false')
+          if [[ "$immutable" == true ]]; then
+            echo "::error::the release $TAG is immutable: files cannot be added to it (docs/release.md, Linux aarch64)"; exit 1
+          fi
+          cd dist
+          rm -f smoke-*.sha256
+          sha256sum -c ./*.tar.gz.sha256
+          ls -l
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
+      - name: Provenance bundles
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          for f in dist/*.tar.gz; do
+            cp "$BUNDLE" "$f.intoto.jsonl"
+            gh attestation verify "$f" --bundle "$f.intoto.jsonl" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          done
+      - name: Add the files, their sums and the notes
+        run: |
+          # The files first; the sums and the notes last, so that a run that stops half way
+          # never names a file that is not there.
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber dist/*.tar.gz dist/*.sha256 dist/*.intoto.jsonl
+          # SHA256SUMS: the released lines without any aarch64 Linux line, then this run's.
+          mkdir -p sums
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D sums -p SHA256SUMS
+          { grep -v 'aarch64-linux' sums/SHA256SUMS || true; cat dist/*.tar.gz.sha256; } | LC_ALL=C sort -k2 > sums/new
+          mv sums/new SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber SHA256SUMS
+          # The notes: the line that says the files follow becomes the list of the files.
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body > notes-old.md
+          .github/scripts/release-notes.sh arm > notes-arm.md
+          if grep -q 'aarch64-pending' notes-old.md; then
+            .github/scripts/release-notes.sh replace notes-arm.md < notes-old.md > notes-new.md
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes-new.md
+          else
+            echo "::notice::the notes do not carry the marker (edited by hand?): left as they are"
+          fi
+      - name: Close the issue that says the files are late
+        run: |
+          title="Release v$VERSION: the Linux aarch64 files are not yet published"
+          for n in $(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[].number'); do
+            gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "The Linux aarch64 files of v$VERSION are on the release now."
+          done
+
+  # When the release is out and the Linux aarch64 files are not, one open issue says so. It
+  # carries the label that sends it to the maintenance agent, which runs the aarch64 step again
+  # (a manual run with part `arm` from the tag: docs/release.md) until the files are out;
+  # release-arm closes it. No second issue is opened for the same version.
+  arm-issue:
+    name: issue for late aarch64 files
+    needs: [preflight, release, release-arm]
+    if: >-
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.release.result == 'success'
+      && needs.release-arm.result != 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Open the issue, once
+        run: |
+          title="Release v$VERSION: the Linux aarch64 files are not yet published"
+          open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq 'length')
+          if [[ "$open" -gt 0 ]]; then
+            echo "an issue is open already"; exit 0
+          fi
+          body=$(printf '%s\n' \
+            "Release v$VERSION is published without its Linux aarch64 files (the tool and the C library, glibc and musl). The notes say that they follow." \
+            "" \
+            "The Linux aarch64 jobs of the release run did not finish green: $RUN_URL" \
+            "" \
+            "To do: find the cause, fix it on main if the code needs it, and run the aarch64 step again for v$VERSION from the tag, with no new version (Actions, release, Run workflow, from the tag, part: arm; docs/release.md). The same tests, sums and attestations as the other files; the files are added to the same release, and this issue closes when they are there." \
+            "" \
+            "🤖 AI agent (Claude Code) · dsd2pcm release")
+          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body" --label "agent: go" \
+            || gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"
