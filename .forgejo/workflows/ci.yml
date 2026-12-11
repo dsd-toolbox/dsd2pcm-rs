@@ -6,7 +6,7 @@
 # When the long checks run (docs/lab-ci.md): Miri (4 jobs) and fuzz-smoke take 60 to 90 minutes, so
 #   pull request: only if `changes` finds a touched file that needs them. The list is in
 #                 .github/scripts/needs-long-checks.sh: the core crate's src/ (parsers, decimator inner loops,
-#                 dispatch), the C interface crate, fuzz/, the CLI's windows.rs, manifests/lock files/toolchain
+#                 dispatch) and tests/, the C interface crate, fuzz/, the CLI's windows.rs, manifests/lock files/toolchain
 #                 pins, the scripts and workflows that run them, and any file containing `unsafe`;
 #                 when in doubt a path is in the list.
 #   push to main: never (the pull request already had them if it needed them).
@@ -20,7 +20,8 @@ on:
   schedule:
     - cron: '17 2 * * *'   # nightly, 02:17 on the default branch: the long checks (Miri, fuzz smoke)
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # With the event: the nightly and a push to main have the same ref and must not cancel each other.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_PROFILE_DEV_OPT_LEVEL: "2"
@@ -91,6 +92,8 @@ jobs:
           if grep -q '^warning' doc.log; then echo "cargo doc warned"; exit 1; fi
       - name: Shell scripts parse
         run: for f in .github/scripts/*.sh; do bash -n "$f"; done
+      - name: Which changes need the long checks (selftest)
+        run: .github/scripts/needs-long-checks-test.sh
       - name: Pipeline selftest
         run: python3 -I -B .forgejo/pipeline/selftest_pipeline.py
   filter-tables:
@@ -107,6 +110,7 @@ jobs:
           "$HOME/venv/bin/pip" install --require-hashes --only-binary=:all: -r tools/filters/requirements.txt
       - run: '"$HOME/venv/bin/python" -I tools/filters/design_precise.py --check'
   test-x86_64:
+    if: github.event_name != 'schedule'
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -218,7 +222,8 @@ jobs:
           cargo-deny --log-level warn --all-features --config "$config" check advisories bans licenses sources
   fuzz-smoke:
     needs: [changes]
-    if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.long == 'true')
+    # Skipped only on a clear "false": if `changes` fails or gives no answer, the long checks run.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.long != 'false')) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 45
@@ -232,7 +237,8 @@ jobs:
         with: {name: fuzz-artifacts, path: fuzz/artifacts/}
   miri:
     needs: [changes]
-    if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.long == 'true')
+    # Skipped only on a clear "false": if `changes` fails or gives no answer, the long checks run.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.long != 'false')) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: ${{ matrix.timeout }}

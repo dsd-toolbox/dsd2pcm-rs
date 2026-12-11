@@ -19,17 +19,20 @@ commit. A small first job, `changes`, runs `.github/scripts/needs-long-checks.sh
 
 A pull request needs the long checks when it changes any of:
 
-- `crates/dsd2pcm/src/` (parsers, decimator inner loops, dispatch),
+- `crates/dsd2pcm/src/` (parsers, decimator inner loops, dispatch) and `crates/dsd2pcm/tests/`,
 - `crates/dsd2pcm-capi/` (the C interface: FFI, header, build script),
 - `fuzz/`,
 - `crates/dsd2pcm-cli/src/windows.rs`,
 - manifests, lock files and toolchain pins,
 - the scripts and workflows that run these checks (`miri-core.sh`, `fuzz-smoke.sh`, `release-test.sh`,
-  `needs-long-checks.sh`, `ci.yml`, `candidate-gate.yml`),
+  `needs-long-checks.sh` and its test, `ci.yml`, `candidate-gate.yml`, the image's `Containerfile`),
 - any other `.rs`, `.c` or `.h` file that contains `unsafe` (before or after the change).
 
-When in doubt a path is in the list. The list lives in `.github/scripts/needs-long-checks.sh`.
+When in doubt a path is in the list. The list lives in `.github/scripts/needs-long-checks.sh`; its test
+(`needs-long-checks-test.sh`) runs in `lint`. The long checks are skipped only on a clear "no": an error in the
+script or a failed `changes` job runs them. Script and workflow come from the pull request itself, so this is no
+protection against a pull request that changes them; the candidate gate is.
 
 Nothing is released without the long checks: the candidate gate's `miri` and `fuzz` jobs are required by its
 `verdict` job, and the gate runs on the exact commit being released. The nightly run on `main` catches
-anything a pull request skipped.
+anything a pull request skipped; a push to `main` does not cancel it.
