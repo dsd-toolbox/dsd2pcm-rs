@@ -51,7 +51,8 @@ jobs:
       - name: The host is aarch64
         run: |
           test "$(uname -m)" = aarch64
-          rustc -vV | grep -q '^host: aarch64-unknown-linux-gnu'
+          # no grep -q: it ends at the first match, rustc then writes into a closed pipe and pipefail makes the step red
+          rustc -vV | grep '^host: aarch64-unknown-linux-gnu'
       - name: Tests at every SIMD level (generic and the aarch64 kernels)
         run: .github/scripts/test-simd-levels.sh
       - name: Soak test, short
