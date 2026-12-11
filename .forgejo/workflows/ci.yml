@@ -192,11 +192,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Limits are 120/150 minutes: three parts were cut at 60/90 on a busy host with no test failed
+        # (run 13059). The timeout is part of the check name, so a change renames the check; Miri is not required.
         include:
-          - {part: capi, timeout: 60}
-          - {part: core-lib, timeout: 90}
-          - {part: core-containers, timeout: 60}
-          - {part: core-flac-frames, timeout: 60}
+          - {part: capi, timeout: 120}
+          - {part: core-lib, timeout: 150}
+          - {part: core-containers, timeout: 120}
+          - {part: core-flac-frames, timeout: 120}
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-11-01
       DSD2PCM_SIMD: generic
