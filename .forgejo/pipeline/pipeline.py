@@ -311,7 +311,7 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
 
 
 def github_from_status(statuses, account=MIRROR_ACCOUNT_DEFAULT):
-    """The mirror (venus, with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the commit status `github-checks` here
+    """The mirror (a small x86_64 host, with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the commit status `github-checks` here
     (the lab's runners share one address and the unauthenticated GitHub limit is 60 an hour for all of it).
     Only statuses that `account` posted count; any other creator is ignored, so a job's own token cannot release a tag. -> (state, names)"""
     cur = None
