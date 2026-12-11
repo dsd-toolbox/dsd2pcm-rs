@@ -1076,10 +1076,9 @@ jobs:
             gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "The Linux aarch64 files of v$VERSION are on the release now."
           done
 
-  # When the release is out and the Linux aarch64 files are not, one open issue says so. It
-  # carries the label that sends it to the maintenance agent, which runs the aarch64 step again
-  # (a manual run with part `arm` from the tag: docs/release.md) until the files are out;
-  # release-arm closes it. No second issue is opened for the same version.
+  # When the release is out and the Linux aarch64 files are not, one open issue says so, until
+  # the files are out (a manual run with part `arm` from the tag: docs/release.md); release-arm
+  # closes it. No second issue is opened for the same version.
   arm-issue:
     name: issue for late aarch64 files
     needs: [preflight, release, release-arm]
@@ -1109,5 +1108,5 @@ jobs:
             "To do: find the cause, fix it on main if the code needs it, and run the aarch64 step again for v$VERSION from the tag, with no new version (Actions, release, Run workflow, from the tag, part: arm; docs/release.md). The same tests, sums and attestations as the other files; the files are added to the same release, and this issue closes when they are there." \
             "" \
             "🤖 AI agent (Claude Code) · dsd2pcm release")
-          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body" --label "agent: go" \
+          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body" --label "release follow-up" \
             || gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"

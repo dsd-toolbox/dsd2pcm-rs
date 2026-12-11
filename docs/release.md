@@ -140,7 +140,7 @@ the full list).
    and `GitHub release (linux aarch64)` adds them to the release once step 5 has made it, with
    their own attestations, their lines in `SHA256SUMS` and the notes' line "the Linux aarch64
    files follow" replaced by their names. If they do not pass, `issue for late aarch64 files`
-   opens one issue (label `agent: go`) that stays open until they are out.
+   opens one issue (label `release follow-up`, when the repository has it) that stays open until they are out.
 
 A pull request that changes the release files, or a manual run (Actions, release, "Run
 workflow"), is a dry run: steps 1 to 3, nothing published.
