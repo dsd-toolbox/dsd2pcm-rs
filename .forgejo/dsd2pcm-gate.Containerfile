@@ -1,4 +1,4 @@
-# Image for the dsd2pcm-rs lab gates (docs/lab-ci.md): everything .github/scripts/release-test.sh and the
+# Image for the dsd2pcm-rs lab gates: everything .github/scripts/release-test.sh and the
 # GitHub workflows need on Linux x86-64, in one place. Used by job-level `container: image:` on the lab-gate,
 # lab-perf and lab-container labels. Build on the runner host:
 #   podman build -t localhost/lab/ci-dsd2pcm:1 -f .forgejo/dsd2pcm-gate.Containerfile .forgejo

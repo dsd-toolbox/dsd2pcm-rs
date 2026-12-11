@@ -30,6 +30,7 @@ Start with the [Quick start](../README.md#quick-start) in the README.
 - [PCM quality](pcm-quality.md): the measured audio quality of every filter and rate
 - [Release quality comparison](quality/README.md): each release measured against the previous one
 - [Fuzzing](fuzzing.md): the fuzz targets and how to run them
+- [Which checks a pull request runs](lab-ci.md): the long checks and when a pull request gets Miri and the fuzz run
 - [Testing for long-lived processes](testing.md): soak, leak loop, Miri, ThreadSanitizer, valgrind
 - [ARM (aarch64 Linux) test plan](arm-test-plan.md): what is published for ARM, what the lab tests, what it does not
 
