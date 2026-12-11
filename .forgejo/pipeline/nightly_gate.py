@@ -2,6 +2,7 @@
 """Standing candidate gate on a product's default branch (issue 364, point 4). Stdlib only, no model.
 
   nightly_gate.py run <api> <repo> <branch>   dispatch candidate-gate.yml with ref=<branch>, wait for its run, file "Nightly candidate gate red" when it ends red
+  nightly_gate.py arm <api> <repo>            judge the last nightly ARM run (nightly-arm.yml, on judy): red or missing -> issue "Nightly ARM run red"; green -> close it (issue 1198)
 Needs TOKEN (the repository's BOT_TOKEN secret). Exit 0: gate green or issue filed/already open; 1: the gate could not be started or followed.
 Not a gate itself: it posts no status on a pull request head. One open issue per product (title below), label `agent: go`.
 """
@@ -16,12 +17,25 @@ TITLE = "Nightly candidate gate red"
 DONE = ("success", "failure", "cancelled", "skipped")
 
 
+ARM_WORKFLOW = "nightly-arm.yml"
+ARM_TITLE = "Nightly ARM run red"
+ARM_PRODUCTS = ("sacdfs", "dsd-upsample-rs", "dsd2pcm-rs", "dsd-measure")
+ARM_WATCH_START = {"sacdfs": (6, 17), "dsd-upsample-rs": (6, 47), "dsd2pcm-rs": (7, 17), "dsd-measure": (7, 47)}   # UTC, after the ARM runs (02:17 to 03:37); 30 minutes apart, more than the 25-minute job timeout, so at most one watch holds a pipeline-small seat; each waits up to ARM_WAIT (15 min) for a run still going
+ARM_AGE = 20 * 3600            # a run older than this is not last night's: the ARM run did not happen
+
+
 NIGHTLY_HOUR = {"sacdfs": 0, "pysacd": 2, "dsd2pcm-rs": 4, "dsd-upsample-rs": 5, "dsd-measure": 6, "beets-pysacd": 7}
 
 
 def nightly_cron(name):
     """Staggered start (UTC) so the lab hosts are not all busy at once; unknown products 03:07. Pure."""
     return "7 %d * * *" % NIGHTLY_HOUR.get(name, 3)
+
+
+def arm_watch_cron(name):
+    """Cron of a product's ARM watch (own start time, 30 minutes apart from the others). Pure."""
+    h, m = ARM_WATCH_START.get(name, (8, 17))
+    return "%d %d * * *" % (m, h)
 
 
 def pick_run(runs, before, workflow=WORKFLOW, branch=None):
@@ -79,6 +93,133 @@ def issue_body(repo, branch, run, kind="red"):
         task = "Task: read the failed jobs, classify each as product fault or lab fault with the evidence, fix a product fault, and say on this issue what a lab fault needs. "
     return (head + "Started by the schedule, not by a person.\n\n" + task + "Close it when the next nightly is green.\n\n"
             "\U0001F916 AI agent (Claude Code) · nightly gate")
+
+
+def arm_verdict(runs, now, max_age=ARM_AGE, workflow=ARM_WORKFLOW):
+    """Judge the newest run of the ARM workflow. -> ('green'|'red'|'missing'|'running', run or None). Pure.
+    `now` and the run's `created`/`started` (epoch seconds, or ISO text) are compared; a run without a readable time is taken as current."""
+    mine = [r for r in runs or [] if isinstance(r, dict) and isinstance(r.get("id"), int)
+            and (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow))]
+    if not mine:
+        return "missing", None
+    run = max(mine, key=lambda r: r["id"])
+    t = _epoch(run.get("created") or run.get("started") or run.get("created_at"))
+    if t is not None and now - t > max_age:
+        return "missing", run
+    o = outcome(run)
+    return ("green" if o == "pass" else "red" if o == "fail" else "running"), run
+
+
+def _epoch(v):
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str) and v:
+        import datetime
+        try:
+            return datetime.datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def arm_body(repo, verdict, run, jobs):
+    if verdict == "missing":
+        head = (f"The nightly ARM run of {repo} did not run last night (no run of `{ARM_WORKFLOW}` in the last 20 hours).\n\n"
+                f"Last run seen: {(run or {}).get('html_url', (run or {}).get('id', 'none'))}\n")
+        task = "Task: find out why it did not start (schedule, the ARM runner's label and slot, workflow file), fix it or say what the pipeline needs. "
+    elif verdict == "unfinished":
+        head = (f"The nightly ARM run of {repo} had still not finished when the watch stopped waiting.\n\nRun: {(run or {}).get('html_url', (run or {}).get('id'))}\n")
+        task = "Task: find out why the run is still queued or running (the ARM runner, its label and slot), fix it or say what the pipeline needs. "
+    else:
+        failed = "".join(f"- {j}\n" for j in jobs) or "- (jobs not readable; open the run)\n"
+        head = f"The nightly ARM run of {repo} ended red.\n\nRun: {run.get('html_url', run.get('id'))}\n\nFailed jobs:\n{failed}"
+        task = "Task: read the failed jobs, classify each as product fault or lab fault with the evidence, fix a product fault, and say on this issue what a lab fault needs. "
+    return (head + "Found by the nightly ARM watch, not by a person. ARM releases may lag the others, but they must come.\n\n" + task
+            + "It is closed when a later ARM run is green.\n\n\U0001F916 AI agent (Claude Code) · nightly ARM watch")
+
+
+def failed_jobs(jobs):
+    """Names of the jobs that did not succeed, from a job list (list or {jobs|workflow_jobs: [...]}). Pure."""
+    if isinstance(jobs, dict):
+        jobs = jobs.get("jobs") or jobs.get("workflow_jobs") or []
+    return [str(j.get("name", j.get("id"))) for j in jobs or [] if isinstance(j, dict)
+            and (j.get("conclusion") or j.get("status")) in ("failure", "cancelled", "timed_out")]
+
+
+def open_issues(api, repo, token):
+    out, page = [], 1
+    while True:
+        part = call(api, token, "GET", f"/repos/{repo}/issues?state=open&type=issues&limit=50&page={page}") or []
+        out += part
+        if len(part) < 50 or page >= 40:
+            return out
+        page += 1
+
+
+def add_label(api, repo, token, number):
+    for pg in range(1, 10):
+        lab = call(api, token, "GET", f"/repos/{repo}/labels?limit=50&page={pg}") or []
+        ids = [x["id"] for x in lab if x.get("name") == "agent: go"]
+        if ids:
+            call(api, token, "POST", f"/repos/{repo}/issues/{number}/labels", {"labels": ids}); return
+        if len(lab) < 50:
+            return
+
+
+def arm_runs(api, repo, token, now, max_pages=40):
+    """Read the run list page by page (newest first) until a run of ARM_WORKFLOW is found, a run older than ARM_AGE
+    is seen, or the pages end. -> list of runs, or None when the first page cannot be read."""
+    out = []
+    for page in range(1, max_pages + 1):
+        d = soft(api, token, "GET", f"/repos/{repo}/actions/runs?limit=50&page={page}")
+        if not isinstance(d, dict):
+            return out if page > 1 else None
+        part = d.get("workflow_runs") or []
+        out += part
+        if arm_verdict(part, now)[1] is not None:
+            break
+        times = [_epoch(r.get("created") or r.get("started") or r.get("created_at")) for r in part if isinstance(r, dict)]
+        if any(t is not None and now - t > ARM_AGE for t in times) or len(part) < 50:
+            break
+    return out
+
+
+def run_arm(api, repo, token, wait=int(os.environ.get("ARM_WAIT", "900")), poll=120, now=time.time):
+    """Judge last night's ARM run: red or missing -> one open issue ARM_TITLE (not filed twice); green -> close it. Returns 0, or 1 when the run list cannot be read."""
+    deadline = time.time() + wait
+    while True:
+        runs = arm_runs(api, repo, token, now())
+        if runs is None:
+            verdict, run = "unread", None
+        else:
+            verdict, run = arm_verdict(runs, now())
+        if verdict != "running" and verdict != "unread" or time.time() >= deadline:
+            break
+        time.sleep(poll)
+    print("nightly arm", verdict, (run or {}).get("html_url", (run or {}).get("id")))
+    if verdict == "unread":
+        return 1
+    if verdict == "running":
+        verdict = "missing" if run is None else "unfinished"   # still going after the wait: judy is stuck, which is a fault to look at
+    try:
+        mine = [i for i in open_issues(api, repo, token) if i.get("title", "").strip() == ARM_TITLE]
+        if verdict == "green":
+            for i in mine:
+                call(api, token, "POST", f"/repos/{repo}/issues/{i['number']}/comments", {"body": "A later nightly ARM run is green; closing.\n\n\U0001F916 AI agent (Claude Code) · nightly ARM watch"})
+                call(api, token, "PATCH", f"/repos/{repo}/issues/{i['number']}", {"state": "closed"})
+                print("issue closed", i["number"])
+            return 0
+        if mine:
+            print("issue already open"); return 0
+        jobs = []
+        if run is not None and verdict == "red":
+            jobs = failed_jobs(soft(api, token, "GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs"))
+        made = call(api, token, "POST", f"/repos/{repo}/issues", {"title": ARM_TITLE, "body": arm_body(repo, verdict, run, jobs)})
+        add_label(api, repo, token, made["number"])
+        print("issue filed", made["number"])
+    except Exception as e:  # noqa: BLE001
+        print("issue could not be filed or closed:", type(e).__name__, e); return 1
+    return 0
 
 
 def call(api, token, method, path, body=None):
@@ -161,6 +302,11 @@ def main(argv):
         if not tok:
             print("TOKEN missing"); return 1
         return run_gate(argv[1], argv[2], argv[3], tok)
+    if len(argv) == 3 and argv[0] == "arm":
+        tok = os.environ.get("TOKEN")
+        if not tok:
+            print("TOKEN missing"); return 1
+        return run_arm(argv[1], argv[2], tok)
     print(__doc__, file=sys.stderr)
     return 2
 
