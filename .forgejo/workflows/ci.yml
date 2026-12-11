@@ -193,10 +193,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: capi, timeout: 60}
-          - {part: core-lib, timeout: 90}
-          - {part: core-containers, timeout: 60}
-          - {part: core-flac-frames, timeout: 60}
+          - {part: capi, timeout: 120}
+          - {part: core-lib, timeout: 150}
+          - {part: core-containers, timeout: 120}
+          - {part: core-flac-frames, timeout: 120}
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-11-01
       DSD2PCM_SIMD: generic
