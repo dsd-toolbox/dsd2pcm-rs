@@ -3,17 +3,11 @@
 #   LAB_ARM64     = true  once a runner with the label `lab-arm64` is registered
 #   LAB_ARM64_FUSE = true once a runner with the label `lab-arm64-fuse` is registered
 # While a variable is not "true" the `notice` job says so and the legs are skipped (not failed, not queued).
+# ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
+# They run nightly and by hand (also on a branch, to prove a change to this file).
 # Set the variable to "false" (or delete it) to take the legs out again.
 name: CI-arm64
 on:
-  pull_request:
-    paths:
-      - 'crates/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.github/scripts/test-simd-levels.sh'
-      - '.forgejo/workflows/ci-arm64.yml'
-      - '.forgejo/scripts/arm-setup.sh'
   schedule:
     - cron: '37 3 * * *'   # nightly: the wide matrix
   workflow_dispatch:
@@ -41,7 +35,7 @@ jobs:
           [[ "$ARM64_FUSE" == true ]] || echo "::notice::ARM mount legs SKIPPED: no runner with label lab-arm64-fuse is registered yet (repository variable LAB_ARM64_FUSE is not true)."
           echo "ARM64=${ARM64:-unset} ARM64_FUSE=${ARM64_FUSE:-unset}"
   test-aarch64:
-    # Per pull request: the tests at the one aarch64 level, the short soak, the consumer's release profile.
+    # The tests at the one aarch64 level, the short soak, the consumer's release profile.
     if: vars.LAB_ARM64 == 'true'
     runs-on: lab-arm64
     timeout-minutes: 90
@@ -89,7 +83,7 @@ jobs:
         run: .github/scripts/capi-check.sh crates/dsd2pcm-capi
   musl-aarch64:
     # Nightly or by hand: the statically linked build that is published for aarch64.
-    if: vars.LAB_ARM64 == 'true' && github.event_name != 'pull_request'
+    if: vars.LAB_ARM64 == 'true'
     runs-on: lab-arm64
     timeout-minutes: 60
     env: {TARGET: aarch64-unknown-linux-musl}
@@ -109,7 +103,7 @@ jobs:
           "target/$TARGET/release/dsd2pcm" --version
   mount-aarch64:
     # Legs that need a mount (FUSE): none exist yet; this one only proves the label works once registered.
-    if: vars.LAB_ARM64_FUSE == 'true' && github.event_name != 'pull_request'
+    if: vars.LAB_ARM64_FUSE == 'true'
     runs-on: lab-arm64-fuse
     timeout-minutes: 15
     steps:
