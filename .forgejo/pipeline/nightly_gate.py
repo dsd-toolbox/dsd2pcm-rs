@@ -19,7 +19,7 @@ DONE = ("success", "failure", "cancelled", "skipped")
 
 ARM_WORKFLOW = "nightly-arm.yml"
 ARM_TITLE = "Nightly ARM run red"
-ARM_PRODUCTS = ("sacdfs", "dsd-upsample-rs", "dsd2pcm-rs")   # dsd-measure left out (issue 1293): it has no nightly-arm.yml (only arm64.yml), so the watch could only report "did not run"; add it back with the workflow
+ARM_PRODUCTS = ("sacdfs", "dsd-upsample-rs", "dsd2pcm-rs")   # dsd-measure left out (issue 1293): it has no nightly-arm.yml (only arm64.yml), so the watch could only report "did not run"; add it back with the workflow; before that, a run whose ARM legs were skipped (LAB_ARM64 not yes) must count as not judged, issue 1300
 ARM_WATCH_START = {"sacdfs": (6, 17), "dsd-upsample-rs": (6, 47), "dsd2pcm-rs": (7, 17)}   # UTC, after the ARM runs (02:17 to 03:37); 30 minutes apart, more than the 25-minute job timeout, so at most one watch holds a pipeline-small seat; each waits up to ARM_WAIT (15 min) for a run still going
 ARM_AGE = 20 * 3600            # a run older than this is not last night's: the ARM run did not happen
 
