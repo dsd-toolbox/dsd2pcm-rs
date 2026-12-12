@@ -18,6 +18,16 @@ DONE = ("success", "failure", "cancelled", "skipped")
 
 
 ARM_WORKFLOW = "nightly-arm.yml"
+ARM_WORKFLOW_OF = {"dsd-measure": "arm64.yml"}   # a product whose ARM workflow has another name (dsd-measure has no nightly-arm.yml, only arm64.yml; devsys issue 1293)
+
+
+def arm_workflow_for(name):
+    return ARM_WORKFLOW_OF.get(name, ARM_WORKFLOW)
+
+
+def arm_workflow():
+    """The workflow the watch judges: the watch job's ARM_WORKFLOW (set from ARM_WORKFLOW_OF when the file is installed), else the default."""
+    return os.environ.get("ARM_WORKFLOW") or ARM_WORKFLOW
 ARM_TITLE = "Nightly ARM run red"
 ARM_PRODUCTS = ("sacdfs", "dsd-upsample-rs", "dsd2pcm-rs")   # dsd-measure left out (issue 1293): it has no nightly-arm.yml (only arm64.yml), so the watch could only report "did not run"; add it back with the workflow; before that, a run whose ARM legs were skipped (LAB_ARM64 not yes) must count as not judged, issue 1300
 ARM_WATCH_START = {"sacdfs": (6, 17), "dsd-upsample-rs": (6, 47), "dsd2pcm-rs": (7, 17)}   # UTC, after the ARM runs (02:17 to 03:37); 30 minutes apart, more than the 25-minute job timeout, so at most one watch holds a pipeline-small seat; each waits up to ARM_WAIT (15 min) for a run still going
@@ -95,9 +105,10 @@ def issue_body(repo, branch, run, kind="red"):
             "\U0001F916 AI agent (Claude Code) · nightly gate")
 
 
-def arm_verdict(runs, now, max_age=ARM_AGE, workflow=ARM_WORKFLOW):
+def arm_verdict(runs, now, max_age=ARM_AGE, workflow=None):
     """Judge the newest run of the ARM workflow. -> ('green'|'red'|'missing'|'running', run or None). Pure.
     `now` and the run's `created`/`started` (epoch seconds, or ISO text) are compared; a run without a readable time is taken as current."""
+    workflow = workflow or arm_workflow()
     mine = [r for r in runs or [] if isinstance(r, dict) and isinstance(r.get("id"), int)
             and (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow))]
     if not mine:
@@ -124,7 +135,7 @@ def _epoch(v):
 
 def arm_body(repo, verdict, run, jobs):
     if verdict == "missing":
-        head = (f"The nightly ARM run of {repo} did not run last night (no run of `{ARM_WORKFLOW}` in the last 20 hours).\n\n"
+        head = (f"The nightly ARM run of {repo} did not run last night (no run of `{arm_workflow()}` in the last 20 hours).\n\n"
                 f"Last run seen: {(run or {}).get('html_url', (run or {}).get('id', 'none'))}\n")
         task = "Task: find out why it did not start (schedule, the ARM runner's label and slot, workflow file), fix it or say what the pipeline needs. "
     elif verdict == "unfinished":

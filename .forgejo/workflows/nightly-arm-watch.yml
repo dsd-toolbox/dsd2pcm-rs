@@ -15,6 +15,7 @@ jobs:
           TOKEN: ${{ secrets.BOT_TOKEN }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
+          ARM_WORKFLOW: nightly-arm.yml
         run: |
           set -eu
           curl -fsS -H "Authorization: token $TOKEN" -o /tmp/nightly_gate.py "$API/repos/$REPO/raw/.forgejo/pipeline/nightly_gate.py?ref=main"
