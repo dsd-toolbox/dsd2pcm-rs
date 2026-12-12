@@ -265,7 +265,7 @@ def file_issue(api, repo, token, branch, run, kind):
 def run_gate(api, repo, branch, token, wait=int(os.environ.get("GATE_WAIT", "28800")), poll=60):
     started, run = False, None
     try:
-        before = before_id(soft(api, token, "GET", f"/repos/{repo}/actions/runs?event=workflow_dispatch&limit=50"))
+        before = before_id(soft(api, token, "GET", f"/repos/{repo}/actions/runs?event=workflow_dispatch&limit=50&page=1"))
         if before is None:
             raise RuntimeError("run list unreadable before dispatch; not dispatching")
         call(api, token, "POST", f"/repos/{repo}/actions/workflows/{WORKFLOW}/dispatches", {"ref": branch, "inputs": {"ref": branch}})
@@ -275,7 +275,7 @@ def run_gate(api, repo, branch, token, wait=int(os.environ.get("GATE_WAIT", "288
     deadline = time.time() + wait
     while started and time.time() < deadline:
         time.sleep(poll)
-        d = soft(api, token, "GET", f"/repos/{repo}/actions/runs?event=workflow_dispatch&limit=50")
+        d = soft(api, token, "GET", f"/repos/{repo}/actions/runs?event=workflow_dispatch&limit=50&page=1")
         if not isinstance(d, dict):
             continue
         runs = d.get("workflow_runs") or []
