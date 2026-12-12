@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/dsd-toolbox/dsd2pcm-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd2pcm-rs/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/dsd-toolbox/dsd2pcm-rs/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd2pcm-rs/actions/workflows/codeql.yml)
-<!-- TODO: OpenSSF Scorecard badge (https://api.scorecard.dev/projects/github.com/dsd-toolbox/dsd2pcm-rs/badge) once scorecard.yml has run on main under dsd-toolbox and that URL returns 200; on 2026-11-24 it returned 404 ("invalid repo path"). -->
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dsd-toolbox/dsd2pcm-rs/badge)](https://scorecard.dev/viewer/?uri=github.com/dsd-toolbox/dsd2pcm-rs)
 [![crates.io](https://img.shields.io/crates/v/dsd2pcm.svg)](https://crates.io/crates/dsd2pcm)
 [![docs.rs](https://docs.rs/dsd2pcm/badge.svg)](https://docs.rs/dsd2pcm)
 [![MSRV 1.83](https://img.shields.io/badge/MSRV-1.83-orange)](Cargo.toml)

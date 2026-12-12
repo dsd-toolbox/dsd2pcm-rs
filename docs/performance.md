@@ -49,12 +49,8 @@ of real time:
 
 ## Weakest realistic CPU
 
-<!-- TODO before the 0.2.0 tag: fill from a timing run on the Intel Core i9-13900H
-(x86-64 baseline build, one E-core): precise against fast, stereo and 5.1, 88.2 and
-176.4 kHz, with the method of the section above. -->
-
 Weakest realistic CPU (x86-64 baseline, single efficiency core): `precise` against `fast`,
-stereo and 5.1, 88.2 and 176.4 kHz. To be measured before the 0.2.0 release.
+stereo and 5.1, 88.2 and 176.4 kHz. No measurement has been made yet; it is not part of any release.
 
 ## fast against scarletbook-pcm 0.7.0 (0.1.x measurements)
 
