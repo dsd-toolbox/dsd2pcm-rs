@@ -94,6 +94,8 @@ jobs:
         run: for f in .github/scripts/*.sh; do bash -n "$f"; done
       - name: Which changes need the long checks (selftest)
         run: .github/scripts/needs-long-checks-test.sh
+      - name: Release notes script (selftest)
+        run: .github/scripts/release-notes-test.sh
       - name: Pipeline selftest
         run: python3 -I -B .forgejo/pipeline/selftest_pipeline.py
   filter-tables:
