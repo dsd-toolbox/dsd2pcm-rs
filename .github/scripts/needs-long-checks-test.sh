@@ -19,7 +19,7 @@ echo 'fn main() {}' > crates/dsd2pcm-cli/src/main.rs
 echo 'fn f() { unsafe { g() } }' > crates/dsd2pcm-cli/src/raw.rs
 echo text > docs/a.md
 { echo 'fn h() { unsafe { g() } }'; seq -f '// line %g of a long file' 1 60000; } > crates/dsd2pcm-cli/src/long.rs
-echo 'on: push' > .forgejo/workflows/ci-arm64.yml
+echo 'on: push' > .forgejo/workflows/nightly-arm.yml
 echo 'on: push' > .forgejo/workflows/ci.yml
 git add -A; git commit -qm base
 base=$(git rev-parse HEAD)
@@ -42,7 +42,7 @@ change() { # WANT NAME COMMAND...: one commit on top of the base
 add() { echo "$2" >> "$1"; }
 
 change false "documentation only" add docs/a.md more
-change false "the ARM workflow only" add .forgejo/workflows/ci-arm64.yml '# x'
+change false "the ARM workflow only" add .forgejo/workflows/nightly-arm.yml '# x'
 change false "command line code without unsafe" add crates/dsd2pcm-cli/src/main.rs 'fn b() {}'
 change true "the core crate's source" add crates/dsd2pcm/src/lib.rs 'fn b() {}'
 change true "the core crate's integration tests" add crates/dsd2pcm/tests/containers.rs 'fn b() {}'
