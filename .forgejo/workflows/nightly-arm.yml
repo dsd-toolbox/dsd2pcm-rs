@@ -6,7 +6,7 @@
 # ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
 # They run nightly and by hand (also on a branch, to prove a change to this file).
 # Set the variable to "false" (or delete it) to take the legs out again.
-name: CI-arm64
+name: nightly-arm
 on:
   schedule:
     - cron: '37 3 * * *'   # nightly: the wide matrix

@@ -1,6 +1,6 @@
 # ARM (aarch64 Linux) test plan
 
-Status: plan written 9 December 2026. The legs exist in `.forgejo/workflows/ci-arm64.yml` and are
+Status: plan written 9 December 2026. The legs exist in `.forgejo/workflows/nightly-arm.yml` and are
 skipped, with a notice, until the lab has a runner for them. No lab ARM run has happened yet; the
 first one is linked from the tracking issue.
 
