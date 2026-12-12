@@ -1,6 +1,6 @@
 name: nightly-arm-watch
-# Watches the nightly ARM run (nightly-arm.yml, on judy; devsys issue 1198): after it, files "Nightly ARM run red" (label agent: go) when the run is red
-# or did not happen, and closes that issue when a later run is green. Not a pull request status. Starts after the ARM runs and judy's one slot per label.
+# Watches the nightly ARM run (nightly-arm.yml, on the arm64 runner; devsys issue 1198): after it, files "Nightly ARM run red" (label agent: go) when the run is red
+# or did not happen, and closes that issue when a later run is green. Not a pull request status. Judges only scheduled runs on the default branch, and a run counts green only when its tests (arm64) job succeeded. Starts after the ARM runs.
 on:
   schedule:
     - cron: '17 7 * * *'

@@ -2,7 +2,7 @@
 """Standing candidate gate on a product's default branch (issue 364, point 4). Stdlib only, no model.
 
   nightly_gate.py run <api> <repo> <branch>   dispatch candidate-gate.yml with ref=<branch>, wait for its run, file "Nightly candidate gate red" when it ends red
-  nightly_gate.py arm <api> <repo>            judge the last nightly ARM run (nightly-arm.yml, on judy): red or missing -> issue "Nightly ARM run red"; green -> close it (issue 1198)
+  nightly_gate.py arm <api> <repo>            judge the last scheduled ARM run (the product's ARM workflow, on the arm64 runner): red or missing -> issue "Nightly ARM run red"; green -> close it (issue 1198)
 Needs TOKEN (the repository's BOT_TOKEN secret). Exit 0: gate green or issue filed/already open; 1: the gate could not be started or followed.
 Not a gate itself: it posts no status on a pull request head. One open issue per product (title below), label `agent: go`.
 """
@@ -18,7 +18,7 @@ DONE = ("success", "failure", "cancelled", "skipped")
 
 
 ARM_WORKFLOW = "nightly-arm.yml"
-ARM_WORKFLOW_OF = {"dsd-measure": "arm64.yml"}   # a product whose ARM workflow has another name (dsd-measure has no nightly-arm.yml, only arm64.yml; devsys issue 1293)
+ARM_WORKFLOW_OF = {"dsd-measure": "arm64.yml", "sacdfs": "arm64.yml"}   # a product whose ARM workflow has another name (dsd-measure has no nightly-arm.yml, only arm64.yml; devsys issue 1293)
 
 
 def arm_workflow_for(name):
@@ -29,8 +29,8 @@ def arm_workflow():
     """The workflow the watch judges: the watch job's ARM_WORKFLOW (set from ARM_WORKFLOW_OF when the file is installed), else the default."""
     return os.environ.get("ARM_WORKFLOW") or ARM_WORKFLOW
 ARM_TITLE = "Nightly ARM run red"
-ARM_PRODUCTS = ("sacdfs", "dsd-upsample-rs", "dsd2pcm-rs")   # dsd-measure left out (issue 1293): it has no nightly-arm.yml (only arm64.yml), so the watch could only report "did not run"; add it back with the workflow; before that, a run whose ARM legs were skipped (LAB_ARM64 not yes) must count as not judged, issue 1300
-ARM_WATCH_START = {"sacdfs": (6, 17), "dsd-upsample-rs": (6, 47), "dsd2pcm-rs": (7, 17)}   # UTC, after the ARM runs (02:17 to 03:37); 30 minutes apart, more than the 25-minute job timeout, so at most one watch holds a pipeline-small seat; each waits up to ARM_WAIT (15 min) for a run still going
+ARM_PRODUCTS = ("dsd-upsample-rs", "dsd2pcm-rs", "sacdfs")   # dsd-measure left out (issue 1293): it has no ARM watch yet; sacdfs is in since issue 1322 (arm64.yml; skipped ARM legs count as not judged, issue 1300)
+ARM_WATCH_START = {"dsd-upsample-rs": (6, 47), "dsd2pcm-rs": (7, 17), "sacdfs": (7, 47)}   # UTC, after the ARM runs (02:17 to 03:37); 30 minutes apart, more than the 25-minute job timeout, so at most one watch holds a pipeline-small seat; each waits up to ARM_WAIT (15 min) for a run still going
 ARM_AGE = 20 * 3600            # a run older than this is not last night's: the ARM run did not happen
 
 
@@ -105,12 +105,26 @@ def issue_body(repo, branch, run, kind="red"):
             "\U0001F916 AI agent (Claude Code) · nightly gate")
 
 
-def arm_verdict(runs, now, max_age=ARM_AGE, workflow=None):
-    """Judge the newest run of the ARM workflow. -> ('green'|'red'|'missing'|'running', run or None). Pure.
+ARM_TESTS_JOB = "tests (arm64)"   # the job whose success makes an ARM run green; a run with only the notice job (LAB_ARM64 not 1) judges nothing
+
+
+def arm_legs_ran(jobs):
+    """True when the ARM tests job of a run succeeded (job list as for failed_jobs). Pure."""
+    if isinstance(jobs, dict):
+        jobs = jobs.get("jobs") or jobs.get("workflow_jobs") or []
+    return any(isinstance(j, dict) and str(j.get("name", "")).strip() == ARM_TESTS_JOB and (j.get("conclusion") or j.get("status")) == "success"
+               for j in jobs or [])
+
+
+def arm_verdict(runs, now, max_age=ARM_AGE, workflow=None, branch=None):
+    """Judge the newest scheduled run of the ARM workflow (event schedule; with `branch`, a run whose own branch field is present and differs is skipped:
+    proof, tag and hand runs of the same workflow are not the night's run). -> ('green'|'red'|'missing'|'running', run or None). Pure.
     `now` and the run's `created`/`started` (epoch seconds, or ISO text) are compared; a run without a readable time is taken as current."""
     workflow = workflow or arm_workflow()
     mine = [r for r in runs or [] if isinstance(r, dict) and isinstance(r.get("id"), int)
-            and (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow))]
+            and r.get("event") == "schedule"
+            and (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow))
+            and not (branch and (r.get("prettyref") or r.get("head_branch")) and str(r.get("prettyref") or r.get("head_branch")).split("/")[-1] != branch.split("/")[-1])]
     if not mine:
         return "missing", None
     run = max(mine, key=lambda r: r["id"])
@@ -177,7 +191,7 @@ def add_label(api, repo, token, number):
             return
 
 
-def arm_runs(api, repo, token, now, max_pages=40):
+def arm_runs(api, repo, token, now, max_pages=40, branch=None):
     """Read the run list page by page (newest first) until a run of ARM_WORKFLOW is found, a run older than ARM_AGE
     is seen, or the pages end. -> list of runs, or None when the first page cannot be read."""
     out = []
@@ -187,7 +201,7 @@ def arm_runs(api, repo, token, now, max_pages=40):
             return out if page > 1 else None
         part = d.get("workflow_runs") or []
         out += part
-        if arm_verdict(part, now)[1] is not None:
+        if arm_verdict(part, now, branch=branch)[1] is not None:
             break
         times = [_epoch(r.get("created") or r.get("started") or r.get("created_at")) for r in part if isinstance(r, dict)]
         if any(t is not None and now - t > ARM_AGE for t in times) or len(part) < 50:
@@ -196,20 +210,27 @@ def arm_runs(api, repo, token, now, max_pages=40):
 
 
 def run_arm(api, repo, token, wait=int(os.environ.get("ARM_WAIT", "900")), poll=120, now=time.time):
-    """Judge last night's ARM run: red or missing -> one open issue ARM_TITLE (not filed twice); green -> close it. Returns 0, or 1 when the run list cannot be read."""
+    """Judge last night's scheduled ARM run (green only when its tests job succeeded; skipped legs are not judged): red or missing -> one open issue ARM_TITLE (not filed twice); green -> close it. Returns 0, or 1 when the run list cannot be read."""
     deadline = time.time() + wait
+    info = soft(api, token, "GET", f"/repos/{repo}")
+    branch = info.get("default_branch") if isinstance(info, dict) else None
     while True:
-        runs = arm_runs(api, repo, token, now())
+        runs = arm_runs(api, repo, token, now(), branch=branch)
         if runs is None:
             verdict, run = "unread", None
         else:
-            verdict, run = arm_verdict(runs, now())
+            verdict, run = arm_verdict(runs, now(), branch=branch)
         if verdict != "running" and verdict != "unread" or time.time() >= deadline:
             break
         time.sleep(poll)
     print("nightly arm", verdict, (run or {}).get("html_url", (run or {}).get("id")))
     if verdict == "unread":
         return 1
+    if verdict == "green":
+        jobs = soft(api, token, "GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs")
+        if not arm_legs_ran(jobs):
+            print("nightly arm not judged: the ARM tests job did not succeed (legs skipped or jobs unreadable); issues left as they are")
+            return 0
     if verdict == "running":
         verdict = "missing" if run is None else "unfinished"   # still going after the wait: judy is stuck, which is a fault to look at
     try:
