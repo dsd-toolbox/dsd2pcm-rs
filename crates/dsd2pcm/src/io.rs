@@ -276,3 +276,72 @@ pub(crate) fn check_dsd_rate(rate: u32) -> Result<()> {
         format!("DSD sample rate {rate} Hz is not DSD64..DSD1024"),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::Error;
+
+    fn unreadable(position: u64, length: u64) -> Gap {
+        Gap::new(position, length, GapReason::Unreadable)
+    }
+
+    fn is_limit(e: Error) -> bool {
+        matches!(e, Error::Format(d) if d.kind() == FormatErrorKind::LimitExceeded)
+    }
+
+    #[test]
+    fn touching_gaps_of_one_reason_join() {
+        let mut g = Vec::new();
+        push_gap(&mut g, unreadable(0, 10)).unwrap();
+        push_gap(&mut g, unreadable(10, 5)).unwrap();
+        assert_eq!(g, [unreadable(0, 15)]);
+        // A gap that does not touch, or has another reason, stays separate.
+        push_gap(&mut g, unreadable(20, 5)).unwrap();
+        push_gap(&mut g, Gap::new(25, 5, GapReason::Truncated)).unwrap();
+        assert_eq!(g.len(), 3);
+    }
+
+    #[test]
+    fn truncated_gap_stays_last_and_later_gaps_go_before_it() {
+        let mut g = vec![Gap::new(100, 50, GapReason::Truncated)];
+        push_gap(&mut g, unreadable(10, 4)).unwrap();
+        push_gap(&mut g, unreadable(14, 4)).unwrap();
+        assert_eq!(
+            g,
+            [unreadable(10, 8), Gap::new(100, 50, GapReason::Truncated)]
+        );
+    }
+
+    #[test]
+    fn gap_count_is_capped_at_max_gaps() {
+        let mut g = Vec::new();
+        for i in 0..MAX_GAPS as u64 {
+            push_gap(&mut g, unreadable(i * 2, 1)).unwrap();
+        }
+        assert_eq!(g.len(), MAX_GAPS);
+        assert!(is_limit(
+            push_gap(&mut g, unreadable(MAX_GAPS as u64 * 2, 1)).unwrap_err()
+        ));
+        assert_eq!(g.len(), MAX_GAPS);
+        // A gap that touches the last one joins it and needs no room.
+        push_gap(&mut g, unreadable((MAX_GAPS as u64 - 1) * 2 + 1, 1)).unwrap();
+        assert_eq!(g.len(), MAX_GAPS);
+    }
+
+    #[test]
+    fn the_truncated_gap_counts_toward_the_cap_and_is_kept_on_error() {
+        let mut g = Vec::new();
+        for i in 0..MAX_GAPS as u64 - 1 {
+            push_gap(&mut g, unreadable(i * 2, 1)).unwrap();
+        }
+        let tail = Gap::new(u64::MAX / 2, 1, GapReason::Truncated);
+        push_gap(&mut g, tail).unwrap();
+        assert_eq!(g.len(), MAX_GAPS);
+        assert!(is_limit(
+            push_gap(&mut g, unreadable(MAX_GAPS as u64 * 2, 1)).unwrap_err()
+        ));
+        assert_eq!(g.len(), MAX_GAPS);
+        assert_eq!(g.last(), Some(&tail));
+    }
+}
