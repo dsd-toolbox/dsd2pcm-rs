@@ -29,7 +29,10 @@
 //!
 //! and on Linux, from `/proc/self`:
 //! - the resident set size's (`VmRSS`) median in the late window is within 25 % or 64 MiB
-//!   plus 2 MiB per worker thread (whichever is larger) of its median in the plateau;
+//!   plus 2 MiB per worker thread (whichever is larger) of its median in the plateau. It is
+//!   read after `malloc_trim(0)` (glibc only): glibc keeps freed memory in per-thread arenas
+//!   and returns it late, which on many cores looked like growth while the live heap was
+//!   flat. The reading before the trim is printed too, not judged;
 //! - the thread count is back at its value from before the run after every threaded
 //!   conversion.
 //!
@@ -208,6 +211,22 @@ fn rss_kib() -> Option<u64> {
     let s = std::fs::read_to_string("/proc/self/status").ok()?;
     let line = s.lines().find(|l| l.starts_with("VmRSS:"))?;
     line.split_whitespace().nth(1)?.parse().ok()
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+extern "C" {
+    fn malloc_trim(pad: usize) -> i32;
+}
+
+/// Gives the memory glibc holds free (in its per-thread arenas too) back to the system, so
+/// the resident set measures what the process keeps and not what the allocator has not yet
+/// returned. A leak is still seen: leaked memory is not free. Elsewhere it does nothing.
+fn trim_free_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: `malloc_trim` takes no pointer and may be called at any time.
+    unsafe {
+        malloc_trim(0);
+    }
 }
 
 /// Threads of this process, on Linux, without the harness's threads of the OTHER soak test.
@@ -582,6 +601,8 @@ struct Measured {
     kept_calls: Vec<u64>,
     /// `VmRSS`, KiB, where `/proc/self/status` exists.
     rss: Option<Vec<u64>>,
+    /// The same before `trim_free_memory`: printed, not judged.
+    rss_raw: Option<Vec<u64>>,
     /// Worker threads of a threaded conversion.
     workers: usize,
 }
@@ -606,6 +627,7 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
     // Written before the run (not zero, which the allocator can hand out as untouched
     // pages), so their pages do not add to the resident set on the way.
     let mut rss = vec![u64::MAX; max_iterations];
+    let mut rss_raw = vec![u64::MAX; max_iterations];
     let mut heap = vec![usize::MAX; max_iterations];
     let mut kept_bytes = vec![isize::MAX; max_iterations];
     let mut kept_growths = vec![u64::MAX; max_iterations];
@@ -627,6 +649,8 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
             leak,
             &mut held,
         );
+        rss_raw[i] = rss_kib().unwrap_or(0);
+        trim_free_memory();
         rss[i] = rss_kib().unwrap_or(0);
         heap[i] = (LIVE.load(Ordering::Relaxed) as isize - st.kept_bytes) as usize;
         kept_bytes[i] = st.kept_bytes;
@@ -659,6 +683,7 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
     kept_growths.truncate(iterations);
     kept_calls.truncate(iterations);
     rss.truncate(iterations);
+    rss_raw.truncate(iterations);
     Measured {
         iterations,
         heap,
@@ -666,6 +691,7 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
         kept_growths,
         kept_calls,
         rss: have_rss.then_some(rss),
+        rss_raw: have_rss.then_some(rss_raw),
         workers,
     }
 }
@@ -713,10 +739,14 @@ fn judge(name: &str, m: &Measured) -> Option<Verdicts> {
         "{name}: kept converters' growth KiB at each tenth: {}",
         deciles(&|i| (m.kept_bytes[i] / 1024) as u64)
     );
-    if let Some(rss) = &m.rss {
+    if let (Some(rss), Some(raw)) = (&m.rss, &m.rss_raw) {
         println!(
-            "{name}: RSS MiB at each tenth: {}",
+            "{name}: RSS MiB at each tenth, after trimming free memory: {}",
             deciles(&|i| rss[i] / 1024)
+        );
+        println!(
+            "{name}: RSS MiB at each tenth, before trimming (not judged): {}",
+            deciles(&|i| raw[i] / 1024)
         );
     }
     if n < MIN_JUDGED {
