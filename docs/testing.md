@@ -69,8 +69,12 @@ rest of the run is cut in two windows, the plateau and the late one. It asserts:
   resident set also holds what the allocator keeps of freed memory in the worker threads'
   arenas, so single readings jump by tens of MiB without a leak, which the median does not
   follow, and the medians themselves drift while the arenas fill (by up to 46 MiB with 4
-  workers and 49 MiB with 16 in 1000 iterations, below). This is the coarse check, for
-  memory the live heap does not count; the live heap is the precise one;
+  workers and 49 MiB with 16 in 1000 iterations, below). On glibc the test calls
+  `malloc_trim(0)` before each reading, so the arenas' free memory is returned first; the
+  reading before the trim is printed, not judged. This is the coarse check, for memory the
+  live heap does not count; the live heap is the precise one. A long-lived process that
+  embeds the library on many cores can see the same growth in its resident set, from glibc
+  and not from the library; `MALLOC_ARENA_MAX=2` or an occasional `malloc_trim(0)` bounds it;
 - on Linux, after every threaded conversion the thread count (`/proc/self/task`) is back
   at its value before the run.
 
