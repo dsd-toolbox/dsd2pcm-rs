@@ -29,7 +29,8 @@ def arm_workflow():
     """The workflow the watch judges: the watch job's ARM_WORKFLOW (set from ARM_WORKFLOW_OF when the file is installed), else the default."""
     return os.environ.get("ARM_WORKFLOW") or ARM_WORKFLOW
 ARM_TITLE = "Nightly ARM run red"
-ARM_PRODUCTS = ("dsd-upsample-rs", "dsd2pcm-rs", "sacdfs")   # dsd-measure left out (issue 1293): it has no ARM watch yet; sacdfs is in since issue 1322 (arm64.yml; skipped ARM legs count as not judged, issue 1300)
+ARM_SUSPENDED_PRODUCTS = ("dsd-upsample-rs", "dsd2pcm-rs", "sacdfs")   # devsys issue 1405 (owner, 14 Dec 2026): ARM suspended, no product keeps the watch; to lift, set ARM_PRODUCTS = ARM_SUSPENDED_PRODUCTS
+ARM_PRODUCTS = ()   # dsd-measure left out (issue 1293): it has no ARM watch yet; sacdfs is in since issue 1322 (arm64.yml; skipped ARM legs count as not judged, issue 1300)
 ARM_WATCH_START = {"dsd-upsample-rs": (6, 47), "dsd2pcm-rs": (7, 17), "sacdfs": (7, 47)}   # UTC, after the ARM runs (02:17 to 03:37); 30 minutes apart, more than the 25-minute job timeout, so at most one watch holds a pipeline-small seat; each waits up to ARM_WAIT (15 min) for a run still going
 ARM_AGE = 20 * 3600            # a run older than this is not last night's: the ARM run did not happen
 
