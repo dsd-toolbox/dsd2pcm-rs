@@ -1,6 +1,6 @@
 # ARM (aarch64 Linux) test plan
 
-Status: plan written 9 December 2026. The legs exist in `.forgejo/workflows/nightly-arm.yml` and are
+Status: plan written 9 December 2026; the nightly schedule is suspended since 14 December 2026 (manual start only). The legs exist in `.forgejo/workflows/nightly-arm.yml` and are
 skipped, with a notice, until the lab has a runner for them. No lab ARM run has happened yet; the
 first one is linked from the tracking issue.
 
@@ -19,7 +19,7 @@ any leg yet (see the matrix below: planned).
 
 ## Limits
 
-One runner slot, 6 cores, 7 GiB, NVMe. Hence: all legs run nightly or by hand, none on a pull request; ARM follows the
+One runner slot, 6 cores, 7 GiB, NVMe. Hence: all legs were planned nightly and by hand (nightly suspended 14 Dec 2026, manual start only), none on a pull request; ARM follows the
 other platforms (owner, 11 Dec 2026), so no merge or release waits for it; one virtual machine at a time (2 GiB).
 
 ## Legs
@@ -30,11 +30,11 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
 
 | Leg | What it runs | When | Blocks release | Needs |
 |---|---|---|---|---|
-| `test-aarch64` | tests at the one aarch64 level (`generic`), short soak, consumer release profile, on the board's RHEL 9.8 | nightly, by hand | no: it blocks the ARM files only | runner; Rust toolchain on the runner |
-| `capi-aarch64` | C header check, C tests, ASan | nightly, by hand | no (as above) | runner; gcc, clang |
-| `musl-aarch64` | musl CLI build, ELF check, `--version` | nightly, by hand | no | runner; musl target |
-| `mount-aarch64` | `/dev/fuse` is usable (smoke only) | nightly, by hand | no | runner with label `lab-arm64-fuse` |
-| userland matrix (planned) | the released `aarch64-linux` and `-musl` binaries in containers (Fedora, Debian, Ubuntu LTS, UBI 8/9/10, Alma, Rocky, Alpine): `--version` and a reference conversion hashed and compared with x86-64 | candidate gate, nightly | yes, for the candidate | runner; rootless containers for the test account (image fix pending) |
+| `test-aarch64` | tests at the one aarch64 level (`generic`), short soak, consumer release profile, on the board's RHEL 9.8 | nightly (suspended), by hand | no: it blocks the ARM files only | runner; Rust toolchain on the runner |
+| `capi-aarch64` | C header check, C tests, ASan | nightly (suspended), by hand | no (as above) | runner; gcc, clang |
+| `musl-aarch64` | musl CLI build, ELF check, `--version` | nightly (suspended), by hand | no | runner; musl target |
+| `mount-aarch64` | `/dev/fuse` is usable (smoke only) | nightly (suspended), by hand | no | runner with label `lab-arm64-fuse` |
+| userland matrix (planned) | the released `aarch64-linux` and `-musl` binaries in containers (Fedora, Debian, Ubuntu LTS, UBI 8/9/10, Alma, Rocky, Alpine): `--version` and a reference conversion hashed and compared with x86-64 | candidate gate, nightly (nightly suspended) | yes, for the candidate | runner; rootless containers for the test account (image fix pending) |
 | kernel matrix (planned) | the same binary in KVM guests with kernels 5.14 to 7.3, one at a time | candidate gate only | no | runner; KVM access for the test account |
 | bare board | every leg above runs on the board itself (RHEL 9.8 image) | as above | as above | the board |
 
