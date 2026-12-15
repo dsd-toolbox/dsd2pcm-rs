@@ -7,9 +7,10 @@
 # They run nightly and by hand (also on a branch, to prove a change to this file).
 # Set the variable to "false" (or delete it) to take the legs out again.
 name: nightly-arm
+# SUSPENDED (owner, 14 Dec 2026): manual start only. To lift it, restore the schedule below (revert this change):
+#   schedule:
+#     - cron: '37 3 * * *'   # nightly: the wide matrix
 on:
-  schedule:
-    - cron: '37 3 * * *'   # nightly: the wide matrix
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
