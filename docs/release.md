@@ -25,7 +25,13 @@ The GitHub release comes in two steps. The first has every file but the four Lin
 ones (the tool and the C library, glibc and musl), and its notes say that those follow. They
 are built in the same run, from the same tagged commit, with the same tests, and are added to
 the same release when they pass (see [Linux aarch64 files](#linux-aarch64-files)); a red
-aarch64 job never holds up the first step. The assets in all:
+aarch64 job never holds up the first step.
+
+> **Linux aarch64 is suspended (14 Dec 2026).** The scheduled ARM test run on the lab board is
+> off (manual start only), and a release does not wait for, or promise, the Linux aarch64 files.
+> The rows below stay until the suspension is lifted.
+
+The assets in all:
 
 
 | Asset | Platform |
