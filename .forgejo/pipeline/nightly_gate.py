@@ -49,6 +49,11 @@ def arm_watch_cron(name):
     return "%d %d * * *" % (m, h)
 
 
+def event_of(r):
+    """What started a run. Forgejo leaves `event` empty in its run lists and fills `trigger_event`; a run that names neither gives "". Pure."""
+    return r.get("trigger_event") or r.get("event") or ""
+
+
 def pick_run(runs, before, workflow=WORKFLOW, branch=None):
     """The first gate run made by our dispatch: lowest id above `before` (highest run id read before the dispatch) among workflow_dispatch runs of the gate. Pure.
     Matched by id, not by time, so clock offset and missing time fields do not matter (as forge try does).
@@ -56,7 +61,7 @@ def pick_run(runs, before, workflow=WORKFLOW, branch=None):
     best = None
     for r in runs or []:
         rid = r.get("id")
-        if not isinstance(rid, int) or rid <= before or r.get("event", "workflow_dispatch") != "workflow_dispatch":
+        if not isinstance(rid, int) or rid <= before or event_of(r) not in ("", "workflow_dispatch"):
             continue
         if not (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow)):
             continue
@@ -123,7 +128,7 @@ def arm_verdict(runs, now, max_age=ARM_AGE, workflow=None, branch=None):
     `now` and the run's `created`/`started` (epoch seconds, or ISO text) are compared; a run without a readable time is taken as current."""
     workflow = workflow or arm_workflow()
     mine = [r for r in runs or [] if isinstance(r, dict) and isinstance(r.get("id"), int)
-            and r.get("event") == "schedule"
+            and event_of(r) == "schedule"
             and (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow))
             and not (branch and (r.get("prettyref") or r.get("head_branch")) and str(r.get("prettyref") or r.get("head_branch")).split("/")[-1] != branch.split("/")[-1])]
     if not mine:
