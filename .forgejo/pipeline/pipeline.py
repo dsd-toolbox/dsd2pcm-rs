@@ -264,13 +264,21 @@ def changelog_names(text, version):
     return bool(text) and re.search(r"^#{1,3}\s*\[?v?%s\]?(\s|$)" % re.escape(version), text, re.M) is not None
 
 
-RC_BUDGET = 3   # candidates per release (docs/release-owner.md); each closed budget issue of the version allows one more
+RC_BUDGET = 3   # candidates per release (docs/release-owner.md); closing the budget issue of the version allows one more (rc_allowance)
+
+
+def rc_allowance(issues, version):
+    """Candidates the version may have: RC_BUDGET, or one more than the highest N of its closed issues "Candidate budget used for vX: N candidates".
+    Counted by N and not by the number of issues: an issue closed twice at the same N allows one candidate, not two."""
+    pat = re.compile(r"^Candidate budget used for v%s: (\d+) candidates$" % re.escape(version))
+    used = [int(m.group(1)) for i in issues if i.get("state") == "closed" for m in [pat.match(i["title"])] if m]
+    return max([RC_BUDGET] + [n + 1 for n in used])
 
 
 def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None, freeze=None, rc_allowed=RC_BUDGET, quiet=0, age=None):
     """-> (action, detail). action: none | issue-major | issue-prep | rc | wait | issue-failed | issue-budget | tag. detail = version or text.
     freeze: None = candidates on every merge (no release owner for the product); True/False = the release owner's freeze is on/off, and a candidate is
-    asked for only while it is on. rc_allowed: candidates this version may have (RC_BUDGET plus one per closed budget issue).
+    asked for only while it is on. rc_allowed: candidates this version may have (rc_allowance).
     quiet: minutes the tip must be old before a candidate is tagged (a newer candidate cancels the running gate, so tagging during a stream of
     merges throws every gate away); age: minutes since the tip was committed, None = unknown."""
     if any(STABLE.match(t) for t in tip_tags):
@@ -502,12 +510,16 @@ def cmd_tag(env, major=False):
     quiet = 0 if major else int(cfg.get("rc_quiet_minutes", 0))
     freeze = None
     allowed = RC_BUDGET
-    if cfg.get("release_owner"):    # opt-in per product (.forgejo/pipeline.json): candidates at the freeze only, with a budget
+    issues = None
+    if cfg.get("release_owner"):    # opt-in per product (.forgejo/pipeline.json): candidates at the freeze only
         issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
         freeze = any(i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])) for i in issues)
-        want = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, 10 ** 6)
-        if want[0] in ("rc", "issue-budget"):
-            allowed += sum(1 for i in issues if i.get("state") == "closed" and i["title"].startswith("Candidate budget used for v%s:" % want[1]))
+    # The budget holds for every product, so a closed budget issue must count for every product too, not only with a release owner.
+    want = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, RC_BUDGET)
+    if want[0] == "issue-budget":
+        if issues is None:
+            issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
+        allowed = rc_allowance(issues, want[1])
     action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age)
     print(action, detail, "(tip %s)" % tip[:8])
     if env.get("DRY"):
