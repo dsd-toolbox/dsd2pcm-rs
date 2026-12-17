@@ -55,13 +55,13 @@ def event_of(r):
 
 
 def pick_run(runs, before, workflow=WORKFLOW, branch=None):
-    """The first gate run made by our dispatch: lowest id above `before` (highest run id read before the dispatch) among workflow_dispatch runs of the gate. Pure.
+    """The first gate run made by our dispatch: lowest id above `before` (highest run id read before the dispatch) among workflow_dispatch runs of the gate; a run that names no event at all is not ours. Pure.
     Matched by id, not by time, so clock offset and missing time fields do not matter (as forge try does).
     With `branch`, a run whose own branch field (prettyref or head_branch) is present and differs is skipped, so a hand dispatch on another ref is not followed."""
     best = None
     for r in runs or []:
         rid = r.get("id")
-        if not isinstance(rid, int) or rid <= before or event_of(r) not in ("", "workflow_dispatch"):
+        if not isinstance(rid, int) or rid <= before or event_of(r) != "workflow_dispatch":
             continue
         if not (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow)):
             continue
