@@ -312,7 +312,7 @@ jobs:
   perf:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 240
+    timeout-minutes: 300
     needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
     steps:
       - uses: actions/checkout@v4
@@ -335,6 +335,15 @@ jobs:
           echo "previous release: $prev" | tee gate-out/previous.txt
           cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$prev" --root $PWD/target/prev dsd2pcm-cli
           cargo build --release --locked -p dsd2pcm-cli --bins
+      - name: Wait until the host has drained its other runners (up to 4 h)
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          if [ -f /perf-drain/perf-drain.sh ]; then
+            PERF_DRAIN_STATE=/perf-drain/state bash /perf-drain/perf-drain.sh wait || echo "::warning::host not fully drained, the measurement decides"
+          else
+            echo "no drain on this host"
+          fi
       - name: Performance against the previous release, same machine, waits up to 30 min for a quiet host (load recorded; never quiet = not measured, red)
         run: |
           uname -a | tee gate-out/host.txt; grep -m1 'model name' /proc/cpuinfo | tee -a gate-out/host.txt
