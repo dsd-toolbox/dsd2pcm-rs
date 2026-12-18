@@ -3,13 +3,11 @@
 #   LAB_ARM64     = true  once a runner with the label `lab-arm64` is registered
 #   LAB_ARM64_FUSE = true once a runner with the label `lab-arm64-fuse` is registered
 # While a variable is not "true" the `notice` job says so and the legs are skipped (not failed, not queued).
-# ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
-# Manual start only (suspended 14 Dec 2026, see the SUSPENDED note below); a manual run may also target a branch, to prove a change to this file.
+# No pull request or merge waits for these legs; the candidate gate does (see above).
+# ARM is back (owner, 18 Dec 2026): the release check runs as legs of candidate-gate.yml (arm-test, arm-capi, arm-musl) on real ARM hardware.
+# This file is the by-hand run (it may also target a branch, to prove a change to it); there is NO nightly schedule: the nightly ARM watch stays off.
 # Set the variable to "false" (or delete it) to take the legs out again.
 name: nightly-arm
-# SUSPENDED (owner, 14 Dec 2026): manual start only. To lift it, restore the schedule below (revert this change):
-#   schedule:
-#     - cron: '37 3 * * *'   # nightly: the wide matrix
 on:
   workflow_dispatch:
 concurrency:
