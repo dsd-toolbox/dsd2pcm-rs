@@ -62,10 +62,16 @@ jobs:
       - name: Soak test with glibc arenas capped (MALLOC_ARENA_MAX 2 and 1), for the resident-set evidence of #5
         # The same short soak; the printed resident set before and after the trim shows whether per-thread arenas are the cause.
         run: |
+          # Run both settings whatever the first returns; fail at the end if any failed.
+          rc=0
           for n in 2 1; do
             echo "== MALLOC_ARENA_MAX=$n"
-            MALLOC_ARENA_MAX=$n DSD2PCM_SOAK_ITERATIONS=1000 cargo test --locked -p dsd2pcm --test soak -- --ignored --nocapture --test-threads=1
+            if ! MALLOC_ARENA_MAX=$n DSD2PCM_SOAK_ITERATIONS=1000 cargo test --locked -p dsd2pcm --test soak -- --ignored --nocapture --test-threads=1; then
+              echo "== MALLOC_ARENA_MAX=$n: soak FAILED"
+              rc=1
+            fi
           done
+          exit "$rc"
       - name: Tests in a consumer's release profile
         env:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
