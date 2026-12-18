@@ -46,11 +46,10 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
   are the same on every platform (AGENTS.md, "Output stability"), so a green `test-aarch64` is the
   proof for the reference set. The candidate gate adds a comparison of the released aarch64 binary's
   output hashes with the x86-64 build's for the same inputs (planned).
-- **SIMD against scalar.** aarch64 has one level, `generic` (`.github/scripts/test-simd-levels.sh`):
-  there is no hand-written NEON path, the generic kernels are vectorised by the compiler. So
-  "SIMD against scalar" has nothing to compare on ARM; the identity tests against the x86-64 hashes
-  cover the compiled result instead. If a NEON kernel is added, add its level to the script and
-  this table.
+- **SIMD against scalar.** aarch64 has two levels, `generic` and `neon`
+  (`.github/scripts/test-simd-levels.sh` runs the tests at both). The golden hashes and identity
+  tests must pass at each, so `neon` is checked byte for byte against `generic` and against the
+  x86-64 hashes.
 
 ## Skipping while there is no runner
 

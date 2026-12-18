@@ -9,6 +9,10 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## Unreleased
 
+### Added
+
+- aarch64: a `neon` SIMD level (lane passes as at `sse2`; fused multiply-add only in stages that the exactness proof in `exact.rs` covers; no new `unsafe`). Output bytes are the same as at every other level. `DSD2PCM_SIMD=neon` selects it; `generic` still caps it. Speed-ups are in [Performance](docs/performance.md). Contributed by the author of GitHub pull request 12.
+
 ### Fixed
 
 - Soak test: the resident-set check reads the resident set after `malloc_trim(0)` on glibc, so freed memory held in per-thread arenas no longer fails it while the live heap is flat. Documented in [Testing](docs/testing.md#soak-test).
