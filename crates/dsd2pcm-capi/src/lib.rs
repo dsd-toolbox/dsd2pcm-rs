@@ -557,6 +557,7 @@ pub(crate) fn simd_level_str() -> &'static [u8] {
         "sse2" => b"sse2\0",
         "avx2" => b"avx2\0",
         "avx2fma" => b"avx2fma\0",
+        "neon" => b"neon\0",
         _ => b"unknown\0",
     }
 }

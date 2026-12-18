@@ -33,7 +33,7 @@ pub extern "C" fn dsd2pcm_abi_version() -> u32 {
 }
 
 /// The SIMD level the library's kernels use now, as a static NUL-terminated ASCII string:
-/// "generic", "sse2", "avx2" or "avx2fma" (the words the environment variable `DSD2PCM_SIMD`
+/// "generic", "sse2", "avx2", "avx2fma" or "neon" (the words the environment variable `DSD2PCM_SIMD`
 /// takes, which caps it). Never NULL; valid for the life of the process; do not free it. Every
 /// level gives the same output bytes: the name is for logs and bug reports. Later versions may
 /// return other names. (Since 0.2.1.)

@@ -1077,7 +1077,10 @@ fn simd_level_name() {
     assert!(!p.is_null());
     // SAFETY: the function returns a static NUL-terminated string.
     let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap();
-    assert!(["generic", "sse2", "avx2", "avx2fma"].contains(&s), "{s}");
+    assert!(
+        ["generic", "sse2", "avx2", "avx2fma", "neon"].contains(&s),
+        "{s}"
+    );
     assert_eq!(s, dsd::simd_level());
     // Static: the same pointer every time.
     assert_eq!(p, dsd2pcm_simd_level());
