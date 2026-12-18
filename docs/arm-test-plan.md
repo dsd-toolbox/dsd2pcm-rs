@@ -1,11 +1,13 @@
+[dsd2pcm-rs](../README.md) › [Documentation](README.md) › ARM (aarch64 Linux) test plan
+
 # ARM (aarch64 Linux) test plan
 
-Status: plan written 9 December 2026; ARM restored 18 December 2026 (the 14 December suspension is lifted). The ARM release check
+Status: plan written 2026-12-09; ARM restored 2026-12-18 (the 2026-12-14 suspension is lifted). The ARM release check
 runs as the legs `arm-test`, `arm-capi` and `arm-musl` of `.forgejo/workflows/candidate-gate.yml`, one after the other, on the lab ARM
 runner (label `lab-arm64`, real hardware, no emulation). `.forgejo/workflows/nightly-arm.yml` is the by-hand run; there is no nightly
 schedule. Measured times per leg: to be recorded here from the first gate run (each leg writes `arm-time.log` as an artifact).
 
-Rules in force (owner, 18 Dec 2026): ARM is tested on real ARM hardware only (no qemu as a test signal; the
+Rules in force (since 2026-12-18): ARM is tested on real ARM hardware only (no qemu as a test signal; the
 qemu row of `docs/release-test-plan.md` is a local aid, not ARM proof). Only arm64 labels are ever on the judy
 runners (`lab-arm64`, `lab-arm64-fuse`), and no non-ARM job is put on them. The legs of this product run in
 sequence on the one runner (`needs:`); there is no wide userland matrix as a gate leg. Per-push ARM CI of the
@@ -41,7 +43,7 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
 | `capi-aarch64` | C header check, C tests, ASan | candidate gate, by hand | yes (gate) | runner; gcc, clang |
 | `musl-aarch64` | musl CLI build, ELF check, `--version` | candidate gate, by hand | yes (gate) | runner; musl target |
 | `mount-aarch64` | `/dev/fuse` is usable (smoke only) | by hand | no | runner with label `lab-arm64-fuse` |
-| userland matrix (planned) | the released `aarch64-linux` and `-musl` binaries in containers (Fedora, Debian, Ubuntu LTS, UBI 8/9/10, Alma, Rocky, Alpine): `--version` and a reference conversion hashed and compared with x86-64 | candidate gate | yes, for the candidate | runner; rootless containers for the test account (image fix pending) |
+| userland matrix (planned) | the released `aarch64-linux` and `-musl` binaries in containers (Fedora, Debian, Ubuntu LTS, UBI 8, 9 and 10, Alma, Rocky, Alpine): `--version` and a reference conversion hashed and compared with x86-64 | candidate gate | yes, for the candidate | runner; rootless containers for the test account (image fix pending) |
 | kernel matrix (planned) | the same binary in KVM guests with kernels 5.14 to 7.3, one at a time | candidate gate only | no | runner; KVM access for the test account |
 | bare board | every leg above runs on the board itself (RHEL 9.8 image) | as above | as above | the board |
 
@@ -106,3 +108,10 @@ job on a persistent host.
 - Sanitizers other than ASan in the C tests, Miri, fuzzing: x86-64 only.
 - Kernels older than 5.14 and non-Linux systems; FreeBSD guests are available on the board but no leg uses them.
 - Real-file corpus: not on the runners (candidate gate item 6).
+
+## See also
+
+- [Release test plan](release-test-plan.md): the checks before a tag
+- [Releasing](release.md): what a release publishes, with the Linux aarch64 files
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
