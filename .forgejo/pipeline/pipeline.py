@@ -286,7 +286,7 @@ def rc_allowance(issues, version):
 
 
 def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None, freeze=None, rc_allowed=RC_BUDGET, quiet=0, age=None):
-    """-> (action, detail). action: none | issue-major | issue-prep | rc | wait | issue-failed | issue-budget | tag. detail = version or text.
+    """-> (action, detail). action: none | freeze-none | issue-major | issue-prep | rc | wait | issue-failed | issue-budget | tag. detail = version or text.
     freeze: None = candidates on every merge (no release owner for the product); True/False = the release owner's freeze is on/off, and a candidate is
     asked for only while it is on. rc_allowed: candidates this version may have (rc_allowance).
     quiet: minutes the tip must be old before a candidate is tagged (a newer candidate cancels the running gate, so tagging during a stream of
@@ -299,11 +299,17 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     nxt = "%d.0.0" % (last[0] + 1)
     owner_started = any(re.match(r"^v%s-rc\.?\d+$" % re.escape(nxt), t) for t in tip_tags)   # only the owner's workflow creates this rc tag
     kind = "major" if (major_forced or owner_started) else classify(commits)
-    if kind is None:
+    prepared = None     # a prepared release: the manifest is ahead of the last tag and CHANGELOG names it (the commits since the tag may be docs/chore only)
+    mm = STABLE.match("v%s" % manifest) if manifest else None
+    if mm and tuple(int(x) for x in mm.groups()) > last and changelog_names(changelog, manifest):
+        prepared = manifest
+    if kind is None and prepared is None:
+        if freeze:      # an open freeze must not meet a silent "none": cmd_tag says it on the freeze item
+            return "freeze-none", "no feat or fix commit since v%d.%d.%d and the manifest (%s) is not ahead of the tag with a CHANGELOG entry: nothing to tag for the open release freeze" % (last + (manifest,))
         return "none", "no feat or fix commit since v%d.%d.%d" % last
     if kind == "breaking":
         return "issue-major", "breaking change since v%d.%d.%d: the owner starts the major release" % last
-    version = "%d.%d.%d" % bump(last, kind)
+    version = prepared if kind is None else "%d.%d.%d" % bump(last, kind)
     if manifest != version or not changelog_names(changelog, version):
         return "issue-prep", "release v%s: the manifest says %s and CHANGELOG %s v%s" % (version, manifest, "names" if changelog_names(changelog, version) else "does not name", version)
     if verdict == "success":
@@ -534,7 +540,13 @@ def cmd_tag(env, major=False):
     print(action, detail, "(tip %s)" % tip[:8])
     if env.get("DRY"):
         return
-    if action == "issue-major":
+    if action == "freeze-none":      # not silent: tell the release freeze item once per tip
+        for i in issues or []:
+            if i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])):
+                note = "tag: nothing tagged for tip %s: %s" % (tip[:8], detail)
+                if not any(c.get("body", "").startswith(note) for c in api.pages("/repos/%s/issues/%d/comments" % (repo, i["number"]))):
+                    api.call("POST", "/repos/%s/issues/%d/comments" % (repo, i["number"]), {"body": note + FOOT})
+    elif action == "issue-major":
         issue_once(api, repo, "Major release needs the owner", detail + ". The owner runs the workflow release-major.", ["owner"])
     elif action == "issue-prep":
         issue_once(api, repo, "Release preparation: " + detail.split(":")[0], detail + ". Prepare the manifest version and the changelog entry, then merge.", ["agent: go"])
