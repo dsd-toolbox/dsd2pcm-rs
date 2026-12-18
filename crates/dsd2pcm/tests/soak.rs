@@ -63,12 +63,29 @@ struct Counting;
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 
+thread_local! {
+    /// The same count for this thread's own calls (allocations less frees it made), which
+    /// no other thread's allocations disturb: `kept_call` reads it. Const-initialised and
+    /// without a destructor, so the allocator may use it.
+    static MINE: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+
+fn add(n: usize) {
+    LIVE.fetch_add(n, Ordering::Relaxed);
+    MINE.with(|m| m.set(m.get() + n as isize));
+}
+
+fn sub(n: usize) {
+    LIVE.fetch_sub(n, Ordering::Relaxed);
+    MINE.with(|m| m.set(m.get() - n as isize));
+}
+
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         // SAFETY: the caller's contract for `alloc`, passed on unchanged.
         let p = unsafe { System.alloc(l) };
         if !p.is_null() {
-            LIVE.fetch_add(l.size(), Ordering::Relaxed);
+            add(l.size());
         }
         p
     }
@@ -76,12 +93,12 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: as for `alloc`.
         let p = unsafe { System.alloc_zeroed(l) };
         if !p.is_null() {
-            LIVE.fetch_add(l.size(), Ordering::Relaxed);
+            add(l.size());
         }
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+        sub(l.size());
         // SAFETY: `p` and `l` come from this allocator, per the caller's contract.
         unsafe { System.dealloc(p, l) }
     }
@@ -89,8 +106,8 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller's contract for `realloc`, passed on unchanged.
         let q = unsafe { System.realloc(p, l, n) };
         if !q.is_null() {
-            LIVE.fetch_add(n, Ordering::Relaxed);
-            LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+            add(n);
+            sub(l.size());
         }
         q
     }
@@ -364,14 +381,16 @@ struct Leak {
 }
 
 /// One call of a kept converter, its growth (bytes it left allocated) added to `st`. Only
-/// this thread runs: a frames converter starts no threads.
+/// this thread's allocations count: a frames converter starts no threads.
 fn kept_call<R>(st: &mut Stats, leak: Leak, held: &mut Vec<Vec<u8>>, f: impl FnOnce() -> R) -> R {
-    let before = LIVE.load(Ordering::Relaxed);
+    // This thread's own count, not the global one: a worker thread of an earlier iteration
+    // still winding down, or any other thread, would otherwise show up as this call's growth.
+    let before = MINE.with(|m| m.get());
     let r = f();
     if leak.per_kept_call > 0 {
         held.push(vec![1u8; leak.per_kept_call]);
     }
-    let grew = LIVE.load(Ordering::Relaxed) as isize - before as isize;
+    let grew = MINE.with(|m| m.get()) - before;
     st.kept_bytes += grew;
     st.kept_growths += u64::from(grew > 0);
     st.kept_calls += 1;
