@@ -11,7 +11,7 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ### Added
 
-- aarch64: a `neon` SIMD level (lane passes as at `sse2`; fused multiply-add only in stages that the exactness proof in `exact.rs` covers; no new `unsafe`). Output bytes are the same as at every other level. `DSD2PCM_SIMD=neon` selects it; `generic` still caps it. Speed-ups are in [Performance](docs/performance.md). Contributed by the author of GitHub pull request 12.
+- aarch64: a `neon` SIMD level (lane passes as at `sse2`; fused multiply-add only in stages that the exactness proof in `exact.rs` covers; no new `unsafe`). Output bytes are the same as at every other level. `DSD2PCM_SIMD=neon` selects it; `generic` still caps it. Speed-ups are in [Performance](docs/performance.md).
 
 ### Fixed
 
