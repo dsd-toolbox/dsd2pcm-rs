@@ -29,17 +29,14 @@
   branch up to date with `main`. `unsafe`, parsers and untrusted-input handling get a
   security review first. Every change updates README and docs where needed.
 
-## Where the truth lives (pipeline, 1 Dec 2026)
-- Internal main of this repository is public main plus the merged, not yet released work. GitHub receives it by the mirror; nothing is merged on GitHub. Issues are worked on the internal twin here, never on GitHub.
-- The old `-dev` and `-work` repositories of this product are reference only. Do not push to them.
-- Never delete history (branch, tag, commit): decide, then move the branch under `archive/`.
-- The first job of a Developer here is the issue "Reconcile the local repositories with the public one" (it carries `RECONCILE-SURVEY.md`).
+## Contributing
+- Never delete history (branch, tag, commit).
 
 ## Developer environment
-The developer environment holds gcc, make, cargo, rustfmt, clippy, pkg-config and sox. These commands pass there on a fresh clone of main:
+The build environment holds gcc, make, cargo, rustfmt, clippy, pkg-config and sox. These commands pass on a fresh clone of main:
 - `cargo build --workspace`
 - `cargo test --workspace --lib`
 - `cargo clippy --workspace -- -D warnings`
 - `cargo fmt --all -- --check`
 
-Heavier checks (sanitizers, Miri, fuzzing, the gates) run on the lab CI runners, not in the developer environment.
+Heavier checks (sanitizers, Miri, fuzzing, the gates) run in CI.
