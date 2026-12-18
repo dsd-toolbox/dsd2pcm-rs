@@ -47,9 +47,11 @@ fi
 status=0
 
 # git grep: 0 = a match, 1 = none, anything else = an error.
-# The pipeline's own files (.forgejo/) name its hosts, container paths and the other products on
-# purpose; the publish mirror checks them against the same list before they go public. The
-# built-in patterns still apply to them; the PRIVATE_NAMES list does not.
+# PRIVATE_NAMES_SKIP_DIRS (space separated, e.g. ".forgejo/"): folders the PRIVATE_NAMES list is
+# not applied to; the built-in patterns always are. Only the public repository's CI sets it: the
+# pipeline files it publishes name container paths and the other products, which that repository's
+# longer list forbids elsewhere. The lab's own CI leaves it unset, so a line the publish mirror
+# would refuse is caught before the merge.
 rc=0
 git grep -nIiE -e "$builtin" -- . \
     ':(exclude).github/scripts/check-private-names.sh' \
@@ -61,8 +63,9 @@ case $rc in
 esac
 if [[ -n "${PRIVATE_NAMES:-}" ]]; then
     rc=0
-    git grep -nIiE -e "$PRIVATE_NAMES" -- . \
-        ':(exclude).forgejo/' \
+    skip=()
+    for d in ${PRIVATE_NAMES_SKIP_DIRS:-}; do skip+=(":(exclude)$d"); done
+    git grep -nIiE -e "$PRIVATE_NAMES" -- . "${skip[@]}" \
         ':(exclude).github/scripts/check-private-names.sh' \
         ':(exclude).github/scripts/check-private-names-test.sh' || rc=$?
     case $rc in
