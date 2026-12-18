@@ -642,6 +642,7 @@ mod pysacd_avx2 {
 mod tests {
     use super::*;
 
+    // Every level name, for any architecture: the neon level is the one aarch64 runs.
     const NAMES: [&str; 5] = ["generic", "sse2", "avx2", "avx2fma", "neon"];
 
     /// The level `DSD2PCM_SIMD` asks for, if it names one (an unknown value is ignored).
