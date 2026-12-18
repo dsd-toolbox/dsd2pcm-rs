@@ -280,7 +280,7 @@ match of the repository secret `PRIVATE_NAMES`, a regular expression kept outsid
 repository; without the secret the built-in patterns still run (the lab CI job fails when
 the `PRIVATE_NAMES` secret is not set). The lab's own commit e-mail domain
 (the agents' noreply domain, and the operator and pipeline accounts; the exact patterns are `lab_identities` in the script) is exempt in commit
-identities only: the local part of a noreply address is still checked. CI scans the commits a change adds. It exits 0 when clean, 1
+identities only: the local part of a noreply address is still checked. The `PRIVATE_NAMES` list is not applied to the folder `.forgejo/` (the pipeline's own files name its hosts and container paths; the publish mirror checks them first); the built-in patterns are. CI scans the commits a change adds. It exits 0 when clean, 1
 on a hit and 2 when the check itself fails (an invalid or match-everything regex, a git
 error), so an error never passes; `.github/scripts/check-private-names-test.sh` (run first
 in the same job) checks each of those cases in throwaway repositories. Locally:

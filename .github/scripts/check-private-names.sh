@@ -32,6 +32,7 @@ patterns='\.home\.arpa\b'
 patterns+='|\b192\.168\.[0-9]{1,3}\.[0-9]{1,3}\b'
 patterns+='|\b10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b'
 patterns+='|\b172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3}\b'
+builtin=$patterns
 if [[ -n "${PRIVATE_NAMES:-}" ]]; then
     [[ -n "${PRIVATE_NAMES//[[:space:]]/}" ]] || fail "PRIVATE_NAMES is only white space"
     # grep: 0 = the regex matches an empty line, 1 = it does not, 2 = it is invalid.
@@ -46,8 +47,11 @@ fi
 status=0
 
 # git grep: 0 = a match, 1 = none, anything else = an error.
+# The pipeline's own files (.forgejo/) name its hosts, container paths and the other products on
+# purpose; the publish mirror checks them against the same list before they go public. The
+# built-in patterns still apply to them; the PRIVATE_NAMES list does not.
 rc=0
-git grep -nIiE -e "$patterns" -- . \
+git grep -nIiE -e "$builtin" -- . \
     ':(exclude).github/scripts/check-private-names.sh' \
     ':(exclude).github/scripts/check-private-names-test.sh' || rc=$?
 case $rc in
@@ -55,6 +59,18 @@ case $rc in
     1) ;;
     *) fail "git grep exited with $rc" ;;
 esac
+if [[ -n "${PRIVATE_NAMES:-}" ]]; then
+    rc=0
+    git grep -nIiE -e "$PRIVATE_NAMES" -- . \
+        ':(exclude).forgejo/' \
+        ':(exclude).github/scripts/check-private-names.sh' \
+        ':(exclude).github/scripts/check-private-names-test.sh' || rc=$?
+    case $rc in
+        0) echo "::error::private names in tracked files (matches above)"; status=1 ;;
+        1) ;;
+        *) fail "git grep exited with $rc" ;;
+    esac
+fi
 
 # Known lab commit addresses: the agents' noreply domain, the operator and pipeline accounts.
 # Only the lab domain is removed; the local part of a noreply address stays visible to the scan.

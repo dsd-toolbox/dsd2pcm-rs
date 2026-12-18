@@ -56,6 +56,19 @@ commit "b"
 expect 1 "PRIVATE_NAMES in a file" PRIVATE_NAMES='dummyhost[0-9]+'
 expect 0 "the same file without PRIVATE_NAMES" PRIVATE_NAMES=
 
+# The pipeline's own files (.forgejo/) are exempt from the PRIVATE_NAMES list, not from the built-in patterns.
+repo
+mkdir "$work/r/.forgejo"
+echo 'dummyhost9 builds here' > "$work/r/.forgejo/p.txt"
+commit "pipeline file"
+expect 0 "PRIVATE_NAMES in a .forgejo file" PRIVATE_NAMES='dummyhost[0-9]+'
+echo "see 10.1.2.$((1 + 2))" > "$work/r/.forgejo/q.txt"
+commit "pipeline file with an address"
+expect 1 "built-in pattern in a .forgejo file"
+echo 'dummyhost9' > "$work/r/b.txt"
+commit "b"
+expect 1 "PRIVATE_NAMES in a file beside .forgejo" PRIVATE_NAMES='dummyhost[0-9]+'
+
 # A hit among thousands of files, past the first (xargs would split such a list).
 repo
 mkdir "$work/r/many"
