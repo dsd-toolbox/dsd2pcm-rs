@@ -152,7 +152,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: $/.github/actions/linux-release
+      - uses: ./.github/actions/linux-release
 
   # The same for Linux aarch64 (glibc and musl), in a job of its own: the release for the other
   # platforms does not wait for it, whatever its result, and its files follow in the same release
@@ -207,7 +207,7 @@ jobs:
         run: |
           echo "::error::arm_fail: this job fails on purpose"
           exit 1
-      - uses: $/.github/actions/linux-release
+      - uses: ./.github/actions/linux-release
 
   # macOS arm64 and x86_64, in three jobs so that the signing credentials reach one job and one
   # step only: "macos" builds and tests (no secrets) on each architecture's own runner (x86_64
