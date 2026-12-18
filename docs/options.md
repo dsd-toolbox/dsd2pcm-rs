@@ -43,13 +43,13 @@ dsd2pcm 0.2.2
 simd: avx2fma
 ```
 
-The second line is the level the conversion kernels use on this machine: `generic`, `sse2`, `avx2` or `avx2fma`, the best the CPU has, lowered by `DSD2PCM_SIMD` if that is set (see [Environment](#environment)). Every level gives the same output bytes; the line is for bug reports and benchmarks. A machine without the x86 levels (Apple silicon, any aarch64 machine) reports `generic`. The set of names may grow in later versions, so a script should print it, not match on it.
+The second line is the level the conversion kernels use on this machine: `generic`, `neon` (aarch64), `sse2`, `avx2` or `avx2fma`, the best the CPU has, lowered by `DSD2PCM_SIMD` if that is set (see [Environment](#environment)). Every level gives the same output bytes; the line is for bug reports and benchmarks. An aarch64 machine reports `neon`; a machine with no SIMD level of its own reports `generic`. The set of names may grow in later versions, so a script should print it, not match on it.
 
 ## Environment
 
 | Variable | Values | Effect |
 |---|---|---|
-| `DSD2PCM_SIMD` | `generic`, `sse2`, `avx2`, `avx2fma` | Caps the SIMD level picked at run time (`sse2` and above on x86 and x86_64 only). The output bytes are the same at every level. `dsd2pcm --version` shows the level that results. |
+| `DSD2PCM_SIMD` | `generic`, `neon`, `sse2`, `avx2`, `avx2fma` | Caps the SIMD level picked at run time (`sse2` and above on x86 and x86_64 only, `neon` on aarch64 only). The output bytes are the same at every level. `dsd2pcm --version` shows the level that results. |
 
 ## Exit status
 
