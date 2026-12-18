@@ -1,11 +1,9 @@
 # ARM (aarch64 Linux) test plan
 
-Status: plan written 9 December 2026; ARM restored on real ARM hardware by owner order of 18 December 2026
-(tracking: #186; the suspension of 14 December is lifted). The legs are in `.forgejo/workflows/nightly-arm.yml`
-and are skipped, with a notice, while the repository variable `LAB_ARM64` is not `true`. There is **no nightly
-schedule**: the ARM legs run on the candidate gate, on a tag candidate and by hand. No lab ARM run on judy is
-linked yet; the first one is linked from #55 and #186. Timings below are marked "to measure" until a run on
-judy has produced them: no leg is sized from a guess.
+Status: plan written 9 December 2026; ARM restored 18 December 2026 (the 14 December suspension is lifted). The ARM release check
+runs as the legs `arm-test`, `arm-capi` and `arm-musl` of `.forgejo/workflows/candidate-gate.yml`, one after the other, on the lab ARM
+runner (label `lab-arm64`, real hardware, no emulation). `.forgejo/workflows/nightly-arm.yml` is the by-hand run; there is no nightly
+schedule. Measured times per leg: to be recorded here from the first gate run (each leg writes `arm-time.log` as an artifact).
 
 Rules in force (owner, 18 Dec 2026): ARM is tested on real ARM hardware only (no qemu as a test signal; the
 qemu row of `docs/release-test-plan.md` is a local aid, not ARM proof). Only arm64 labels are ever on the judy
@@ -29,10 +27,7 @@ any leg yet (see the matrix below: planned).
 
 ## Limits
 
-One runner slot (judy, Jetson Orin Nano), 6 cores, 7 GiB usable, NVMe, 150-minute job limit, heat rules of
-devsys#711. Hence: the legs run in sequence on the candidate gate, on a tag candidate and by hand, none on a
-pull request and none nightly; the ARM check of a candidate blocks the aarch64 files of that release; one
-virtual machine at a time (2 GiB).
+One runner slot, 6 cores, 7 GiB, NVMe. Hence: the legs run in the candidate gate and by hand, none nightly and none on a pull request; the gate legs run in sequence, never wide; one virtual machine at a time (2 GiB).
 
 ## Legs
 
@@ -42,10 +37,10 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
 
 | Leg | What it runs | When | Blocks release | Needs |
 |---|---|---|---|---|
-| `test-aarch64` | tests at the one aarch64 level (`generic`), short soak (RSS growth recorded, see below), consumer release profile, on the board's RHEL 9.8 | candidate gate, tag candidate, by hand | yes, for the aarch64 files (release check) | runner; Rust toolchain on the runner |
-| `capi-aarch64` | C header check, C tests, ASan | candidate gate, tag candidate, by hand | yes, as above | runner; gcc, clang |
-| `musl-aarch64` | musl CLI build, ELF check, `--version` | candidate gate, tag candidate, by hand | no | runner; musl target |
-| `mount-aarch64` | `/dev/fuse` is usable (smoke only) | candidate gate, tag candidate, by hand | no | runner with label `lab-arm64-fuse` |
+| `test-aarch64` | tests at the one aarch64 level (`generic`), short soak, consumer release profile, on the board's RHEL 9.8 | candidate gate, by hand | yes (gate) | runner; Rust toolchain on the runner |
+| `capi-aarch64` | C header check, C tests, ASan | candidate gate, by hand | yes (gate) | runner; gcc, clang |
+| `musl-aarch64` | musl CLI build, ELF check, `--version` | candidate gate, by hand | yes (gate) | runner; musl target |
+| `mount-aarch64` | `/dev/fuse` is usable (smoke only) | by hand | no | runner with label `lab-arm64-fuse` |
 | userland matrix (planned) | the released `aarch64-linux` and `-musl` binaries in containers (Fedora, Debian, Ubuntu LTS, UBI 8/9/10, Alma, Rocky, Alpine): `--version` and a reference conversion hashed and compared with x86-64 | candidate gate | yes, for the candidate | runner; rootless containers for the test account (image fix pending) |
 | kernel matrix (planned) | the same binary in KVM guests with kernels 5.14 to 7.3, one at a time | candidate gate only | no | runner; KVM access for the test account |
 | bare board | every leg above runs on the board itself (RHEL 9.8 image) | as above | as above | the board |
@@ -77,7 +72,16 @@ Time per leg on judy (to measure; fill in from the first run, then size `timeout
   cover the compiled result instead. If a NEON kernel is added, add its level to the script and
   this table.
 
-## Skipping while there is no runner
+## A queued ARM leg in the candidate gate is a stall
+
+The gate legs (`arm-test`, `arm-capi`, `arm-musl`) have no skip guard on purpose: ARM blocks the release, so an offline
+runner must hold the candidate, not let it pass. The wait has to be seen: a candidate whose ARM legs are still queued
+after a long time (more than two hours with no job started) is a stall of the pipeline. Label the item `pipeline-broken`
+and give the run address. `arm-test` has 120 minutes; once the first run has filled the table below, check that its
+time leaves room and size the limits from the figures. A manual `forge dispatch <repo> candidate-gate.yml <branch>`
+before a tag shows how the chain and the verdict behave.
+
+## Skipping while there is no runner (by-hand workflow only)
 
 A job whose label no runner serves waits in the queue and never ends, so the legs are not allowed to
 reach the queue: each has `if: vars.LAB_ARM64 == 'true'` (or `LAB_ARM64_FUSE`), and the `notice` job

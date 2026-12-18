@@ -27,9 +27,9 @@ are built in the same run, from the same tagged commit, with the same tests, and
 the same release when they pass (see [Linux aarch64 files](#linux-aarch64-files)); a red
 aarch64 job never holds up the first step.
 
-> **Linux aarch64 is suspended (14 Dec 2026).** The scheduled ARM test run on the lab board is
-> off (manual start only), and a release does not wait for, or promise, the Linux aarch64 files.
-> The rows below stay until the suspension is lifted.
+The Linux aarch64 files are part of the release again (ARM restored 18 Dec 2026): the candidate gate
+runs the ARM release check natively on lab ARM hardware (`arm-test`, `arm-capi`, `arm-musl`), and the
+aarch64 files are produced with the release, not later.
 
 The assets in all:
 
