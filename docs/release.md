@@ -27,9 +27,9 @@ are built in the same run, from the same tagged commit, with the same tests, and
 the same release when they pass (see [Linux aarch64 files](#linux-aarch64-files)); a red
 aarch64 job never holds up the first step.
 
-> **Linux aarch64 is suspended (14 Dec 2026).** The scheduled ARM test run on the lab board is
-> off (manual start only), and a release does not wait for, or promise, the Linux aarch64 files.
-> The rows below stay until the suspension is lifted.
+The Linux aarch64 files are part of the release again (ARM restored 18 Dec 2026): the candidate gate
+runs the ARM release check natively on lab ARM hardware (`arm-test`, `arm-capi`, `arm-musl`), and the
+aarch64 files are produced with the release, not later.
 
 The assets in all:
 
@@ -304,7 +304,6 @@ If a run fails after the crates job, re-run the failed jobs: published crates ar
 A tag is never moved or re-created (the ruleset forbids it); a broken release gets a new
 patch version.
 
-<!-- docs-audit:begin -->
 ## Linux aarch64 files
 
 The release for the other platforms does not wait for the Linux aarch64 jobs. When they pass,
@@ -328,6 +327,7 @@ GitHub's immutable releases would stop this: files cannot be added to a publishe
 is immutable, and the second step fails with a message saying so, before it changes anything.
 Keep the setting off for this repository, or build the aarch64 files for a release of their own.
 
+<!-- docs-audit:begin -->
 ## After the release: run the docs audit
 
 After the release: run the docs audit. Do it once the tag, the packages and the release notes are public, and before the release is announced.

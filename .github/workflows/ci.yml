@@ -32,7 +32,7 @@ env:
 
 jobs:
   # Tracked files and commit identities carry no private details: home.arpa names, private
-  # (RFC 1918) addresses, and the PRIVATE_NAMES repository variable, a regex kept outside
+  # (RFC 1918) addresses, and the PRIVATE_NAMES repository secret (a variable would be printed in the job log), a regex kept outside
   # the repository (.github/scripts/check-private-names.sh).
   private-names:
     name: no private names
@@ -56,7 +56,9 @@ jobs:
           .github/scripts/check-private-names-test.sh
       - name: Scan tracked files and commit identities
         env:
-          PRIVATE_NAMES: ${{ vars.PRIVATE_NAMES }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          # The pipeline files (.forgejo/) are published by design; the lab's own CI applies the list to them.
+          PRIVATE_NAMES_SKIP_DIRS: .forgejo/
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: .github/scripts/check-private-names.sh
 
