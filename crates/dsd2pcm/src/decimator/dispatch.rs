@@ -642,7 +642,7 @@ mod pysacd_avx2 {
 mod tests {
     use super::*;
 
-    const NAMES: [&str; 4] = ["generic", "sse2", "avx2", "avx2fma"];
+    const NAMES: [&str; 5] = ["generic", "sse2", "avx2", "avx2fma", "neon"];
 
     /// The level `DSD2PCM_SIMD` asks for, if it names one (an unknown value is ignored).
     fn env_level() -> Option<SimdLevel> {
@@ -658,6 +658,7 @@ mod tests {
             SimdLevel::Sse2,
             SimdLevel::Avx2,
             SimdLevel::Avx2Fma,
+            SimdLevel::Neon,
         ]
         .into_iter()
         .zip(NAMES)
