@@ -175,7 +175,7 @@ Both run without arguments.
   the ABI; a program can compare them at start-up. On Linux the shared library's SONAME is
   `libdsd2pcm.so.<ABI version>`, so a program linked against ABI 1 never loads another.
 - `dsd2pcm_simd_level()` (since 0.2.1) returns the SIMD level the library's kernels use now as a static,
-  NUL-terminated ASCII string (`generic`, `sse2`, `avx2` or `avx2fma`; the environment
+  NUL-terminated ASCII string (`generic`, `sse2`, `avx2`, `avx2fma` or `neon`; the environment
   variable `DSD2PCM_SIMD` caps it, as for the command-line tool). It is never NULL, is valid
   for the life of the process and must not be freed. The output bytes are the same at every
   level, so use it for logs and bug reports, not to choose a code path; later versions may
