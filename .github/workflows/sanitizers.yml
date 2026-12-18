@@ -30,7 +30,7 @@ jobs:
   # crate (.github/scripts/miri-core.sh prints each part's time). Measured on one core of a
   # fast desktop CPU at 0.2.1: lib 35 minutes, containers 18, flac and frames 13 together;
   # the whole core run is 66 minutes, over the 45-minute limit of a job. A hosted runner may
-  # be slower than that core, so `lib` has 60 minutes (docs/testing.md).
+  # be slower than that core, so `lib` and `containers` have 60 minutes (docs/testing.md).
   miri:
     name: miri (${{ matrix.part }})
     runs-on: ubuntu-24.04
