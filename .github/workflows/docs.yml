@@ -117,7 +117,17 @@ jobs:
           "$RUNNER_TEMP/lychee" --version
       - name: External links (with retries)
         run: |
-          "$RUNNER_TEMP/lychee" --no-progress --config .github/lychee.toml \
+          # This repository's own release page of the version in Cargo.toml does not exist until the
+          # tag is pushed (the README and the changelog name it first): those links are skipped
+          # while the page is missing, and checked again as soon as it exists.
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          config=.github/lychee.toml
+          if ! curl -fsS -o /dev/null "https://github.com/$GITHUB_REPOSITORY/releases/tag/v$version"; then
+            # lychee takes the exclude list from the command line or the file, not both: a copy of the file with one more entry.
+            config="$RUNNER_TEMP/lychee.toml"
+            sed "s|^exclude = \[|exclude = [\n  '^https://github\\\\.com/$GITHUB_REPOSITORY/releases/(tag\|download)/v$version([/#?].*)?\$',|" .github/lychee.toml > "$config"
+          fi
+          "$RUNNER_TEMP/lychee" --no-progress --config "$config" \
             README.md CHANGELOG.md SECURITY.md PROVENANCE.md AGENTS.md 'docs/**/*.md'
 
   quick-start:

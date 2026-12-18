@@ -304,7 +304,6 @@ If a run fails after the crates job, re-run the failed jobs: published crates ar
 A tag is never moved or re-created (the ruleset forbids it); a broken release gets a new
 patch version.
 
-<!-- docs-audit:begin -->
 ## Linux aarch64 files
 
 The release for the other platforms does not wait for the Linux aarch64 jobs. When they pass,
@@ -328,6 +327,7 @@ GitHub's immutable releases would stop this: files cannot be added to a publishe
 is immutable, and the second step fails with a message saying so, before it changes anything.
 Keep the setting off for this repository, or build the aarch64 files for a release of their own.
 
+<!-- docs-audit:begin -->
 ## After the release: run the docs audit
 
 After the release: run the docs audit. Do it once the tag, the packages and the release notes are public, and before the release is announced.

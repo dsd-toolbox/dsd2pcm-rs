@@ -4,7 +4,7 @@
 #     .github/scripts/check-private-names.sh
 #
 # - Patterns: names in the home.arpa special-use domain, private (RFC 1918) IPv4 addresses,
-#   and the extended regular expression in $PRIVATE_NAMES (a repository variable, kept
+#   and the extended regular expression in $PRIVATE_NAMES (a repository secret, kept
 #   outside the repository; when it is empty or unset the built-in patterns still run).
 #   Matching ignores case. A $PRIVATE_NAMES that matches the empty string (a stray `|`,
 #   only spaces) or is not a valid regex is refused: it would match every line, or nothing.

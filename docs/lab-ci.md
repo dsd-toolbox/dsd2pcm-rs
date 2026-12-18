@@ -22,3 +22,10 @@ When in doubt a path is in the list. The list lives in the script; its test (`ne
 
 Miri and the fuzz run also run nightly on `main` and in the release candidate gate, so nothing is released
 without them.
+
+## See also
+
+- [Testing for long-lived processes](testing.md): the long checks and their measured times
+- [Development](development.md): the checks CI runs
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

@@ -209,7 +209,7 @@ one core of a Ryzen AI Max+ 395:
 | `frames` | 1 test (argument errors) | 6: tens of frames at every setting |
 | `identity`, `pysacd`, `progress`, `frames_alloc`, `soak` | not run | seconds of audio in every test |
 
-Measured on the hosted runners (`ubuntu-24.04`, one job each, from the weekly and pull request runs of 3, 7, 9 and 16 December 2026):
+Measured on the hosted runners (`ubuntu-24.04`, one job each, from the weekly and pull request runs of 2026-12-03, 2026-12-07, 2026-12-09 and 2026-12-16):
 
 | Job | Time | Limit |
 |---|---|---|
@@ -276,8 +276,8 @@ rest still reachable at exit (under 200 KB) are the standard library's own buffe
 `ci.yml` (job `no private names`, every pull request and push) runs
 `.github/scripts/check-private-names.sh`: tracked files and the author and committer of
 each new commit must hold no `home.arpa` name, no private (RFC 1918) IPv4 address and no
-match of the repository variable `PRIVATE_NAMES`, a regular expression kept outside the
-repository; without the variable the built-in patterns still run (the lab CI job fails when
+match of the repository secret `PRIVATE_NAMES`, a regular expression kept outside the
+repository; without the secret the built-in patterns still run (the lab CI job fails when
 the `PRIVATE_NAMES` secret is not set). The lab's own commit e-mail domain
 (the agents' noreply domain, and the operator and pipeline accounts; the exact patterns are `lab_identities` in the script) is exempt in commit
 identities only: the local part of a noreply address is still checked. CI scans the commits a change adds. It exits 0 when clean, 1
