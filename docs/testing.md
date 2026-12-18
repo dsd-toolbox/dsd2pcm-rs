@@ -209,6 +209,17 @@ one core of a Ryzen AI Max+ 395:
 | `frames` | 1 test (argument errors) | 6: tens of frames at every setting |
 | `identity`, `pysacd`, `progress`, `frames_alloc`, `soak` | not run | seconds of audio in every test |
 
+Measured on the hosted runners (`ubuntu-24.04`, one job each, from the weekly and pull request runs of 3, 7, 9 and 16 December 2026):
+
+| Job | Time | Limit |
+|---|---|---|
+| `miri (capi)` | 22 to 27 minutes | 45 |
+| `miri (core-lib)` | 39 to 40 minutes (one run of 9 December was cancelled at its 60-minute limit) | 60 |
+| `miri (core-containers)` | 26 to 42 minutes | 60 |
+| `miri (core-flac-frames)` | 14 to 17 minutes | 45 |
+
+`core-containers` was 45 minutes and 42 was measured, so it is 60 now, as `core-lib`; the other two keep 45 (more than 1.6 times their longest run).
+
 The core crate's part (`miri-core.sh`) took 14 minutes. Three of the tests left
 out ran in CI until 0.2.0 but take over 50 minutes each under Miri:
 `decimator::tests::plans_match_reference`, `decimator::tests::precise_plans_match_the_design`

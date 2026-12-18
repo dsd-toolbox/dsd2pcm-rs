@@ -41,7 +41,7 @@ jobs:
         include:
           - {part: capi, timeout: 45}
           - {part: core-lib, timeout: 60}
-          - {part: core-containers, timeout: 45}
+          - {part: core-containers, timeout: 60}
           - {part: core-flac-frames, timeout: 45}
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest.
