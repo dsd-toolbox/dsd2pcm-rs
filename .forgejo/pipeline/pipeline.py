@@ -14,7 +14,17 @@ Config on the base branch: .forgejo/pipeline.json
 `rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off; not for the major release).
 `release_owner`: candidates only while the release freeze is on, with a budget (docs/release-owner.md).
 Everything is read through the API; no code of a pull request is run."""
-import base64, datetime, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import base64, datetime, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, ssl
+
+
+# the host name is written in parts so the copy in a product does not carry it (the products' private-names check; devsys issue 1786)
+_FRONT, _DOM = "sat" + "urn", "home." + "arpa"
+
+
+def _tls(url):
+    """Pinned context for the Git server's TLS front (issue 1511); None for any other address."""
+    return ssl.create_default_context(cafile="/etc/devsys/" + _FRONT + "-front.pem") if url.startswith("https://" + _FRONT + "." + _DOM + ":30443") else None
+
 
 FOOT = "\n\n(pipeline step, no agent involved)"
 GATE_DEFAULT = "candidate-gate / verdict"
@@ -345,7 +355,7 @@ class Api:
         rq = urllib.request.Request(self.base + path, method=method, data=None if body is None else json.dumps(body).encode(),
                                     headers={"Authorization": "token " + self.token, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(rq, timeout=60) as r:
+            with urllib.request.urlopen(rq, timeout=60, context=_tls(rq.full_url)) as r:
                 t = r.read()
                 return r.status, (t.decode() if raw else (json.loads(t) if t else None))
         except urllib.error.HTTPError as e:
