@@ -56,6 +56,21 @@ commit "b"
 expect 1 "PRIVATE_NAMES in a file" PRIVATE_NAMES='dummyhost[0-9]+'
 expect 0 "the same file without PRIVATE_NAMES" PRIVATE_NAMES=
 
+# PRIVATE_NAMES_SKIP_DIRS: the list is not applied to those folders, the built-in patterns still are.
+repo
+mkdir "$work/r/.forgejo"
+echo 'dummyhost9 builds here' > "$work/r/.forgejo/p.txt"
+commit "pipeline file"
+expect 1 "PRIVATE_NAMES in a .forgejo file, no skip" PRIVATE_NAMES='dummyhost[0-9]+'
+expect 0 "PRIVATE_NAMES in a .forgejo file, folder skipped" PRIVATE_NAMES='dummyhost[0-9]+' PRIVATE_NAMES_SKIP_DIRS=.forgejo/
+echo "see 10.1.2.$((1 + 2))" > "$work/r/.forgejo/q.txt"
+commit "pipeline file with an address"
+expect 1 "built-in pattern in a skipped folder" PRIVATE_NAMES='dummyhost[0-9]+' PRIVATE_NAMES_SKIP_DIRS=.forgejo/
+rm "$work/r/.forgejo/q.txt"
+echo 'dummyhost9' > "$work/r/b.txt"
+commit "b"
+expect 1 "PRIVATE_NAMES in a file beside the skipped folder" PRIVATE_NAMES='dummyhost[0-9]+' PRIVATE_NAMES_SKIP_DIRS=.forgejo/
+
 # A hit among thousands of files, past the first (xargs would split such a list).
 repo
 mkdir "$work/r/many"

@@ -57,6 +57,8 @@ jobs:
       - name: Scan tracked files and commit identities
         env:
           PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          # The pipeline files (.forgejo/) are published by design; the lab's own CI applies the list to them.
+          PRIVATE_NAMES_SKIP_DIRS: .forgejo/
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: .github/scripts/check-private-names.sh
 
