@@ -5,6 +5,13 @@ runs as the legs `arm-test`, `arm-capi` and `arm-musl` of `.forgejo/workflows/ca
 runner (label `lab-arm64`, real hardware, no emulation). `.forgejo/workflows/nightly-arm.yml` is the by-hand run; there is no nightly
 schedule. Measured times per leg: to be recorded here from the first gate run (each leg writes `arm-time.log` as an artifact).
 
+Rules in force (owner, 18 Dec 2026): ARM is tested on real ARM hardware only (no qemu as a test signal; the
+qemu row of `docs/release-test-plan.md` is a local aid, not ARM proof). Only arm64 labels are ever on the judy
+runners (`lab-arm64`, `lab-arm64-fuse`), and no non-ARM job is put on them. The legs of this product run in
+sequence on the one runner (`needs:`); there is no wide userland matrix as a gate leg. Per-push ARM CI of the
+public repository runs on GitHub's `ubuntu-24.04-arm` runners. No valgrind, fuzzing, Miri or multi-hour soak on
+ARM: x86-64 covers those.
+
 ## What is published for ARM, and what proves it
 
 | Artifact | Built | Tested before this plan | Tested by a lab leg once the runner exists |
@@ -40,7 +47,20 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
 
 (The two "planned" rows are not written: they need the runner, rootless containers and KVM for the test account, in that order.)
 
+Time per leg on judy (to measure; fill in from the first run, then size `timeout-minutes` from it):
+
+| Leg | Measured time | Run |
+|---|---|---|
+| `test-aarch64` | to measure | - |
+| `capi-aarch64` | to measure | - |
+| `musl-aarch64` | to measure | - |
+| `mount-aarch64` | to measure | - |
+
 ## Product checks on ARM
+
+- **Soak RSS growth.** Growth of resident memory in the soak on ARM was reported (public dsd2pcm-rs#33, #5
+  here). The short soak is part of the release check; the cause (allocator arenas, `MALLOC_ARENA_MAX`) is to
+  be reproduced on judy and either fixed or documented with data. Open until measured.
 
 - **Output identical to x86-64.** The golden hashes in the tests (`identity.rs`, `golden_files.rs`)
   are the same on every platform (AGENTS.md, "Output stability"), so a green `test-aarch64` is the
@@ -57,7 +77,8 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
 A job whose label no runner serves waits in the queue and never ends, so the legs are not allowed to
 reach the queue: each has `if: vars.LAB_ARM64 == 'true'` (or `LAB_ARM64_FUSE`), and the `notice` job
 (on an x86-64 runner) prints a `::notice::` saying the ARM legs were skipped and why. The
-workflow is separate from `ci.yml` and has no required check. To enable: register the runner, set
+workflow is separate from `ci.yml`; its legs become a sequenced part of the candidate gate (#186). The required
+GitHub check `tests (aarch64-linux)` comes back once it is green, through the documented ruleset flow. To enable: register the runner, set
 the variable to `true`. To disable: set it to `false`.
 
 ## Setup of the Rust legs
@@ -72,8 +93,8 @@ job on a persistent host.
 - The release artifacts themselves are not run on ARM by the lab (only by a planned gate leg);
   GitHub's runner is what proves the glibc 2.17 build today.
 - No 32-bit ARM, no big-endian, no Windows on ARM, no macOS on ARM in the lab.
-- No performance measurement on the lab board (shared board; `docs/performance.md` has GitHub-runner
-  figures only).
+- Performance on the lab board: only the leg times above; `docs/performance.md` has GitHub-runner figures.
+- No emulation (qemu) as a test signal; no valgrind, fuzzing, Miri or multi-hour soak on ARM.
 - Sanitizers other than ASan in the C tests, Miri, fuzzing: x86-64 only.
 - Kernels older than 5.14 and non-Linux systems; FreeBSD guests are available on the board but no leg uses them.
 - Real-file corpus: not on the runners (candidate gate item 6).
