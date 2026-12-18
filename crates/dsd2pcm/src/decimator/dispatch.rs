@@ -76,6 +76,7 @@ impl SimdLevel {
     fn name(self) -> &'static str {
         match self {
             SimdLevel::Generic => "generic",
+            SimdLevel::Neon => "neon",
             SimdLevel::Sse2 => "sse2",
             SimdLevel::Avx2 => "avx2",
             SimdLevel::Avx2Fma => "avx2fma",
