@@ -72,7 +72,16 @@ Time per leg on judy (to measure; fill in from the first run, then size `timeout
   cover the compiled result instead. If a NEON kernel is added, add its level to the script and
   this table.
 
-## Skipping while there is no runner
+## A queued ARM leg in the candidate gate is a stall
+
+The gate legs (`arm-test`, `arm-capi`, `arm-musl`) have no skip guard on purpose: ARM blocks the release, so an offline
+runner must hold the candidate, not let it pass. The wait has to be seen: a candidate whose ARM legs are still queued
+after a long time (more than two hours with no job started) is a stall of the pipeline. Label the item `pipeline-broken`
+and give the run address. `arm-test` has 120 minutes; once the first run has filled the table below, check that its
+time leaves room and size the limits from the figures. A manual `forge dispatch <repo> candidate-gate.yml <branch>`
+before a tag shows how the chain and the verdict behave.
+
+## Skipping while there is no runner (by-hand workflow only)
 
 A job whose label no runner serves waits in the queue and never ends, so the legs are not allowed to
 reach the queue: each has `if: vars.LAB_ARM64 == 'true'` (or `LAB_ARM64_FUSE`), and the `notice` job
