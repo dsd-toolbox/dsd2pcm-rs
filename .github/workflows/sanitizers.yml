@@ -1,7 +1,7 @@
 # Checks for long-lived processes, on Linux x86_64 with a pinned nightly (docs/testing.md):
-# - miri (capi, core): the C interface's Rust tests and the core crate's Miri-feasible
-#   tests (undefined behaviour, use after free, leaks at exit), kernels at the generic
-#   level, in two jobs of under 20 minutes each;
+# - miri (capi, core-lib, core-containers, core-flac-frames): the C interface's Rust tests
+#   and the core crate's Miri-feasible tests (undefined behaviour, use after free, leaks at
+#   exit), kernels at the generic level, in four jobs side by side (times: docs/testing.md);
 # - tsan: the threaded whole-file path, the frame-run tests, the soak test (short) and the
 #   C interface's tests under ThreadSanitizer, with std rebuilt instrumented (-Zbuild-std).
 # Miri on every pull request (its jobs can be required checks), and everything every week
