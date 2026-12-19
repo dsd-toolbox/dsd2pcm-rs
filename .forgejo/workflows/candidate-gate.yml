@@ -72,10 +72,47 @@ jobs:
           if-no-files-found: warn
   fuzz:
     runs-on: lab-container
-    needs: [resolve]
+    needs: [resolve, tests, quickstart, docs, safety, quality, capi]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 150
+    outputs:
+      stopped: ${{ steps.early.outputs.stopped }}
     steps:
+      - name: Stop early when the gate is already red
+        id: early
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          RUN_INDEX: ${{ github.run_id }}
+        run: |
+          # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
+          # It is reported as failed, never as passed; the verdict lists it as stopped early. Any API problem: carry on and run.
+          command -v python3 >/dev/null || exit 0
+          rc=0
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT" || rc=$?
+          import json, os, sys, urllib.request
+          def get(path):
+              req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
+              return json.load(urllib.request.urlopen(req, timeout=30))
+          try:
+              rid = None
+              for page in range(1, 5):
+                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
+                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
+                  if rid or len(runs) < 50:
+                      break
+              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+          except Exception as e:
+              print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
+              red = []
+          if red:
+              print(f"STOPPED EARLY: the gate is already red (first red job: {red[0]}). This job did not run and counts as failed, not passed.", file=sys.stderr)
+              print("stopped=" + red[0].replace(" ", "_"))
+              sys.exit(3)
+          PY
+          [ "$rc" = 3 ] && exit 1
+          exit 0
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -95,10 +132,47 @@ jobs:
           if-no-files-found: warn
   soak:
     runs-on: lab-container
-    needs: [resolve]
+    needs: [resolve, tests, quickstart, docs, safety, quality, capi]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
+    outputs:
+      stopped: ${{ steps.early.outputs.stopped }}
     steps:
+      - name: Stop early when the gate is already red
+        id: early
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          RUN_INDEX: ${{ github.run_id }}
+        run: |
+          # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
+          # It is reported as failed, never as passed; the verdict lists it as stopped early. Any API problem: carry on and run.
+          command -v python3 >/dev/null || exit 0
+          rc=0
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT" || rc=$?
+          import json, os, sys, urllib.request
+          def get(path):
+              req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
+              return json.load(urllib.request.urlopen(req, timeout=30))
+          try:
+              rid = None
+              for page in range(1, 5):
+                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
+                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
+                  if rid or len(runs) < 50:
+                      break
+              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+          except Exception as e:
+              print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
+              red = []
+          if red:
+              print(f"STOPPED EARLY: the gate is already red (first red job: {red[0]}). This job did not run and counts as failed, not passed.", file=sys.stderr)
+              print("stopped=" + red[0].replace(" ", "_"))
+              sys.exit(3)
+          PY
+          [ "$rc" = 3 ] && exit 1
+          exit 0
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -116,10 +190,47 @@ jobs:
           if-no-files-found: warn
   miri:
     runs-on: lab-container
-    needs: [resolve]
+    needs: [resolve, tests, quickstart, docs, safety, quality, capi]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 360
+    outputs:
+      stopped: ${{ steps.early.outputs.stopped }}
     steps:
+      - name: Stop early when the gate is already red
+        id: early
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          RUN_INDEX: ${{ github.run_id }}
+        run: |
+          # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
+          # It is reported as failed, never as passed; the verdict lists it as stopped early. Any API problem: carry on and run.
+          command -v python3 >/dev/null || exit 0
+          rc=0
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT" || rc=$?
+          import json, os, sys, urllib.request
+          def get(path):
+              req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
+              return json.load(urllib.request.urlopen(req, timeout=30))
+          try:
+              rid = None
+              for page in range(1, 5):
+                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
+                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
+                  if rid or len(runs) < 50:
+                      break
+              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+          except Exception as e:
+              print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
+              red = []
+          if red:
+              print(f"STOPPED EARLY: the gate is already red (first red job: {red[0]}). This job did not run and counts as failed, not passed.", file=sys.stderr)
+              print("stopped=" + red[0].replace(" ", "_"))
+              sys.exit(3)
+          PY
+          [ "$rc" = 3 ] && exit 1
+          exit 0
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -464,6 +575,10 @@ jobs:
       - name: Verdict
         env:
           RESULTS: ${{ needs.tests.result }} ${{ needs.fuzz.result }} ${{ needs.soak.result }} ${{ needs.miri.result }} ${{ needs.capi.result }} ${{ needs.quickstart.result }} ${{ needs.docs.result }} ${{ needs.safety.result }} ${{ needs.quality.result }} ${{ needs.perf.result }} ${{ needs.arm-test.result }} ${{ needs.arm-capi.result }} ${{ needs.arm-musl.result }}
+          STOPPED: |
+            fuzz=${{ needs.fuzz.outputs.stopped }}
+            soak=${{ needs.soak.outputs.stopped }}
+            miri=${{ needs.miri.outputs.stopped }}
           NAMES: tests fuzz soak miri capi quickstart docs safety quality perf arm-test arm-capi arm-musl
           SHA: ${{ needs.resolve.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the tag pipeline does not yet check who posted the status
@@ -474,10 +589,17 @@ jobs:
           sha=$SHA; state=success
           [ -n "$TOKEN" ] || { echo "the Actions secret VERDICT_TOKEN is not set: no verdict can be recorded"; exit 1; }
           [ -n "$sha" ] || { echo "no commit was resolved: no verdict"; exit 1; }
-          set -- $RESULTS; for n in $NAMES; do r=$1; shift; echo "$n: $r"; [ "$r" = success ] || state=failure; done
+          set -- $RESULTS; red=""; early=""; first=""
+          for n in $NAMES; do
+            r=$1; shift; v=$(printf "%s\n" "$STOPPED" | sed -n "s/^ *$n=//p")
+            if [ -n "$v" ]; then echo "$n: not run, stopped early (the gate was already red at $v)"; early="$early $n"; first=${first:-$v}; state=failure
+            else echo "$n: $r"; [ "$r" = success ] || { state=failure; red="$red $n($r)"; }; fi
+          done
+          [ "$state" = success ] || echo "FAILED:$red; NOT RUN (stopped early):${early:- none}; first red job seen by a stopped job: ${first:-none}"
+          desc=""; [ "$state" = success ] || desc=$(printf " (red:%s; not run:%s)" "$red" "${early:- none}" | cut -c1-200 | sed "s/[^A-Za-z0-9 ()_:;,.-]//g")
           echo "tested commit $sha: $state"
           code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
-            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
+            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state$desc\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
           echo "status post http $code"; head -c 300 /tmp/out; echo
           [ "$code" = 201 ] || { echo "could not record the status"; exit 1; }
           [ "$state" = success ]
