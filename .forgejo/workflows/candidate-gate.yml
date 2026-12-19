@@ -3,7 +3,8 @@
 # plan's own size; the last job, `candidate-gate / verdict`, is green only if every job passed and then
 # posts the commit status of that name.
 # The ARM check (arm-test, arm-capi, arm-musl) runs natively on the lab ARM runner (label lab-arm64), one job at
-# a time (needs: chain, after the x86 jobs have finished so the board is never loaded with other work of this gate).
+# a time (needs: chain on its own board, so the board is never loaded with other work of this gate). The chain starts when
+# `tests` has passed, in step with fuzz, soak and the Miri shards, not after them: the gate takes as long as its longest chain.
 # ARM is ADVISORY (owner decision 19 Dec 2026: ARM testing is slow, so it does not hold up a release, but it still gets done): the verdict does not
 # wait for it and is posted when the x86 jobs finish. The ARM chain posts its own status `candidate-gate / arm` (job arm-report) for the
 # same commit; a red result opens an issue (for the product's developer) and the nightly-gate arm-watch raises a lab anomaly when a candidate has no
@@ -76,7 +77,7 @@ jobs:
           if-no-files-found: warn
   fuzz:
     runs-on: lab-container
-    needs: [resolve, tests, quickstart, docs, safety, quality, capi]
+    needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 150
     outputs:
@@ -90,6 +91,7 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_INDEX: ${{ github.run_id }}
         run: |
+          # Jobs named arm-* are advisory (they feed no verdict) and are excluded below by that name: a future REQUIRED job must not be named arm-*.
           # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
           # It is reported as failed, never as passed; the verdict lists it as stopped early. Any API problem: carry on and run.
           command -v python3 >/dev/null || exit 0
@@ -106,7 +108,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")] if rid else []
           except Exception as e:
               print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
@@ -136,7 +138,7 @@ jobs:
           if-no-files-found: warn
   soak:
     runs-on: lab-container
-    needs: [resolve, tests, quickstart, docs, safety, quality, capi]
+    needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
     outputs:
@@ -166,7 +168,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")] if rid else []
           except Exception as e:
               print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
@@ -194,9 +196,24 @@ jobs:
           if-no-files-found: warn
   miri:
     runs-on: lab-container
-    needs: [resolve, tests, quickstart, docs, safety, quality, capi]
+    needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 360
+    # Eight shards of one check, so they run on as many runners as the lab has free (the one job took 214 minutes on
+    # gate run 1543): the C interface, the library's tests in five shards (miri-core.sh lib:K/5), and the two integration
+    # parts. Together they run what `release-test.sh miri` runs with no part, each test once; `verdict` needs all eight.
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: capi, tag: capi, timeout: 120}
+          - {part: "lib:1/5", tag: lib1, timeout: 120}
+          - {part: "lib:2/5", tag: lib2, timeout: 120}
+          - {part: "lib:3/5", tag: lib3, timeout: 120}
+          - {part: "lib:4/5", tag: lib4, timeout: 120}
+          - {part: "lib:5/5", tag: lib5, timeout: 120}
+          - {part: containers, tag: containers, timeout: 120}
+          - {part: flac-frames, tag: flac-frames, timeout: 120}
     outputs:
       stopped: ${{ steps.early.outputs.stopped }}
     steps:
@@ -224,7 +241,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")] if rid else []
           except Exception as e:
               print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
@@ -241,13 +258,14 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
-      - name: 5. Miri, C interface and core crate, complete
+      - name: 5. Miri, C interface and core crate, one shard
+        env: {PART: "${{ matrix.part }}"}
         run: |
-          .github/scripts/release-test.sh miri 2>&1 | tee gate-out/miri.log; test "$(tail -n1 gate-out/miri.log)" = 'PASS miri'
+          .github/scripts/release-test.sh miri "$PART" 2>&1 | tee gate-out/miri.log; test "$(tail -n1 gate-out/miri.log)" = 'PASS miri'
       - uses: actions/upload-artifact@v3
         if: always()
         with:
-          name: miri
+          name: miri-${{ matrix.tag }}
           path: gate-out
           if-no-files-found: warn
   capi:
@@ -430,7 +448,12 @@ jobs:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 300
+    # Time budget: the 300 minutes count from when perf starts (after every job it needs), covering the build, the drain wait (up to 4 h) and the
+    # quiet wait (up to 30 min); it is red, never a false pass, if they run out.
+    # Last of the gate: the lab-container jobs (fuzz, soak, Miri shards, containers) would otherwise run beside the measurement.
+    # `always()` so that a red job does not leave perf skipped without a result; it still needs a green `tests`.
     needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
+    if: ${{ always() && needs.resolve.result == 'success' && needs.tests.result == 'success' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -481,7 +504,7 @@ jobs:
           if-no-files-found: warn
   arm-test:
     runs-on: lab-arm64
-    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
+    needs: [resolve, tests]
     timeout-minutes: 120
     container:
       # Stock Fedora, pinned by digest: the x86-64 lab host has no arm64 build of the lab image lab/ci-dsd2pcm.
@@ -600,6 +623,8 @@ jobs:
             else
               if [ "$r" = skipped ]; then echo "$n: skipped (not started because a job it needs failed)"; else echo "$n: $r"; fi
               [ "$r" = success ] || { state=failure; red="$red $n($r)"; }
+              # a matrix job's `stopped` output is that of the shard that finished last, so a stopped shard can go unseen here
+              [ "$n" = miri ] && [ "$r" = failure ] && echo "miri: a failed shard may have stopped early (the output of the last shard to finish is the one seen)"
             fi
           done
           [ "$state" = success ] || echo "FAILED:$red; NOT RUN (stopped early):${early:- none}; first red job seen by a stopped job: ${first:-none}"

@@ -10,7 +10,8 @@
 #                         container, run under qemu-user
 #   fuzz SECONDS          3: every fuzz target for SECONDS, all targets at once, one process each
 #   soak SECONDS          4: the leak soak (tests/soak.rs) for SECONDS
-#   miri                  5: Miri on the C interface and the core crate
+#   miri [PART]           5: Miri on the C interface and the core crate; PART (capi, lib:K/N, containers,
+#                         flac-frames) runs one part, so the gate can run the parts as jobs; no PART: all
 #   corpus LIST WORKDIR   6: the real-file corpus (LIST: one input path per line)
 #   capi                  7: the C interface under ASan, LSan and UBSan
 #   quickstart            8: the README's Quick start in a fresh Fedora container, with the
@@ -191,12 +192,19 @@ soak)
     ;;
 miri)
     rc=0
+    part=${1:-all}
     export RUSTUP_TOOLCHAIN=$nightly CARGO_TARGET_DIR=target/rtp-miri
     # The generic kernels, as sanitizers.yml and miri-core.sh run them (Miri runs no SIMD):
     # without them the C interface's tests run the SSE2 kernels under Miri, not the generic ones.
-    capped env DSD2PCM_SIMD=generic MIRIFLAGS=-Zmiri-env-forward=DSD2PCM_SIMD \
-        cargo miri test --locked -p dsd2pcm-capi || rc=1
-    capped .github/scripts/miri-core.sh || rc=1
+    if [[ $part == all || $part == capi ]]; then
+        capped env DSD2PCM_SIMD=generic MIRIFLAGS=-Zmiri-env-forward=DSD2PCM_SIMD \
+            cargo miri test --locked -p dsd2pcm-capi || rc=1
+    fi
+    if [[ $part == all ]]; then
+        capped .github/scripts/miri-core.sh || rc=1
+    elif [[ $part != capi ]]; then
+        capped .github/scripts/miri-core.sh "$part" || rc=1
+    fi
     verdict $rc
     ;;
 capi)
