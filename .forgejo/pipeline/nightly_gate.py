@@ -37,7 +37,7 @@ ARM_WATCH_START = {"dsd-upsample-rs": (6, 47), "dsd2pcm-rs": (7, 17), "sacdfs": 
 ARM_AGE = 20 * 3600            # a run older than this is not last night's: the ARM run did not happen
 
 
-NIGHTLY_HOUR = {"sacdfs": 0, "pysacd": 2, "dsd2pcm-rs": 4, "dsd-upsample-rs": 5, "dsd-measure": 6, "beets-pysacd": 7, "dsd-toolbox-app": 8}   # dsd-toolbox-app: onboarding 19 Dec 2026 (devsys#1962); undo: remove the entry (falls back to 03:07)
+NIGHTLY_HOUR = {"sacdfs": 0, "pysacd": 2, "dsd2pcm-rs": 4, "dsd-upsample-rs": 5, "dsd-measure": 6, "dsd-toolbox-app": 8}   # dsd-toolbox-app: onboarding 19 Dec 2026 (devsys#1962); undo: remove the entry (falls back to 03:07)
 
 
 def nightly_cron(name):
