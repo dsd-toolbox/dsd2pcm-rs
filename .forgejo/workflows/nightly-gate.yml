@@ -31,18 +31,23 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           python3 -I - <<'PY'
-          import json, os, time, urllib.request
+          import calendar, json, os, time, urllib.request
           api, repo, tok = os.environ["API"], os.environ["REPO"], os.environ["TOKEN"]
           def call(method, path, data=None):
               r = urllib.request.Request(api + "/repos/" + repo + path, method=method, headers={"Authorization": "token " + tok, "Content-Type": "application/json"},
                                          data=json.dumps(data).encode() if data is not None else None)
               return json.load(urllib.request.urlopen(r))
           now = time.time()
-          tags = [t for t in call("GET", "/tags?limit=3&page=1") if "-rc" in t["name"]]
+          tags = []
+          for pg in range(1, 6):  # page through the tags: an rc behind newer tags is still checked
+              part = call("GET", "/tags?limit=50&page=%d" % pg)
+              tags += [t for t in part if "-rc" in t["name"] and (now - calendar.timegm(time.strptime(t["commit"]["created"][:19], "%Y-%m-%dT%H:%M:%S"))) < 14 * 86400]
+              if len(part) < 50:
+                  break
           issues = call("GET", "/issues?state=open&type=issues&limit=50&page=1")
           for t in tags:
               sha = t["commit"]["sha"]
-              age_h = (now - time.mktime(time.strptime(t["commit"]["created"][:19], "%Y-%m-%dT%H:%M:%S"))) / 3600
+              age_h = (now - calendar.timegm(time.strptime(t["commit"]["created"][:19], "%Y-%m-%dT%H:%M:%S"))) / 3600
               st = call("GET", "/commits/%s/statuses?limit=50&page=1" % sha)
               if age_h < 48 or any(s["context"] == "candidate-gate / arm" for s in st):
                   continue
