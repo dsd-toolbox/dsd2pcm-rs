@@ -14,16 +14,23 @@
 # With an argument, only that part runs, so CI can run the parts as separate jobs (a whole
 # run took 47 minutes on one core at 0.2.0; the CI limit for a job is 45):
 #
-#     .github/scripts/miri-core.sh [all | lib | containers | flac-frames]
+#     .github/scripts/miri-core.sh [all | lib | lib:K/N | containers | flac-frames]
+#
+# lib:K/N runs shard K of N (1 <= K <= N) of the library's unit tests: the sorted list of the
+# tests that are not skipped, every Nth one from the Kth. The N shards together run exactly
+# the tests of `lib`, each once (`lib:list` prints the list, for checking that).
 #
 # Each part prints how long it took ("miri-core: PART took N s"), for sizing the jobs.
 set -euo pipefail
 
 part=${1:-all}
+shard=""
 case "$part" in
-    all | lib | containers | flac-frames) ;;
-    *) echo "usage: $0 [all | lib | containers | flac-frames]" >&2; exit 2 ;;
+    all | lib | lib:list | containers | flac-frames) ;;
+    lib:[1-9]*/[1-9]*) shard=${part#lib:}; part=lib ;;
+    *) echo "usage: $0 [all | lib | lib:K/N | containers | flac-frames]" >&2; exit 2 ;;
 esac
+if [[ -n $shard ]] && (( ${shard%/*} > ${shard#*/} )); then echo "$0: shard $shard: K is above N" >&2; exit 2; fi
 want() { [[ $part == all || $part == "$1" ]]; }
 timed() {
     local name=$1 t0=$SECONDS
@@ -46,15 +53,36 @@ export MIRIFLAGS="${MIRIFLAGS:--Zmiri-env-forward=DSD2PCM_SIMD}"
 #   plan against the integer reference, over an hour each;
 # - filters::pysacd::tests::floats_match_the_reference_at_every_simd_level and
 #   render_matches_the_stream: seconds of audio through pysacd's filter.
+lib_skips=(
+    decimator::tests::lanes_match_ordered
+    decimator::tests::s1_chunks_match_bytes
+    decimator::tests::sums_are_exact
+    decimator::tests::plans_match_reference
+    decimator::tests::precise_plans_match_the_design
+    filters::pysacd::tests::floats_match_the_reference_at_every_simd_level
+    filters::pysacd::tests::render_matches_the_stream
+)
+# The library's tests that are not skipped, one name per line, sorted (listing runs no test).
+lib_list() {
+    cargo miri test --locked -p dsd2pcm --lib -- --list --format terse 2> /dev/null |
+        sed -n 's/: test$//p' | grep -vF -f <(printf '%s\n' "${lib_skips[@]}") | LC_ALL=C sort
+}
+if [[ $part == lib:list ]]; then
+    lib_list
+    exit 0
+fi
 if want lib; then
-    timed lib cargo miri test --locked -p dsd2pcm --lib -- \
-        --skip decimator::tests::lanes_match_ordered \
-        --skip decimator::tests::s1_chunks_match_bytes \
-        --skip decimator::tests::sums_are_exact \
-        --skip decimator::tests::plans_match_reference \
-        --skip decimator::tests::precise_plans_match_the_design \
-        --skip filters::pysacd::tests::floats_match_the_reference_at_every_simd_level \
-        --skip filters::pysacd::tests::render_matches_the_stream
+    if [[ -z $shard ]]; then
+        skips=()
+        for s in "${lib_skips[@]}"; do skips+=(--skip "$s"); done
+        timed lib cargo miri test --locked -p dsd2pcm --lib -- "${skips[@]}"
+    else
+        k=${shard%/*} n=${shard#*/}
+        mapfile -t names < <(lib_list | awk -v k="$k" -v n="$n" '(NR - 1) % n == k - 1')
+        [[ ${#names[@]} -gt 0 ]] || { echo "$0: shard $shard has no tests" >&2; exit 1; }
+        echo "miri-core: lib shard $shard: ${#names[@]} tests"
+        timed "lib $shard" cargo miri test --locked -p dsd2pcm --lib -- --exact "${names[@]}"
+    fi
 fi
 
 # Integration tests: the containers' parsers and writers, FLAC, the frames API's argument

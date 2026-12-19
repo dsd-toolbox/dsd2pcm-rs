@@ -73,14 +73,19 @@ Time per leg on judy (to measure; fill in from the first run, then size `timeout
   tests must pass at each, so `neon` is checked byte for byte against `generic` and against the
   x86-64 hashes.
 
-## A queued ARM leg in the candidate gate is a stall
+## A queued ARM leg in the candidate gate is not a stall of the release
 
-The gate legs (`arm-test`, `arm-capi`, `arm-musl`) have no skip guard on purpose: ARM blocks the release, so an offline
-runner must hold the candidate, not let it pass. The wait has to be seen: a candidate whose ARM legs are still queued
-after a long time (more than two hours with no job started) is a stall of the pipeline. Label the item `pipeline-broken`
-and give the run address. `arm-test` has 120 minutes; once the first run has filled the table below, check that its
-time leaves room and size the limits from the figures. A manual `forge dispatch <repo> candidate-gate.yml <branch>`
-before a tag shows how the chain and the verdict behave.
+ARM is advisory: the gate legs (`arm-test`, `arm-capi`, `arm-musl`) have no skip guard, but they are outside
+`candidate-gate / verdict`, so an offline or slow runner does not hold the candidate. The result is still required and
+tracked: the job `arm-report` posts the status `candidate-gate / arm` and, when a leg that ran is red, opens one issue
+for the product's developer. A leg that was skipped (an x86-64 job was red, so the chain never started) is no ARM
+result: no status and no issue. A candidate with no ARM status 48 hours after its tag raises a lab anomaly
+(`arm-watch` in `nightly-gate.yml`). `arm-test` has 120 minutes; once the first run has filled the table below, check
+that its time leaves room and size the limits from the figures. A manual
+`forge dispatch <repo> candidate-gate.yml <branch>` before a tag shows how the chain and the verdict behave.
+
+When only an ARM leg is red, the nightly gate run is red too and its own issue is filed besides the ARM one; the two
+name the same cause, so close both when the ARM leg is fixed.
 
 ## Skipping while there is no runner (by-hand workflow only)
 

@@ -2,11 +2,12 @@
 
 # Icon
 
-The dsd2pcm-rs icon (DSD pulses turned into a PCM wave), © the dsd2pcm-rs authors, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ([LICENSES/CC-BY-4.0.txt](../../LICENSES/CC-BY-4.0.txt)), like the charts in `quality/` and the rest of the documentation. It is one of the DSD Toolbox icons: a silver disc on a navy rounded square, with the project's motif on an amber panel below it.
+The dsd2pcm-rs icon (DSD pulses turning into a smooth PCM wave), © the dsd2pcm-rs authors, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ([LICENSES/CC-BY-4.0.txt](../../LICENSES/CC-BY-4.0.txt)), like the charts in `quality/` and the rest of the documentation. It is one of the dsd-toolbox icons: the same navy rounded-square tile, blue and white strokes with an amber accent, and one simple glyph for each tool.
 
 | File | Use |
 |---|---|
 | `icon.svg` | Master drawing, 512 × 512, hand-written SVG |
+| `icon-symbolic.svg` | Single-colour 16 px version for panels and symbolic icon themes |
 | `icon-1024.png` … `icon-16.png` | PNG exports at 1024, 512, 256, 128, 64, 32 and 16 px, with transparency |
 | `social-preview.png` | Repository social preview, 1280 × 640 |
 
