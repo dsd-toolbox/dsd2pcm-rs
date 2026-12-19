@@ -292,14 +292,16 @@ From 0.2.0 on, each release also has the C library's own source archive,
 attestation. It is for building the C library where there is no network and no crates.io
 index, for example inside another project's source distribution. It holds the crates
 `dsd2pcm` and `dsd2pcm-capi` as a workspace of their own: their `src/` (and `build.rs`) as
-in the tagged commit, no tests, benches, examples or fuzz targets, a `Cargo.lock` that lists
-only the two crates, `include/dsd2pcm.h`, `examples/minimal.c`, the licences, `NOTICE` and a
+in the tagged commit, no tests, benches, examples or fuzz targets, a `Cargo.lock` cut to what
+the two crates need, the sources of those registry crates in `vendor/` (`.cargo/config.toml`
+points Cargo at them), `include/dsd2pcm.h`, `examples/minimal.c`, the licences, `NOTICE` and a
 README.
 
 Only the manifests differ from the repository's. `dsd2pcm` has no `flac` feature, no claxon
 and no dev-dependencies there. Cargo puts optional and dev-dependencies in the lock file even
 when nothing turns them on, and then looks them up in the registry index, so with them
-`cargo build --offline` fails with an empty `CARGO_HOME`. The C library is built without
+`cargo build --offline` fails with an empty `CARGO_HOME`. The dependencies the C library does
+use (`prodash`, `tempfile` and theirs) are vendored: `cargo vendor` runs when the archive is made. The C library is built without
 `flac` anyway, so the library is the same.
 `.github/scripts/capi-src-manifests.py` writes the manifests and stops on anything it does
 not know, such as a new dependency.

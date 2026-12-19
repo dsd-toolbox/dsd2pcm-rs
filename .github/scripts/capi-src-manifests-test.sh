@@ -52,18 +52,22 @@ assert root_out["workspace"]["dependencies"] == {"dsd2pcm": root["workspace"]["d
 assert root_out["profile"] == root["profile"]
 lib, lib_out = load(src / "crates/dsd2pcm/Cargo.toml"), load(out / "crates/dsd2pcm/Cargo.toml")
 assert "claxon" in lib["dependencies"] and "flac" in lib["features"] and "dev-dependencies" in lib
-assert "dependencies" not in lib_out and "dev-dependencies" not in lib_out
+assert set(lib_out["dependencies"]) == {"prodash", "tempfile"} and "dev-dependencies" not in lib_out
+assert all(lib_out["dependencies"][d] == lib["dependencies"][d] for d in lib_out["dependencies"])
 assert "flac" not in lib_out["features"] and "flac" not in lib_out["features"]["default"]
 assert lib_out["package"] == lib["package"]
-assert set(lib_out) == {"package", "features", "lints"}, set(lib_out)
+assert set(lib_out) == {"package", "features", "dependencies", "lints"}, set(lib_out)
 capi, capi_out = load(src / "crates/dsd2pcm-capi/Cargo.toml"), load(out / "crates/dsd2pcm-capi/Cargo.toml")
 assert "flac" in capi["features"] and "flac" not in capi_out["features"]
 del capi["features"]["flac"]
 assert capi_out == capi, (capi_out, capi)
-lock = tomllib.loads((out / "Cargo.lock").read_text())
-v = root["workspace"]["package"]["version"]
-assert [(p["name"], p["version"]) for p in lock["package"]] == [("dsd2pcm", v), ("dsd2pcm-capi", v)]
+assert not (out / "Cargo.lock").exists()
 EOF
+
+fixture pathdep
+sed -i 's/^tempfile = .*$/tempfile = { path = "..\/tempfile" }/' "$work/pathdep/crates/dsd2pcm/Cargo.toml"
+grep -q '^tempfile = { path' "$work/pathdep/crates/dsd2pcm/Cargo.toml" || { echo "::error::fixture pathdep: no edit"; exit 1; }
+expect 1 pathdep "a dependency of dsd2pcm that is not from the registry"
 
 fixture newdep
 sed -i 's/^\[dependencies\]$/&\nlibc = "0.2"/' "$work/newdep/crates/dsd2pcm/Cargo.toml"
