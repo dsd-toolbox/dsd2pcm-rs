@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>dsd2pcm-rs (symbolic)</title>
+  <g fill="none" stroke="#2e3436" stroke-width="1.5" stroke-linejoin="miter">
+    <path d="M2.5 5.5v5M5 5.5v5" stroke-linecap="round"/>
+    <path d="M7 8c1-4.5 2.8-4.5 3.8 0s2.8 4.5 3.7 0" stroke-linecap="round"/>
+  </g>
+</svg>
