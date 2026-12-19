@@ -73,7 +73,7 @@ jobs:
           .github/scripts/check-private-names.sh
   lint:
     needs: [changes]
-    if: ${{ !cancelled() }}
+    if: "${{ !cancelled() }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 45
@@ -82,7 +82,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
-        run: echo "documentation only: this job does not compile or test"
+        run: 'echo "documentation only: this job does not compile or test"'
       - name: Path filter and Miri partition (selftest)
         run: |
           .github/scripts/doc-only-test.sh
@@ -107,7 +107,7 @@ jobs:
         run: python3 -I -B .forgejo/pipeline/selftest_pipeline.py
   filter-tables:
     needs: [changes]
-    if: ${{ !cancelled() }}
+    if: "${{ !cancelled() }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 20
@@ -116,7 +116,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
-        run: echo "documentation only: this job does not compile or test"
+        run: 'echo "documentation only: this job does not compile or test"'
       - name: NumPy (hash-pinned)
         if: needs.changes.outputs.code != 'false'
         run: |
@@ -126,7 +126,7 @@ jobs:
         run: '"$HOME/venv/bin/python" -I tools/filters/design_precise.py --check'
   test-x86_64:
     needs: [changes]
-    if: ${{ !cancelled() }}
+    if: "${{ !cancelled() }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -135,7 +135,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
-        run: echo "documentation only: this job does not compile or test"
+        run: 'echo "documentation only: this job does not compile or test"'
       - name: Tests at every SIMD level
         if: needs.changes.outputs.code != 'false'
         run: .github/scripts/test-simd-levels.sh
@@ -152,7 +152,7 @@ jobs:
         run: cargo test --workspace --locked --release
   test-i686:
     needs: [changes]
-    if: ${{ !cancelled() }}
+    if: "${{ !cancelled() }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -162,7 +162,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
-        run: echo "documentation only: this job does not compile or test"
+        run: 'echo "documentation only: this job does not compile or test"'
       - name: gcc -m32 links
         if: needs.changes.outputs.code != 'false'
         run: |
@@ -177,7 +177,7 @@ jobs:
           file "target/$TARGET/debug/dsd2pcm" | tee /dev/stderr | grep 'ELF 32-bit.*Intel' >/dev/null
   capi:
     needs: [changes]
-    if: ${{ !cancelled() }}
+    if: "${{ !cancelled() }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
@@ -186,7 +186,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
-        run: echo "documentation only: this job does not compile or test"
+        run: 'echo "documentation only: this job does not compile or test"'
       - name: Header and C tests, also under the sanitizers
         if: needs.changes.outputs.code != 'false'
         env: {ASAN_CC: clang, LEAKLOOP_ITERATIONS: "100"}
@@ -204,7 +204,7 @@ jobs:
           echo "the check catches a library built with the flac feature"
   capi-src:
     needs: [changes]
-    if: ${{ !cancelled() }}
+    if: "${{ !cancelled() }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 30
@@ -213,7 +213,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
-        run: echo "documentation only: this job does not compile or test"
+        run: 'echo "documentation only: this job does not compile or test"'
       - if: needs.changes.outputs.code != 'false'
         run: .github/scripts/capi-src-manifests-test.sh
       - name: Make the archive and check it (offline build; needs unshare -rn)
@@ -224,7 +224,7 @@ jobs:
           .github/scripts/check-capi-src.sh "$HOME"/dist/libdsd2pcm-*-src.tar.gz
   msrv:
     needs: [changes]
-    if: ${{ !cancelled() }}
+    if: "${{ !cancelled() }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 45
@@ -233,7 +233,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
-        run: echo "documentation only: this job does not compile or test"
+        run: 'echo "documentation only: this job does not compile or test"'
       - name: rust-version from Cargo.toml
         if: needs.changes.outputs.code != 'false'
         run: |
@@ -256,7 +256,7 @@ jobs:
           .github/scripts/check-capi-src.sh "$HOME"/dist/libdsd2pcm-*-src.tar.gz
   deny:
     needs: [changes]
-    if: ${{ !cancelled() }}
+    if: "${{ !cancelled() }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 20
@@ -265,7 +265,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
-        run: echo "documentation only: this job does not compile or test"
+        run: 'echo "documentation only: this job does not compile or test"'
       - if: needs.changes.outputs.code != 'false'
         run: |
           git config --global --add safe.directory "$PWD"
@@ -280,7 +280,7 @@ jobs:
     needs: [changes]
     # Not a required check. Skipped on a documentation-only pull request. If `changes` fails, code is
     # not "false", so the smoke runs.
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: "${{ !cancelled() && needs.changes.outputs.code != 'false' }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 20
@@ -296,7 +296,7 @@ jobs:
     needs: [changes]
     # The ID3 parser and the decimator dispatch. The full parts run on GitHub (sanitizers.yml)
     # and in the candidate gate.
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: "${{ !cancelled() && needs.changes.outputs.code != 'false' }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 15
