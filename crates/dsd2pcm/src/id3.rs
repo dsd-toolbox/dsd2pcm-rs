@@ -215,13 +215,16 @@ pub fn read_frames(tag: &[u8]) -> Vec<Frame> {
                 None => return out,
             }
         } else {
-            // Summed in u64 and checked, so a size near 2^32 cannot wrap on a 32-bit target.
-            let n = sz.iter().fold(0u64, |a, &x| (a << 8) | u64::from(x)) + 4;
+            // Done in u64 so a size near 2^32 cannot wrap on 32-bit targets.
+            let n = 4 + u64::from(u32::from_be_bytes([sz[0], sz[1], sz[2], sz[3]]));
             match usize::try_from(n) {
-                Ok(n) if n <= body.len() => n,
-                _ => return out,
+                Ok(n) => n,
+                Err(_) => return out,
             }
         };
+        if n > body.len() {
+            return out;
+        }
         at = n;
     }
     let (idlen, hdr) = if version == 2 { (3, 6) } else { (4, 10) };
@@ -369,17 +372,6 @@ pub fn write_v24_utf8(tags: &[(String, String)]) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn v23_extended_header_size_near_u32_max_gives_no_frames() {
-        for sz in [[0xFF; 4], [0xFF, 0xFF, 0xFF, 0xFC], [0, 0, 0xFF, 0xFF]] {
-            // ID3v2.3, extended-header flag, tag size 20 (synchsafe), then the size bytes.
-            let mut tag = b"ID3\x03\0\x40\0\0\0\x14".to_vec();
-            tag.extend_from_slice(&sz);
-            tag.extend_from_slice(&[0; 16]);
-            assert!(read_frames(&tag).is_empty());
-        }
-    }
-
     fn pairs() -> Vec<(String, String)> {
         vec![
             ("Title".into(), "Fire and Water".into()),
@@ -478,6 +470,16 @@ mod tests {
             t = good.clone();
             t[n] ^= 0xFF;
             let _ = read_frames(&t);
+        }
+    }
+
+    #[test]
+    fn v23_extended_header_size_near_u32_max_gives_no_frames() {
+        for sz in [[0xFF; 4], [0xFF, 0xFF, 0xFF, 0xFC], [0x80, 0, 0, 0]] {
+            let mut t = b"ID3\x03\x00\x40\x00\x00\x00\x20".to_vec();
+            t.extend_from_slice(&sz);
+            t.resize(10 + 32, 0);
+            assert!(read_frames(&t).is_empty());
         }
     }
 }

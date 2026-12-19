@@ -164,10 +164,10 @@ fn put(dir: &str, name: &str, bytes: &[u8]) {
 }
 
 fn main() {
-    // ID3v2.3 with the extended-header flag and a size of 0xFFFFFFFF (overflows on 32 bits).
-    let mut id3 = b"ID3\x03\0\x40\0\0\0\x14\xFF\xFF\xFF\xFF".to_vec();
-    id3.extend_from_slice(&[0; 16]);
-    put("id3_read", "v23-ext-size-max", &id3);
+    let mut ext = b"ID3\x03\x00\x40\x00\x00\x00\x20".to_vec();
+    ext.extend_from_slice(&[0xFF; 4]);
+    ext.resize(10 + 32, 0);
+    put("id3_read", "v23-ext-header-size-ffffffff", &ext);
     put("dsf_read", "mono-dsd64", &dsf(1, 40, 2_822_400, 0, None));
     put(
         "dsf_read",
