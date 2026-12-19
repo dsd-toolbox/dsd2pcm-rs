@@ -10,7 +10,7 @@ and no undefined behaviour or data races. These checks cover that, on Linux.
 |---|---|---|
 | Soak test, short (1000 iterations), and its leak self-test | `crates/dsd2pcm/tests/soak.rs`, `ci.yml` (x86_64, aarch64) | every pull request and push |
 | C leak loop under AddressSanitizer, LeakSanitizer and UBSan | `crates/dsd2pcm-capi/tests/leakloop.c`, `ci.yml` (C library) | every pull request and push |
-| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml` (miri (capi), miri (core-lib), miri (core-containers), miri (core-flac-frames)) | a pull request that touches code these checks cover (see [Lab CI](lab-ci.md)), nightly on `main`, weekly, by hand |
+| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml` (miri (capi), miri (core-lib), miri (core-containers), miri (core-flac-frames)) | every pull request on GitHub (the lab runs them as described in [Lab CI](lab-ci.md)), nightly on `main`, weekly, by hand |
 | ThreadSanitizer: threaded whole-file path, frame runs, soak, C interface | `sanitizers.yml` (tsan) | weekly, by hand |
 | Heap-flat, exact, with its positive control (a leak must fail it) | `crates/dsd2pcm/tests/heap_flat.rs`, `cargo test` | every pull request and push; by hand with `HEAP_FLAT_CONVERSIONS=100` before a release |
 | Soak test, one hour | by hand, before a release | results below |
@@ -187,7 +187,7 @@ are left out, each with its reason: `#[cfg_attr(miri, ignore = "...")]` in the t
 `--skip` in `.github/scripts/miri-core.sh` for the library's kernel proofs and one
 integration test.
 
-`sanitizers.yml` runs them on a pull request that touches code they cover (the list is in [Lab CI](lab-ci.md)), nightly on `main`, in the release candidate gate and every
+`sanitizers.yml` runs them on every pull request (the lab's selection is in [Lab CI](lab-ci.md)), nightly on `main`, in the release candidate gate and every
 week, as the jobs `miri (capi)`, `miri
 (core-lib)`, `miri (core-containers)` and `miri (core-flac-frames)`, side by side. `.github/scripts/miri-core.sh PART` (`lib`, `containers`, `flac-frames`, or no
 argument for all three) runs one part and prints how long each step took. The whole core
