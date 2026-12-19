@@ -289,7 +289,13 @@ fn exact() {
 }
 
 fn hostile(name: &str) {
-    std::panic::set_hook(Box::new(|_| {}));
+    // keep the first few panic messages: they go to the report
+    let seen = std::sync::atomic::AtomicUsize::new(0);
+    std::panic::set_hook(Box::new(move |info| {
+        if seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3 {
+            println!("panic: {info}");
+        }
+    }));
     let cases = corpus();
     let mut rng = Rng(0xD1B5_4A32_D192_ED03);
     let (mut runs, mut panics, mut errs, mut oks, mut max_out) = (0usize, 0usize, 0usize, 0usize, 0usize);
