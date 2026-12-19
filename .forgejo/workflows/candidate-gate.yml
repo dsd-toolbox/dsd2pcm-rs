@@ -107,7 +107,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")] if rid else []
           except Exception as e:
               print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
@@ -167,7 +167,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")] if rid else []
           except Exception as e:
               print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
@@ -240,7 +240,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")] if rid else []
           except Exception as e:
               print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
