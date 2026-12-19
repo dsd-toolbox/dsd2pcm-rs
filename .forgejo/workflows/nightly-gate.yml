@@ -19,3 +19,36 @@ jobs:
           set -eu
           curl -fsS -H "Authorization: token $TOKEN" -o /tmp/nightly_gate.py "$API/repos/$REPO/raw/.forgejo/pipeline/nightly_gate.py?ref=main"
           python3 -I -B /tmp/nightly_gate.py run "$API" "$REPO" main
+  # ARM is advisory (owner decision 19 Dec 2026) but must get done: a release candidate with no `candidate-gate / arm` status after 48 h is a lab anomaly.
+  arm-watch:
+    runs-on: lab-container
+    timeout-minutes: 10
+    steps:
+      - name: candidates without an ARM result after 48 h
+        env:
+          TOKEN: ${{ secrets.BOT_TOKEN }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, time, urllib.request
+          api, repo, tok = os.environ["API"], os.environ["REPO"], os.environ["TOKEN"]
+          def call(method, path, data=None):
+              r = urllib.request.Request(api + "/repos/" + repo + path, method=method, headers={"Authorization": "token " + tok, "Content-Type": "application/json"},
+                                         data=json.dumps(data).encode() if data is not None else None)
+              return json.load(urllib.request.urlopen(r))
+          now = time.time()
+          tags = [t for t in call("GET", "/tags?limit=3&page=1") if "-rc" in t["name"]]
+          issues = call("GET", "/issues?state=open&type=issues&limit=50&page=1")
+          for t in tags:
+              sha = t["commit"]["sha"]
+              age_h = (now - time.mktime(time.strptime(t["commit"]["created"][:19], "%Y-%m-%dT%H:%M:%S"))) / 3600
+              st = call("GET", "/commits/%s/statuses?limit=50&page=1" % sha)
+              if age_h < 48 or any(s["context"] == "candidate-gate / arm" for s in st):
+                  continue
+              title = "Lab anomaly: no ARM result for %s after 48 h" % t["name"]
+              if any(i["title"] == title for i in issues):
+                  continue
+              ids = [l["id"] for l in call("GET", "/labels?limit=100&page=1") if l["name"] in ("lab", "agent: go")]
+              print("issue", call("POST", "/issues", {"title": title, "body": "The candidate %s (%s) has no `candidate-gate / arm` status 48 h after the tag. ARM is advisory but must get done (owner decision 19 Dec 2026). Check the lab-arm64 runner (judy) and the arm-* jobs of the candidate-gate run." % (t["name"], sha), "labels": ids})["number"])
+          PY
