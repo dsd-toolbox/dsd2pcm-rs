@@ -300,15 +300,15 @@ def file_issue(api, repo, token, branch, run, kind):
     print("issue filed", made["number"])
 
 
-KNOWN_AGE = 7 * 86400   # a verdict on this very commit counts for a week; after that the nightly runs again
+KNOWN_AGE = 36 * 3600   # a verdict on this very commit counts for 36 h: the next night skips, the one after runs again (a lab fault or fix on an unchanged tip is seen within two nights)
 
 
 def known_verdict(runs, sha, now, max_age=KNOWN_AGE, workflow=WORKFLOW):
     """The newest finished run of the candidate gate on commit `sha` (any trigger: nightly, release candidate tag, by hand), not older than `max_age`.
-    -> 'pass', 'fail' or None (no such run, or it is still going). Pure. Same commit, same checks: a second run of it only repeats the answer."""
+    -> 'pass', 'fail' or None (no such run, still going, cancelled or skipped). Pure. Same commit, same checks: a second run of it only repeats the answer."""
     best = None
     for r in runs or []:
-        if not isinstance(r, dict) or not isinstance(r.get("id"), int) or r.get("commit_sha") != sha:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), int) or (r.get("commit_sha") or r.get("head_sha")) != sha:
             continue
         if not (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow)):
             continue
@@ -319,6 +319,8 @@ def known_verdict(runs, sha, now, max_age=KNOWN_AGE, workflow=WORKFLOW):
     t = _epoch(best.get("created") or best.get("started") or best.get("created_at"))
     if t is None or now - t > max_age:  # an unreadable time is not known: the age bound is what makes a stale answer run again
         return None
+    if (best.get("conclusion") or best.get("status")) in ("cancelled", "canceled", "skipped"):
+        return None  # the gate never answered for this commit
     return outcome(best)
 
 
