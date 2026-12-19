@@ -11,7 +11,7 @@ Measurement harness for the decision to move the `flac` feature from `claxon` to
 
 Decoders: `claxon` 0.4.3, `flac-codec` 1.3.3, `symphonia` 0.5 (FLAC only, measurement only: MPL-2.0).
 
-## Result of the first run (flac-codec 1.3.3, rustc 1.100, one lab runner)
+## Result of the first run (flac-codec 1.3.3, rustc 1.100, one CI runner)
 
 - **Exact:** 45 files (6 depths 8 to 32 bit, 1 to 8 channels, 8 to 384 kHz, block sizes 16, 17,
   1000, 4608 and the encoder's default, STREAMINFO with total 0, the repository's fixtures). `flac-codec` decodes
