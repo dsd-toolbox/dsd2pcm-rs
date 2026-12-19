@@ -1,6 +1,6 @@
 name: nightly-gate
 # Standing full gate (docs/pipeline-products.md, "Nightly gate", devsys issue 364): starts candidate-gate.yml on the default branch every night,
-# waits for it and files "Nightly candidate gate red" (label agent: go) when it is red. 7 4 * * * is staggered per product. Not a pull request status.
+# waits for it and files "Nightly candidate gate red" (for the product's developer) when it is red. 7 4 * * * is staggered per product. Not a pull request status.
 on:
   schedule:
     - cron: '7 4 * * *'

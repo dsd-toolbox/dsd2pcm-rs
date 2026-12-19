@@ -29,10 +29,10 @@ aarch64 job never holds up the first step.
 
 The Linux aarch64 files are part of the release (ARM restored 2026-12-18). The candidate gate runs the ARM
 check natively on lab ARM hardware (`arm-test`, `arm-capi`, `arm-musl`), but ARM is advisory (owner decision
-2026-12-19: "arm testing is slow, it does not hold up a release. But it gets done."). The ARM board is slow and
+2026-12-19: ARM testing is slow, so it does not hold up a release, but it still gets done). The ARM board is slow and
 runs one job at a time, so it must not set the release pace: `candidate-gate / verdict` is posted when the
 x86 jobs finish, and the ARM chain posts its own status `candidate-gate / arm` for the same commit. Results are
-still required and tracked: a red ARM result opens an issue (label `agent: go`) with the failing job and log,
+still required and tracked: a red ARM result opens an issue (for the product's developer) with the failing job and log,
 and a candidate with no ARM status 48 hours after its tag raises a lab anomaly (the `arm-watch` job of
 `nightly-gate.yml`). The release notes say "ARM: tested on hardware" only when the ARM status of that exact
 commit is green; otherwise "ARM: test pending" or "ARM: known issue #N".

@@ -4,9 +4,9 @@
 # posts the commit status of that name.
 # The ARM check (arm-test, arm-capi, arm-musl) runs natively on the lab ARM runner (label lab-arm64), one job at
 # a time (needs: chain, after the x86 jobs have finished so the board is never loaded with other work of this gate).
-# ARM is ADVISORY (owner decision 19 Dec 2026: "arm testing is slow, it does not hold up a release. But it gets done."): the verdict does not
+# ARM is ADVISORY (owner decision 19 Dec 2026: ARM testing is slow, so it does not hold up a release, but it still gets done): the verdict does not
 # wait for it and is posted when the x86 jobs finish. The ARM chain posts its own status `candidate-gate / arm` (job arm-report) for the
-# same commit; a red result opens an issue (label agent: go) and the nightly-gate arm-watch raises a lab anomaly when a candidate has no
+# same commit; a red result opens an issue (for the product's developer) and the nightly-gate arm-watch raises a lab anomaly when a candidate has no
 # ARM status after 48 h. Release notes say "ARM: tested on hardware" only when that status is green (docs/release.md, Linux aarch64 files).
 # Not run here: macOS and Windows legs (GitHub),
 # item 6 (real-file corpus: the library is not on the runners), item 9's by-hand walk through every
