@@ -104,7 +104,7 @@ jobs:
                       break
               red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
           except Exception as e:
-              print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
+              print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
           if red:
               print(f"STOPPED EARLY: the gate is already red (first red job: {red[0]}). This job did not run and counts as failed, not passed.", file=sys.stderr)
@@ -164,7 +164,7 @@ jobs:
                       break
               red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
           except Exception as e:
-              print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
+              print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
           if red:
               print(f"STOPPED EARLY: the gate is already red (first red job: {red[0]}). This job did not run and counts as failed, not passed.", file=sys.stderr)
@@ -222,7 +222,7 @@ jobs:
                       break
               red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
           except Exception as e:
-              print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
+              print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
           if red:
               print(f"STOPPED EARLY: the gate is already red (first red job: {red[0]}). This job did not run and counts as failed, not passed.", file=sys.stderr)
@@ -593,7 +593,10 @@ jobs:
           for n in $NAMES; do
             r=$1; shift; v=$(printf "%s\n" "$STOPPED" | sed -n "s/^ *$n=//p")
             if [ -n "$v" ]; then echo "$n: not run, stopped early (the gate was already red at $v)"; early="$early $n"; first=${first:-$v}; state=failure
-            else echo "$n: $r"; [ "$r" = success ] || { state=failure; red="$red $n($r)"; }; fi
+            else
+              if [ "$r" = skipped ]; then echo "$n: skipped (not started because a job it needs failed)"; else echo "$n: $r"; fi
+              [ "$r" = success ] || { state=failure; red="$red $n($r)"; }
+            fi
           done
           [ "$state" = success ] || echo "FAILED:$red; NOT RUN (stopped early):${early:- none}; first red job seen by a stopped job: ${first:-none}"
           desc=""; [ "$state" = success ] || desc=$(printf " (red:%s; not run:%s)" "$red" "${early:- none}" | cut -c1-200 | sed "s/[^A-Za-z0-9 ()_:;,.-]//g")
