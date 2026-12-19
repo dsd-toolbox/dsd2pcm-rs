@@ -90,6 +90,8 @@ pub enum ArgumentKind {
     Buffer,
     /// An output path that cannot be written: a directory, a device, the input itself.
     Output,
+    /// A tag key or value that cannot be written (empty key, NUL character, too large).
+    Tag,
 }
 
 macro_rules! detail {

@@ -477,8 +477,6 @@ impl<R: Read + Seek> FlacReader<R> {
     }
 }
 
-impl<R: Read + Seek> crate::io::sealed::Sealed for FlacReader<R> {}
-
 impl<R: Read + Seek> PcmRead for FlacReader<R> {
     fn info(&self) -> PcmInfo {
         self.info

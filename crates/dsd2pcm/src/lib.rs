@@ -10,6 +10,8 @@
 //!   150 dB stopbands, exact integer arithmetic), scarletbook-pcm's ([`Filter::Fast`], lower
 //!   CPU, lower quality, byte-identical to scarletbook-pcm 0.7.0) or pysacd's
 //!   ([`Filter::Pysacd`], 88.2 and 176.4 kHz, dithered).
+//! - [`aiff`], [`id3`], [`file`] (ranged reads), [`channels`] (the one channel-layout table) and
+//!   [`quantize`]: the rest of the toolbox's container code.
 //! - [`convert`]: whole-file conversion.
 //! - [`frames`]: Super Audio CD frame runs (with neighbour frames) to PCM, with the
 //!   interface of scarletbook-pcm 0.7.0's `Converter`, single-threaded per call.
@@ -24,16 +26,21 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod aiff;
+pub mod channels;
 pub mod convert;
 pub mod decimator;
 pub mod dff;
 pub mod dsf;
 pub mod error;
+pub mod file;
 pub mod filters;
 #[cfg(feature = "flac")]
 pub mod flac;
 pub mod frames;
+pub mod id3;
 pub mod io;
+pub mod quantize;
 pub mod wav;
 
 pub use convert::{

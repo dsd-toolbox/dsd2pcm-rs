@@ -146,12 +146,6 @@ impl PcmInfo {
     }
 }
 
-pub(crate) mod sealed {
-    /// Keeps [`super::DsdWrite`] and [`super::PcmRead`] implemented in this crate only, so
-    /// methods can be added to them in minor versions.
-    pub trait Sealed {}
-}
-
 /// A source of DSD data.
 pub trait DsdRead {
     /// Stream description.
@@ -186,8 +180,9 @@ pub trait DsdRead {
     }
 }
 
-/// A sink for DSD data: the DSF and DFF writers. Sealed: implemented in this crate only.
-pub trait DsdWrite: sealed::Sealed {
+/// A sink for DSD data: the DSF and DFF writers, or your own. (Open since 0.3.0; methods
+/// added later get default bodies.)
+pub trait DsdWrite {
     /// Writes the same number of MSB-first bytes for every channel.
     fn write_bytes(&mut self, data: &[Vec<u8>]) -> Result<()>;
     /// Writes trailing structures and fixes up header sizes. `samples` is the exact
@@ -196,8 +191,8 @@ pub trait DsdWrite: sealed::Sealed {
 }
 
 /// A source of PCM data, normalised so that digital full scale is +-1.0: the WAV and FLAC
-/// readers. Sealed: implemented in this crate only.
-pub trait PcmRead: sealed::Sealed {
+/// readers, or your own. (Open since 0.3.0; methods added later get default bodies.)
+pub trait PcmRead {
     /// Stream description.
     fn info(&self) -> PcmInfo;
     /// Appends up to `max_frames` frames to `out[ch]`. Returns frames appended; 0 = end.

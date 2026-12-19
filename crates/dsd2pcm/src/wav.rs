@@ -1,5 +1,8 @@
 //! WAV (RIFF/WAVE) reader and a small writer.
 //!
+//! The reader also accepts RF64 (EBU Tech 3306), and the writer writes it on request
+//! ([`WavOptions::with_rf64`]).
+//!
 //! The reader accepts PCM integer samples of 16, 24 or 32 bits and IEEE float samples of 32
 //! or 64 bits, in plain or `WAVE_FORMAT_EXTENSIBLE` form, 1 to 6 channels. Samples are
 //! returned as `f64` with digital full scale at +-1.0; non-finite float samples read as 0.
@@ -99,12 +102,16 @@ impl<R: Read + Seek> WavReader<R> {
         let file_len = r.seek(SeekFrom::End(0))?;
         r.seek(SeekFrom::Start(0))?;
         let hdr: [u8; 12] = read_exact_arr(&mut r)?;
-        if &hdr[0..4] != b"RIFF" || &hdr[8..12] != b"WAVE" {
+        let rf64 = &hdr[0..4] == b"RF64";
+        if (&hdr[0..4] != b"RIFF" && !rf64) || &hdr[8..12] != b"WAVE" {
             return format_err(
                 FormatErrorKind::NotRecognised,
                 "not a WAV file (no RIFF/WAVE header)",
             );
         }
+        // RF64 (EBU Tech 3306): the 64-bit size of the `data` chunk, from `ds64`, which
+        // stands in for a `data` size of 0xFFFFFFFF.
+        let mut ds64_data: Option<u64> = None;
         let mut pos = 12u64;
         let mut fmt: Option<(WavFormat, u16, u32, Option<u32>)> = None;
         let mut chunks = 0;
@@ -123,6 +130,16 @@ impl<R: Read + Seek> WavReader<R> {
             let size = u64::from(le_u32(&ck, 4));
             let body = pos + 8;
             match &ck[0..4] {
+                b"ds64" if rf64 => {
+                    if size < 28 || body + size > file_len {
+                        return format_err(
+                            FormatErrorKind::Malformed,
+                            "RF64 'ds64' chunk is invalid",
+                        );
+                    }
+                    let d: [u8; 16] = read_exact_arr(&mut r)?;
+                    ds64_data = Some(crate::io::le_u64(&d, 8));
+                }
                 b"fmt " => {
                     if !(16..=1024).contains(&size) || body + size > file_len {
                         return format_err(
@@ -203,6 +220,10 @@ impl<R: Read + Seek> WavReader<R> {
                             FormatErrorKind::Malformed,
                             "WAV 'data' chunk before 'fmt '",
                         );
+                    };
+                    let size = match ds64_data {
+                        Some(n) if size == 0xFFFF_FFFF => n,
+                        _ => size,
                     };
                     // Streamed files and some encoders past 4 GiB leave a placeholder
                     // size of 0 or 0xFFFFFFFF; the samples then run to the end of the file.
@@ -331,8 +352,6 @@ fn sample(format: WavFormat, b: &[u8]) -> f64 {
     }
 }
 
-impl<R: Read + Seek> crate::io::sealed::Sealed for WavReader<R> {}
-
 impl<R: Read + Seek> PcmRead for WavReader<R> {
     fn info(&self) -> PcmInfo {
         self.info
@@ -367,13 +386,70 @@ impl<R: Read + Seek> PcmRead for WavReader<R> {
     }
 }
 
+/// How the `fmt ` chunk of a written file is laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum HeaderStyle {
+    /// The default: mono and stereo 16-bit get a 16-byte `fmt `; everything else gets
+    /// `WAVE_FORMAT_EXTENSIBLE` with a channel mask.
+    #[default]
+    Extensible,
+    /// The plain `WAVEFORMATEX` form for every file: a 16-byte `fmt ` chunk for integer
+    /// samples, and for floats an 18-byte one (`cbSize` 0) followed by a `fact` chunk with
+    /// the frame count, as libsndfile and the Python `soundfile` write them. No channel
+    /// mask; combining it with one is an error.
+    Plain,
+}
+
+/// Settings for [`WavWriter::with_options`]. New fields may be added in minor versions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WavOptions {
+    /// The `fmt ` layout.
+    pub style: HeaderStyle,
+    /// The speakers of the channels as a channel mask ([`WavWriter::with_channel_mask`]);
+    /// `None` is the mask of the channel count ([`channel_mask`]).
+    pub mask: Option<u32>,
+    /// Reserve a `JUNK` chunk after the `RIFF` header and turn the file into RF64 (EBU Tech
+    /// 3306: `RF64` form, `ds64` chunk, sizes of 0xFFFFFFFF) when it grows past the 32-bit
+    /// size limit; smaller files stay plain RIFF, with the `JUNK` chunk in place. Without
+    /// it a file past 4 GiB is refused. The samples start 36 bytes later than without it.
+    pub rf64: bool,
+}
+
+impl WavOptions {
+    /// The defaults: [`HeaderStyle::Extensible`], the count's mask, no RF64.
+    pub fn new() -> WavOptions {
+        WavOptions::default()
+    }
+
+    /// [`WavOptions::style`] set to `style`.
+    pub fn with_style(mut self, style: HeaderStyle) -> WavOptions {
+        self.style = style;
+        self
+    }
+
+    /// [`WavOptions::mask`] set to `mask`.
+    pub fn with_mask(mut self, mask: u32) -> WavOptions {
+        self.mask = Some(mask);
+        self
+    }
+
+    /// [`WavOptions::rf64`] set to `on`.
+    pub fn with_rf64(mut self, on: bool) -> WavOptions {
+        self.rf64 = on;
+        self
+    }
+}
+
 /// WAV writer for interleaved sample bytes already in the target encoding.
 ///
-/// Mono and stereo 16-bit files get a 16-byte `fmt ` chunk (format tag 1). Everything else
-/// (more than 16 bits, floats, more than two channels, or a channel mask other than the
-/// count's) gets `WAVE_FORMAT_EXTENSIBLE`, as Microsoft's WAVE rules require, with the PCM
-/// or IEEE-float subtype and the channel mask of the channel count ([`channel_mask`]) or
-/// the one given to [`WavWriter::with_channel_mask`]. Samples start at
+/// By default ([`HeaderStyle::Extensible`]) mono and stereo 16-bit files get a 16-byte `fmt `
+/// chunk (format tag 1). Everything else (more than 16 bits, floats, more than two channels,
+/// or a channel mask other than the count's) gets `WAVE_FORMAT_EXTENSIBLE`, as Microsoft's
+/// WAVE rules require, with the PCM or IEEE-float subtype and the channel mask of the
+/// channel count ([`channel_mask`]) or the one given to [`WavWriter::with_channel_mask`].
+/// [`WavOptions`] selects the plain style and RF64. Samples start at
 /// [`WavWriter::data_offset`].
 #[derive(Debug)]
 pub struct WavWriter<W: Write + Seek> {
@@ -381,6 +457,11 @@ pub struct WavWriter<W: Write + Seek> {
     data_len: u64,
     /// Offset of the data chunk's size field.
     size_at: u64,
+    /// Offset of the `JUNK` chunk's header, when RF64 is allowed.
+    junk_at: Option<u64>,
+    /// Offset of the `fact` chunk's frame count, in the plain style with floats.
+    fact_at: Option<u64>,
+    frame_bytes: u64,
     finished: bool,
 }
 
@@ -405,32 +486,41 @@ const SUBTYPE_TAIL: [u8; 14] = [
 /// The `WAVE_FORMAT_EXTENSIBLE` channel mask for `channels` channels in SACD order:
 /// mono FC; stereo FL FR; 3 FL FR FC; 4 FL FR BL BR; 5 FL FR FC BL BR; 6 FL FR FC LFE BL BR.
 pub fn channel_mask(channels: u16) -> u32 {
-    match channels {
-        1 => 0x4,
-        2 => 0x3,
-        3 => 0x7,
-        4 => 0x33,
-        5 => 0x37,
-        6 => 0x3F,
-        _ => 0,
-    }
+    crate::channels::count_mask(channels)
 }
 
 impl<W: Write + Seek> WavWriter<W> {
     /// Starts a WAV file, with the channel mask of the channel count ([`channel_mask`]).
     pub fn new(w: W, format: WavFormat, channels: u16, rate: u32) -> Result<Self> {
-        Self::with_channel_mask(w, format, channels, rate, channel_mask(channels))
+        Self::with_options(w, format, channels, rate, &WavOptions::new())
     }
 
     /// Starts a WAV file whose channels are the speakers of `mask` (the
     /// `WAVE_FORMAT_EXTENSIBLE` bits, the channels in the order of the bits). `mask` must
     /// have one bit per channel, or be 0 (no speaker assignment).
     pub fn with_channel_mask(
-        mut w: W,
+        w: W,
         format: WavFormat,
         channels: u16,
         rate: u32,
         mask: u32,
+    ) -> Result<Self> {
+        Self::with_options(
+            w,
+            format,
+            channels,
+            rate,
+            &WavOptions::new().with_mask(mask),
+        )
+    }
+
+    /// Starts a WAV file with `options` ([`WavOptions`]).
+    pub fn with_options(
+        mut w: W,
+        format: WavFormat,
+        channels: u16,
+        rate: u32,
+        options: &WavOptions,
     ) -> Result<Self> {
         if !(1..=6).contains(&channels) || rate == 0 {
             return Err(crate::Error::invalid(
@@ -438,10 +528,18 @@ impl<W: Write + Seek> WavWriter<W> {
                 "WAV writer: 1..6 channels, rate > 0",
             ));
         }
+        let plain = options.style == HeaderStyle::Plain;
+        let mask = options.mask.unwrap_or_else(|| channel_mask(channels));
         if mask != 0 && mask.count_ones() != u32::from(channels) {
             return Err(crate::Error::invalid(
                 ArgumentKind::Channels,
                 format!("WAV writer: channel mask {mask:#x} does not have {channels} speakers"),
+            ));
+        }
+        if plain && options.mask.is_some() {
+            return Err(crate::Error::invalid(
+                ArgumentKind::Channels,
+                "WAV writer: the plain header style has no channel mask",
             ));
         }
         let bs = format.bytes() as u16;
@@ -451,12 +549,31 @@ impl<W: Write + Seek> WavWriter<W> {
                 crate::Error::invalid(ArgumentKind::Rate, "WAV writer: rate too high")
             })?;
         let code: u16 = if format.is_float() { 3 } else { 1 };
-        let extensible = header_len(format, channels) == 68 || mask != channel_mask(channels);
-        let mut h = Vec::with_capacity(68);
+        let extensible =
+            !plain && (header_len(format, channels) == 68 || mask != channel_mask(channels));
+        let mut h = Vec::with_capacity(112);
         h.extend_from_slice(b"RIFF");
         h.extend_from_slice(&0u32.to_le_bytes());
-        h.extend_from_slice(b"WAVEfmt ");
-        h.extend_from_slice(&(if extensible { 40u32 } else { 16 }).to_le_bytes());
+        h.extend_from_slice(b"WAVE");
+        let junk_at = options.rf64.then_some(h.len() as u64);
+        if options.rf64 {
+            // Room for `ds64` (28 bytes): a `JUNK` chunk that RF64 turns into it.
+            h.extend_from_slice(b"JUNK");
+            h.extend_from_slice(&28u32.to_le_bytes());
+            h.extend_from_slice(&[0u8; 28]);
+        }
+        let cb = plain && format.is_float();
+        h.extend_from_slice(b"fmt ");
+        h.extend_from_slice(
+            &(if extensible {
+                40u32
+            } else if cb {
+                18
+            } else {
+                16
+            })
+            .to_le_bytes(),
+        );
         h.extend_from_slice(&(if extensible { 0xFFFEu16 } else { code }).to_le_bytes());
         h.extend_from_slice(&channels.to_le_bytes());
         h.extend_from_slice(&rate.to_le_bytes());
@@ -470,6 +587,14 @@ impl<W: Write + Seek> WavWriter<W> {
             h.extend_from_slice(&code.to_le_bytes());
             h.extend_from_slice(&SUBTYPE_TAIL);
         }
+        let mut fact_at = None;
+        if cb {
+            h.extend_from_slice(&0u16.to_le_bytes());
+            h.extend_from_slice(b"fact");
+            h.extend_from_slice(&4u32.to_le_bytes());
+            fact_at = Some(h.len() as u64);
+            h.extend_from_slice(&0u32.to_le_bytes());
+        }
         h.extend_from_slice(b"data");
         let size_at = h.len() as u64;
         h.extend_from_slice(&0u32.to_le_bytes());
@@ -478,18 +603,26 @@ impl<W: Write + Seek> WavWriter<W> {
             w,
             data_len: 0,
             size_at,
+            junk_at,
+            fact_at,
+            frame_bytes: u64::from(channels) * u64::from(bs),
             finished: false,
         })
     }
 
+    /// The size of the file if it ended after `data_len` bytes of samples.
+    fn riff_size(&self, data_len: u64) -> u64 {
+        self.size_at - 4 + data_len + (data_len & 1)
+    }
+
     /// Appends interleaved sample bytes. Fails, writing nothing, if the data would pass the
-    /// 4 GiB RIFF limit.
+    /// 4 GiB RIFF limit and RF64 was not asked for ([`WavOptions::rf64`]).
     pub fn write_raw(&mut self, bytes: &[u8]) -> Result<()> {
         let data_len = self.data_len + bytes.len() as u64;
-        if self.size_at - 4 + data_len + (data_len & 1) > u64::from(u32::MAX) {
+        if self.junk_at.is_none() && self.riff_size(data_len) > u64::from(u32::MAX) {
             return unsupported(
                 UnsupportedKind::OutputSize,
-                "WAV output over 4 GiB (RF64 is not supported yet)",
+                "WAV output over 4 GiB (ask for RF64 with WavOptions)",
             );
         }
         self.w.write_all(bytes)?;
@@ -497,7 +630,8 @@ impl<W: Write + Seek> WavWriter<W> {
         Ok(())
     }
 
-    /// Patches the chunk sizes. Fails if the data exceeds the 4 GiB RIFF limit.
+    /// Patches the chunk sizes; a file past 4 GiB becomes RF64 if it was asked for, and is
+    /// an error otherwise.
     pub fn finish(&mut self) -> Result<()> {
         if self.finished {
             return Ok(());
@@ -505,24 +639,49 @@ impl<W: Write + Seek> WavWriter<W> {
         if self.data_len % 2 == 1 {
             self.w.write_all(&[0])?;
         }
-        let riff = self.size_at - 4 + self.data_len + (self.data_len & 1);
-        if riff > u64::from(u32::MAX) {
+        let riff = self.riff_size(self.data_len);
+        let frames = self.data_len / self.frame_bytes;
+        if riff <= u64::from(u32::MAX) {
+            self.w.seek(SeekFrom::Start(4))?;
+            self.w.write_all(&(riff as u32).to_le_bytes())?;
+            self.w.seek(SeekFrom::Start(self.size_at))?;
+            self.w.write_all(&(self.data_len as u32).to_le_bytes())?;
+            if let Some(at) = self.fact_at {
+                self.w.seek(SeekFrom::Start(at))?;
+                self.w.write_all(&(frames as u32).to_le_bytes())?;
+            }
+        } else if let Some(junk) = self.junk_at {
+            // RF64: the form and the data chunk say 0xFFFFFFFF; `ds64` has the sizes.
+            self.w.seek(SeekFrom::Start(0))?;
+            self.w.write_all(b"RF64")?;
+            self.w.write_all(&u32::MAX.to_le_bytes())?;
+            self.w.seek(SeekFrom::Start(junk))?;
+            self.w.write_all(b"ds64")?;
+            self.w.write_all(&28u32.to_le_bytes())?;
+            self.w.write_all(&riff.to_le_bytes())?;
+            self.w.write_all(&self.data_len.to_le_bytes())?;
+            self.w.write_all(&frames.to_le_bytes())?;
+            self.w.write_all(&0u32.to_le_bytes())?;
+            self.w.seek(SeekFrom::Start(self.size_at))?;
+            self.w.write_all(&u32::MAX.to_le_bytes())?;
+            if let Some(at) = self.fact_at {
+                self.w.seek(SeekFrom::Start(at))?;
+                self.w.write_all(&u32::MAX.to_le_bytes())?;
+            }
+        } else {
             return unsupported(
                 UnsupportedKind::OutputSize,
-                "WAV output over 4 GiB (RF64 is not supported yet)",
+                "WAV output over 4 GiB (ask for RF64 with WavOptions)",
             );
         }
-        self.w.seek(SeekFrom::Start(4))?;
-        self.w.write_all(&(riff as u32).to_le_bytes())?;
-        self.w.seek(SeekFrom::Start(self.size_at))?;
-        self.w.write_all(&(self.data_len as u32).to_le_bytes())?;
         self.w.seek(SeekFrom::End(0))?;
         self.w.flush()?;
         self.finished = true;
         Ok(())
     }
 
-    /// Offset of the first sample byte in the file (44, or 68 with `WAVE_FORMAT_EXTENSIBLE`).
+    /// Offset of the first sample byte in the file (44, or 68 with `WAVE_FORMAT_EXTENSIBLE`;
+    /// other values with [`WavOptions`]).
     pub fn data_offset(&self) -> u64 {
         self.size_at + 4
     }

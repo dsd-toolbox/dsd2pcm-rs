@@ -75,6 +75,18 @@ pub struct DffReader<R> {
     done: u64,
 }
 
+impl<R> DffReader<R> {
+    /// Where the audio starts, for [`crate::file::DsdFile`].
+    pub(crate) fn data_start(&self) -> u64 {
+        self.pos
+    }
+
+    /// The reader's source.
+    pub(crate) fn into_inner(self) -> R {
+        self.r
+    }
+}
+
 impl<R: Read + Seek> DffReader<R> {
     /// Parses the headers and positions the reader at the first audio byte.
     pub fn new(r: R) -> Result<Self> {
@@ -517,8 +529,6 @@ impl<W: Write + Seek> DffWriter<W> {
         self.w
     }
 }
-
-impl<W: Write + Seek> crate::io::sealed::Sealed for DffWriter<W> {}
 
 impl<W: Write + Seek> DsdWrite for DffWriter<W> {
     fn write_bytes(&mut self, data: &[Vec<u8>]) -> Result<()> {
