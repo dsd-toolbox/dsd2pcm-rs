@@ -42,6 +42,10 @@ jobs:
             grep -q '^wait ' /tmp/out || exit 0
             sleep 60
           done
+          # Waiting only for the mirror (the commit is not on public main: the product's mirror switch is off or behind) is the owner's switch, not a fault of
+          # this repository: end green, say so, and the daily run goes on. The text is only for that case: a `github-checks` status from another account reads
+          # differently and ends red, and so does an absent status after 2 days of mirror silence, counted from the oldest unmirrored commit, not the tip (issue 2153). Any other wait that ran out ends red so the run is seen (devsys issue 2145).
+          if grep -q 'the commit is not on public main yet' /tmp/out; then echo "still waiting for the mirror after 285 minutes; the daily run continues"; exit 0; fi
           # the wait ran out: end red so the run is seen; the daily run or a manual run goes on
           echo "still waiting after 285 minutes; the daily run or a manual run continues"
           exit 1
