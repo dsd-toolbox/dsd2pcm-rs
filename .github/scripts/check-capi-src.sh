@@ -101,7 +101,10 @@ else
     (cd "$src" && "${build[@]}")
 fi
 # Cargo leaves its lock files there (.package-cache, .global-cache); nothing else.
-[[ ! -e "$CARGO_HOME/registry" && ! -e "$CARGO_HOME/git" ]] || { ls -AR "$CARGO_HOME"; fail "the build fetched into CARGO_HOME"; }
+# Newer Cargo also makes an empty registry/ with a CACHEDIR.TAG, with no source replacement involved: only files
+# besides that tag, or a git/ directory, mean the build fetched something.
+fetched=$(find "$CARGO_HOME/registry" "$CARGO_HOME/git" -type f ! -name CACHEDIR.TAG 2> /dev/null | head -n 1)
+[[ -z $fetched && ! -e "$CARGO_HOME/git" ]] || { ls -AR "$CARGO_HOME"; fail "the build fetched into CARGO_HOME"; }
 rel="$src/target/release"
 
 echo "== examples/minimal.c"
