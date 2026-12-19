@@ -190,7 +190,7 @@ commit SHA; checkouts keep no credentials.
    `tests (i686-linux)`, `tests (aarch64-macos)`, `tests (x86_64-windows)`, `C library`,
    `msrv`, `cargo-deny`, `zizmor`, `analyze (rust)`, `analyze (actions)`, `miri (capi)`,
    `miri (core-lib)`, `miri (core-containers)`, `miri (core-flac-frames)` (the Miri jobs run
-   on every pull request and passed on `main` on 16 December 2026). `fuzz` is not
+   on every pull request and passed on `main` on 2026-12-16). `fuzz` is not
    required (a fuzzer can find an old bug in any run).
 4. **Actions settings**: workflow permissions "Read repository contents" (the default for new
    repositories); "Allow GitHub Actions to create and approve pull requests" off.
