@@ -6,13 +6,13 @@ Before every push run `make check`: format, clippy, the docs build (warnings are
 syntax check of the shell scripts and the fast unit tests, quiet when green
 (`.github/scripts/check.sh`). CI's `fmt + clippy + docs` job runs the same command.
 
-CI (`.github/workflows`) runs fmt, clippy, the docs build and the tests on Linux (x86_64,
-aarch64, i686), macOS (arm64) and Windows (x86_64), the tests once per SIMD level the CPU
-has, plus a short soak test, the C tests under AddressSanitizer and LeakSanitizer, the
-minimum Rust version, cargo-deny, a fuzz smoke test, CodeQL, zizmor and the check that
-the precise filter's tables are what `tools/filters/design_precise.py --check` generates; Miri and
-ThreadSanitizer run weekly ([testing.md](testing.md)). The speed workflow (`bench.yml`, by
-hand only) is described in [docs/performance.md](performance.md).
+Which check runs on the lab before a merge, which runs on GitHub after the commit is on the
+default branch and nightly, and the rule for adding a job, are in [CI](ci.md). In short: the lab
+runs format, clippy, the tests, the C library, the minimum Rust version, cargo-deny, the docs, a
+short Miri run and a 10-second fuzz smoke. GitHub runs the same portable checks on Linux
+(x86_64, aarch64 and i686), macOS and Windows, the full Miri shards, ThreadSanitizer, the feature
+matrix, CodeQL, zizmor and ClusterFuzzLite ([testing.md](testing.md), [fuzzing.md](fuzzing.md)).
+The speed workflow (`bench.yml`, by hand only) is described in [docs/performance.md](performance.md).
 
 Rust versions: the library, the command-line tool and the C library build with Rust <!-- facts:msrv -->1.83<!-- /facts -->
 (`rust-version` in `Cargo.toml`). The test suite needs Rust 1.85 or later, because its

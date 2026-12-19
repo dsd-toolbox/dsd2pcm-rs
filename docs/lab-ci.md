@@ -2,30 +2,18 @@
 
 # Which checks a pull request runs
 
-Every pull request runs format, lint, the docs build, the private-names scan, the tests (x86_64 and i686), the C
-interface checks, the MSRV build, cargo-deny and the docs checks.
+The map of every check, and the rule for adding one, is [CI](ci.md).
 
-The long checks, Miri (four jobs of 60 to 90 minutes) and the 60-second fuzz smoke run, run on a pull request only
-when it needs them. `.github/scripts/needs-long-checks.sh` decides from the pull request's diff. A pull request
-needs them when it changes any of:
+Before a merge the lab runs format, clippy, the tests, the C library, the minimum Rust version, cargo-deny, the docs, a short Miri run and a 10-second fuzz smoke. The short Miri run is the ID3 parser and the decimator dispatch (the core crate's unsafe), one job with a 15 minute limit. Full Miri is not a pre-merge job: the runs that included it took 47 to 131 minutes.
 
-- `crates/dsd2pcm/src/` (parsers, decimator inner loops, dispatch) and `crates/dsd2pcm/tests/`,
-- `crates/dsd2pcm-capi/` (the C interface: FFI, header, build script),
-- `fuzz/`,
-- `crates/dsd2pcm-cli/src/windows.rs`,
-- manifests, lock files and toolchain pins,
-- the scripts and workflows that run these checks,
-- any other `.rs`, `.c` or `.h` file that contains `unsafe` (before or after the change).
+A pull request whose every file is Markdown runs the docs checks and the private-names scan. The code jobs report success without compiling, because those check names are required to merge. Any other change compiles and tests.
 
-When in doubt a path is in the list. The list lives in the script; its test (`needs-long-checks-test.sh`) runs in
-`lint`. An error in the script runs the long checks.
-
-Miri and the fuzz run also run nightly on `main` and in the release candidate gate, so nothing is released
-without them.
+Full Miri, ThreadSanitizer, Windows, macOS, Linux ARM and the long fuzz runs happen on GitHub once the commit is on the public default branch, and nightly. The release candidate gate on the lab runs the full set before a tag, so a commit is not released on the short Miri run alone.
 
 ## See also
 
-- [Testing for long-lived processes](testing.md): the long checks and their measured times
-- [Development](development.md): the checks CI runs
+- [CI](ci.md): which check runs where, and the rule for a new job
+- [Testing for long-lived processes](testing.md)
+- [Development](development.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

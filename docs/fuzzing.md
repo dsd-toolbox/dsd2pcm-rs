@@ -56,7 +56,7 @@ The corpora and any `fuzz/artifacts` are not committed.
 
 From the `fuzz` directory, one target for ten minutes on four processes:
 
-<!-- docs-run: skip="fuzzes for 600 seconds on four processes by design (-max_total_time=600); the fuzz workflow runs every target for 60 seconds on a pull request that touches code the fuzz targets cover, nightly on main and in the release candidate gate, and for 10 minutes weekly" -->
+<!-- docs-run: skip="fuzzes for 600 seconds on four processes by design (-max_total_time=600); the fuzz workflow runs every target for 60 seconds on a pull request and on main, for 10 minutes weekly, and ClusterFuzzLite runs 300 seconds on main and 3600 seconds nightly (docs/ci.md)" -->
 ```sh
 cargo +nightly fuzz run -O dsf_read -- -fork=4 -max_total_time=600 -max_len=32768 -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout=10
 ```

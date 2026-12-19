@@ -1,9 +1,10 @@
 # Rules for contributors and agents
 
 - **Before every push run `make check`** (format, clippy, docs, script syntax, fast unit tests;
-  `.github/scripts/check.sh`; CI's lint job runs the same). CI also runs the heavier checks: the
-  tests at every SIMD level and on every platform, soak, sanitizers, Miri, fuzzing, the C
-  library, MSRV, cargo-deny and the speed check.
+  `.github/scripts/check.sh`; CI's lint job runs the same). The lab's pre-merge CI also runs the
+  tests at every SIMD level, the C library, MSRV, cargo-deny, a short Miri run and a short fuzz
+  smoke. The full Miri shards, ThreadSanitizer, the other operating systems and the long fuzz
+  run on GitHub after merge, and nightly. [docs/ci.md](docs/ci.md) is the map and the rule for a new job.
 - **Licence boundary.** No GPL or LGPL code, tables or coefficients. Code ported from permissively
   licensed projects (for example scarletbook-pcm, MIT OR Apache-2.0) keeps its notice; record every
   source in `PROVENANCE.md`.
