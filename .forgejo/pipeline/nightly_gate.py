@@ -300,7 +300,55 @@ def file_issue(api, repo, token, branch, run, kind):
     print("issue filed", made["number"])
 
 
+KNOWN_AGE = 7 * 86400   # a verdict on this very commit counts for a week; after that the nightly runs again
+
+
+def known_verdict(runs, sha, now, max_age=KNOWN_AGE, workflow=WORKFLOW):
+    """The newest finished run of the candidate gate on commit `sha` (any trigger: nightly, release candidate tag, by hand), not older than `max_age`.
+    -> 'pass', 'fail' or None (no such run, or it is still going). Pure. Same commit, same checks: a second run of it only repeats the answer."""
+    best = None
+    for r in runs or []:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), int) or r.get("commit_sha") != sha:
+            continue
+        if not (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow)):
+            continue
+        if best is None or r["id"] > best["id"]:
+            best = r
+    if best is None:
+        return None
+    t = _epoch(best.get("created") or best.get("started") or best.get("created_at"))
+    if t is None or now - t > max_age:  # an unreadable time is not known: the age bound is what makes a stale answer run again
+        return None
+    return outcome(best)
+
+
+def skip_dispatch(verdict, red_issue_open):
+    """Nothing new to learn from another run: the commit already has a green gate, or it has a red one whose issue is still open. Pure."""
+    return verdict == "pass" or (verdict == "fail" and red_issue_open)
+
+
+def already_known(api, repo, branch, token, now=time.time):
+    """True when the tip of `branch` already has a finished candidate-gate run that makes tonight's run a repeat (see skip_dispatch). Any read error: False, run the gate."""
+    try:
+        sha = ((soft(api, token, "GET", f"/repos/{repo}/branches/{branch}") or {}).get("commit") or {}).get("id")
+        if not sha:
+            return False
+        d = soft(api, token, "GET", f"/repos/{repo}/actions/runs?head_sha={sha}&limit=50")
+        if not isinstance(d, dict):
+            return False
+        verdict = known_verdict(d.get("workflow_runs"), sha, now())
+        red_open = verdict == "fail" and any(i.get("title", "").strip() == TITLE for i in open_issues(api, repo, token))
+        if skip_dispatch(verdict, red_open):
+            print(f"nightly gate skipped: {branch} is still at {sha[:12]}, which already has a {'green' if verdict == 'pass' else 'red (issue open)'} candidate gate")
+            return True
+    except Exception as e:  # noqa: BLE001
+        print("known-commit check failed, running the gate:", type(e).__name__, e)
+    return False
+
+
 def run_gate(api, repo, branch, token, wait=int(os.environ.get("GATE_WAIT", "28800")), poll=60):
+    if already_known(api, repo, branch, token):
+        return 0
     started, run = False, None
     try:
         before = before_id(soft(api, token, "GET", f"/repos/{repo}/actions/runs?event=workflow_dispatch&limit=50&page=1"))
