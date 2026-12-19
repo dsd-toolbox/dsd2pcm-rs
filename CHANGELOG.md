@@ -34,10 +34,7 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 ### Changed
 
 - Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).
-
-### Dependencies
-
-None added by this part. `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
+- Dependencies: none added by this part. `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
 
 ## 0.2.2 - 2026-12-09
 
