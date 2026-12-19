@@ -130,7 +130,8 @@ run_tests() {
 # The pre-merge subset. One library build: the ID3 parser and the decimator dispatch.
 # The full parts, including the C interface, run on GitHub and in the release candidate gate.
 if [[ $part == short ]]; then
-    timed short cargo miri test --locked -p dsd2pcm --lib id3:: decimator::dispatch::
+    # One filter belongs to cargo. Further filters go to the test harness, after `--`.
+    timed short cargo miri test --locked -p dsd2pcm --lib -- id3:: decimator::dispatch::
     exit 0
 fi
 
