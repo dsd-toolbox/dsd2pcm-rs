@@ -48,11 +48,12 @@ def load(p):
 root, root_out = load(src / "Cargo.toml"), load(out / "Cargo.toml")
 assert root_out["workspace"]["members"] == ["crates/dsd2pcm", "crates/dsd2pcm-capi"]
 assert root_out["workspace"]["package"] == root["workspace"]["package"]
-assert root_out["workspace"]["dependencies"] == {"dsd2pcm": root["workspace"]["dependencies"]["dsd2pcm"]}
+wsd = root["workspace"]["dependencies"]
+assert root_out["workspace"]["dependencies"] == {d: wsd[d] for d in ("dsd2pcm", "prodash", "tempfile", "thiserror")}
 assert root_out["profile"] == root["profile"]
 lib, lib_out = load(src / "crates/dsd2pcm/Cargo.toml"), load(out / "crates/dsd2pcm/Cargo.toml")
 assert "claxon" in lib["dependencies"] and "flac" in lib["features"] and "dev-dependencies" in lib
-assert set(lib_out["dependencies"]) == {"prodash", "tempfile"} and "dev-dependencies" not in lib_out
+assert set(lib_out["dependencies"]) == {"prodash", "tempfile", "thiserror"} and "dev-dependencies" not in lib_out
 assert all(lib_out["dependencies"][d] == lib["dependencies"][d] for d in lib_out["dependencies"])
 assert "flac" not in lib_out["features"] and "flac" not in lib_out["features"]["default"]
 assert lib_out["package"] == lib["package"]
@@ -65,8 +66,8 @@ assert not (out / "Cargo.lock").exists()
 EOF
 
 fixture pathdep
-sed -i 's/^tempfile = .*$/tempfile = { path = "..\/tempfile" }/' "$work/pathdep/crates/dsd2pcm/Cargo.toml"
-grep -q '^tempfile = { path' "$work/pathdep/crates/dsd2pcm/Cargo.toml" || { echo "::error::fixture pathdep: no edit"; exit 1; }
+sed -i 's/^tempfile = .*$/tempfile = { path = "..\/tempfile" }/' "$work/pathdep/Cargo.toml"
+grep -q '^tempfile = { path' "$work/pathdep/Cargo.toml" || { echo "::error::fixture pathdep: no edit"; exit 1; }
 expect 1 pathdep "a dependency of dsd2pcm that is not from the registry"
 
 fixture newdep
@@ -89,8 +90,8 @@ printf '\n[patch.crates-io]\nclaxon = { path = "../claxon" }\n' >> "$work/patch/
 expect 1 patch "a new top-level table in the workspace manifest"
 
 fixture defaults
-sed -i 's/, default-features = false }/ }/' "$work/defaults/Cargo.toml"
-grep -q 'default-features' "$work/defaults/Cargo.toml" && { echo "::error::fixture defaults: no edit"; exit 1; }
+sed -i '/^dsd2pcm = /s/, default-features = false }/ }/' "$work/defaults/Cargo.toml"
+grep -q '^dsd2pcm = .*default-features' "$work/defaults/Cargo.toml" && { echo "::error::fixture defaults: no edit"; exit 1; }
 expect 1 defaults "the workspace's dsd2pcm with default features"
 
 fixture capidep

@@ -14,7 +14,8 @@ the lock file; Cargo resolves optional and dev-dependencies too, even when nothi
 them on, and fails offline without a registry index, so the manifests lose them. So:
 
 - the workspace has the two crates only, with the same [workspace.package], the dsd2pcm
-  entry of [workspace.dependencies] (default features off) and the same [profile] tables;
+  entry of [workspace.dependencies] (default features off), the entries of the VENDORED
+  crates (dsd2pcm inherits them with `workspace = true`) and the same [profile] tables;
 - dsd2pcm keeps the dependencies named in VENDORED and loses its dev-dependencies (the
   archive has no tests), the optional claxon and the
   `flac` feature that turns it on (the C library is built without it: docs/c-api.md), and
@@ -37,7 +38,7 @@ CRATES = ("dsd2pcm", "dsd2pcm-capi")
 # Keys a crate manifest may have; anything else stops the script.
 CRATE_KEYS = {"package", "lib", "features", "dependencies", "dev-dependencies"}
 # Registry crates the archive carries in vendor/ (a new one is looked at before it ships).
-VENDORED = {"prodash", "tempfile"}
+VENDORED = {"prodash", "tempfile", "thiserror"}
 FLAC_CFG = {"level": "warn", "check-cfg": ['cfg(feature, values("flac"))']}
 
 
@@ -64,6 +65,12 @@ def workspace(root):
     if "package" in ws:
         out["workspace"]["package"] = copy.deepcopy(ws["package"])
     out["workspace"]["dependencies"] = {"dsd2pcm": copy.deepcopy(dep)}
+    # The registry crates dsd2pcm inherits (`x.workspace = true`) keep their entries, which
+    # must come from the registry. An entry nothing in VENDORED names is left out.
+    for d, spec in ws.get("dependencies", {}).items():
+        if d in VENDORED:
+            need(isinstance(spec, str) or (isinstance(spec, dict) and not {"path", "git", "registry"} & set(spec)), f"[workspace.dependencies] {d}: not from the crates.io registry")
+            out["workspace"]["dependencies"][d] = copy.deepcopy(spec)
     if "profile" in root:
         out["profile"] = copy.deepcopy(root["profile"])
     return out
@@ -81,7 +88,7 @@ def strip_flac(name, m):
         feats["default"] = [x for x in feats["default"] if x != "flac"]
 
 
-def crate(name, m):
+def crate(name, m, ws_deps=()):
     need(set(m) <= CRATE_KEYS, f"{name}: unknown tables {sorted(set(m) - CRATE_KEYS)}")
     m = copy.deepcopy(m)
     m.pop("dev-dependencies", None)
@@ -93,6 +100,7 @@ def crate(name, m):
         need(set(deps) <= VENDORED, f"dsd2pcm: dependencies the archive cannot build offline: {sorted(set(deps) - VENDORED)}")
         for d, spec in deps.items():
             need(isinstance(spec, str) or (isinstance(spec, dict) and not {"path", "git", "registry"} & set(spec)), f"dsd2pcm: dependency {d} is not from the crates.io registry")
+            need(not (isinstance(spec, dict) and spec.get("workspace") is True) or d in ws_deps, f"dsd2pcm: dependency {d} is not in [workspace.dependencies] of the archive")
         if not deps:
             m.pop("dependencies", None)
         m["lints"] = {"rust": {"unexpected_cfgs": copy.deepcopy(FLAC_CFG)}}
@@ -164,7 +172,7 @@ def main(argv):
     for c in CRATES:
         m = tomllib.loads((src / "crates" / c / "Cargo.toml").read_text())
         need(m["package"]["name"] == c, f"crates/{c}/Cargo.toml: package {m['package']['name']}")
-        docs[Path("crates") / c / "Cargo.toml"] = crate(c, m)
+        docs[Path("crates") / c / "Cargo.toml"] = crate(c, m, docs[Path("Cargo.toml")]["workspace"]["dependencies"])
     for rel, doc in docs.items():
         text = dump(doc, header)
         need(tomllib.loads(text) == doc, f"{rel}: the written file does not read back as written")
