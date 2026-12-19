@@ -7,3 +7,5 @@ docs/internal/
 \bpipeline-(small|large)\b
 \blab runners?\b
 aclater/[a-z0-9-]+-(work|dev)\b
+# Home directories of real accounts and the agents' work trees (issue 2175); the same rule as HOME_PATH in bin/devsys-publish-mirror.
+(?<![\w.-])/(?:home|Users)/(?!(?:runner|users?|username|you|your|me|name|example|ubuntu|vscode|node|build|builder|dev|admin|root|git|nobody|john|jane|alice|bob|foo|bar|test|app)(?![\w.-]))[A-Za-z_][\w.-]*|(?<![\w.-])/work/(?:workspace|\.claude)
