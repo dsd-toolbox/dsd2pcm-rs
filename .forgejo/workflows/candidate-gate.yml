@@ -3,7 +3,8 @@
 # plan's own size; the last job, `candidate-gate / verdict`, is green only if every job passed and then
 # posts the commit status of that name.
 # The ARM check (arm-test, arm-capi, arm-musl) runs natively on the lab ARM runner (label lab-arm64), one job at
-# a time (needs: chain, after the x86 jobs have finished so the board is never loaded with other work of this gate).
+# a time (needs: chain on its own board, so the board is never loaded with other work of this gate). The chain starts when
+# `tests` has passed, in step with fuzz, soak and the Miri shards, not after them: the gate takes as long as its longest chain.
 # ARM is ADVISORY (owner decision 19 Dec 2026: ARM testing is slow, so it does not hold up a release, but it still gets done): the verdict does not
 # wait for it and is posted when the x86 jobs finish. The ARM chain posts its own status `candidate-gate / arm` (job arm-report) for the
 # same commit; a red result opens an issue (for the product's developer) and the nightly-gate arm-watch raises a lab anomaly when a candidate has no
@@ -76,7 +77,7 @@ jobs:
           if-no-files-found: warn
   fuzz:
     runs-on: lab-container
-    needs: [resolve, tests, quickstart, docs, safety, quality, capi]
+    needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 150
     outputs:
@@ -136,7 +137,7 @@ jobs:
           if-no-files-found: warn
   soak:
     runs-on: lab-container
-    needs: [resolve, tests, quickstart, docs, safety, quality, capi]
+    needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
     outputs:
@@ -194,9 +195,24 @@ jobs:
           if-no-files-found: warn
   miri:
     runs-on: lab-container
-    needs: [resolve, tests, quickstart, docs, safety, quality, capi]
+    needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 360
+    # Eight shards of one check, so they run on as many runners as the lab has free (the one job took 214 minutes on
+    # gate run 1543): the C interface, the library's tests in five shards (miri-core.sh lib:K/5), and the two integration
+    # parts. Together they run what `release-test.sh miri` runs with no part, each test once; `verdict` needs all eight.
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: capi, timeout: 120}
+          - {part: "lib:1/5", timeout: 120}
+          - {part: "lib:2/5", timeout: 120}
+          - {part: "lib:3/5", timeout: 120}
+          - {part: "lib:4/5", timeout: 120}
+          - {part: "lib:5/5", timeout: 120}
+          - {part: containers, timeout: 120}
+          - {part: flac-frames, timeout: 120}
     outputs:
       stopped: ${{ steps.early.outputs.stopped }}
     steps:
@@ -241,13 +257,14 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
-      - name: 5. Miri, C interface and core crate, complete
+      - name: 5. Miri, C interface and core crate, one shard
+        env: {PART: "${{ matrix.part }}"}
         run: |
-          .github/scripts/release-test.sh miri 2>&1 | tee gate-out/miri.log; test "$(tail -n1 gate-out/miri.log)" = 'PASS miri'
+          .github/scripts/release-test.sh miri "$PART" 2>&1 | tee gate-out/miri.log; test "$(tail -n1 gate-out/miri.log)" = 'PASS miri'
       - uses: actions/upload-artifact@v3
         if: always()
         with:
-          name: miri
+          name: miri-${{ strategy.job-index }}
           path: gate-out
           if-no-files-found: warn
   capi:
@@ -430,7 +447,7 @@ jobs:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 300
-    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
+    needs: [resolve, tests]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -481,7 +498,7 @@ jobs:
           if-no-files-found: warn
   arm-test:
     runs-on: lab-arm64
-    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
+    needs: [resolve, tests]
     timeout-minutes: 120
     container:
       # Stock Fedora, pinned by digest: the x86-64 lab host has no arm64 build of the lab image lab/ci-dsd2pcm.
