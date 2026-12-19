@@ -103,7 +103,7 @@ fi
 # Cargo leaves its lock files there (.package-cache, .global-cache); nothing else.
 # Newer Cargo also makes an empty registry/ with a CACHEDIR.TAG, with no source replacement involved: only files
 # besides that tag, or a git/ directory, mean the build fetched something.
-fetched=$(find "$CARGO_HOME/registry" "$CARGO_HOME/git" -type f ! -name CACHEDIR.TAG 2> /dev/null | head -n 1)
+fetched=$(find "$CARGO_HOME/registry" "$CARGO_HOME/git" -type f ! -name CACHEDIR.TAG 2> /dev/null | head -n 1 || true)
 [[ -z $fetched && ! -e "$CARGO_HOME/git" ]] || { ls -AR "$CARGO_HOME"; fail "the build fetched into CARGO_HOME"; }
 rel="$src/target/release"
 
