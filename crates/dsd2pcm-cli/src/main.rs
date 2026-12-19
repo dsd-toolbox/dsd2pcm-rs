@@ -3,10 +3,9 @@
 use dsd2pcm::{convert_file_to, Cutoff, Filter, OutputOptions, PcmOptions, PcmRate, Threads};
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
-use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -181,16 +180,16 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let signal = watch_signals();
+    let (signal, cancel) = watch_signals();
     let t = Instant::now();
-    let mut hook = |_| {
-        if signal.load(Ordering::Relaxed) == 0 {
-            ControlFlow::Continue(())
-        } else {
-            ControlFlow::Break(())
-        }
-    };
-    match convert_file_to(&inp, &out, &opts, &out_opts, &mut hook) {
+    match convert_file_to(
+        &inp,
+        &out,
+        &opts,
+        &out_opts,
+        &mut dsd2pcm::prodash::progress::Discard,
+        &cancel,
+    ) {
         Ok(rep) => {
             let secs = t.elapsed().as_secs_f64();
             let total: u64 = rep.clipped.iter().sum();
@@ -247,14 +246,14 @@ fn gap_report(gaps: &[dsd2pcm::io::Gap], rate: u32) -> String {
 }
 
 /// The signals that stop a conversion cleanly: SIGINT and SIGTERM (on Windows also Ctrl-Break,
-/// as SIGBREAK). The first one sets the returned value to the signal number, and the progress
-/// hook then cancels the conversion, which removes the temporary output file. A second one
+/// as SIGBREAK). The first one sets the returned value to the signal number, and the cancel flag
+/// (which the conversion reads at block boundaries) then cancels the conversion, which removes the temporary output file. A second one
 /// ends the process at once with the same exit status. Registration failures are ignored:
 /// the default action (ending the process) then applies.
-fn watch_signals() -> Arc<AtomicUsize> {
+fn watch_signals() -> (Arc<AtomicUsize>, Arc<AtomicBool>) {
     use signal_hook::consts::{SIGINT, SIGTERM};
     let got = Arc::new(AtomicUsize::new(0));
-    let first = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let first = Arc::new(AtomicBool::new(false));
     #[cfg(windows)]
     let signals = [SIGINT, SIGTERM, signal_hook::consts::SIGBREAK];
     #[cfg(not(windows))]
@@ -267,7 +266,7 @@ fn watch_signals() -> Arc<AtomicUsize> {
         let _ = signal_hook::flag::register(sig, first.clone());
         let _ = signal_hook::flag::register_usize(sig, got.clone(), sig as usize);
     }
-    got
+    (got, first)
 }
 
 /// The shell's status for a process ended by a signal: 128 + the signal number (130 for

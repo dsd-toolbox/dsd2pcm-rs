@@ -38,13 +38,14 @@
 //! `tc` in the area: `0x9E3779B9 ^ (tc x 2654435761)` (wrapping, 32 bits).
 
 use super::pysacd_taps as taps;
-use crate::convert::{report, run_pieces, PcmOptions, ProgressHook, Report};
+use crate::convert::{run_pieces, Meter, PcmOptions, Report};
 use crate::decimator::{self, Cutoff, Isa, PcmRate, IDLE};
 use crate::error::{ArgumentKind, Error, FormatErrorKind, Result, UnsupportedKind};
 use crate::frames::{self, ConvertStats, PcmOut, Run, FRAME_BYTES_PER_CHANNEL};
 use crate::io::DsdRead;
 use crate::wav::WavWriter;
 use std::io::{Seek, Write};
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
 /// Stage 1: bytes per output (12 tables of 8 taps).
@@ -422,11 +423,12 @@ impl Pysacd {
 }
 
 /// [`crate::convert::dsd64_to_pcm`] with this filter; the options are checked.
-pub(crate) fn dsd64_to_pcm<W: Write + Seek>(
+pub(crate) fn dsd64_to_pcm<W: Write + Seek, P: prodash::Progress>(
     mut r: Box<dyn DsdRead + Send>,
     w: &mut WavWriter<W>,
     opts: &PcmOptions,
-    progress: ProgressHook<'_>,
+    progress: &mut P,
+    cancel: &AtomicBool,
 ) -> Result<Report> {
     let eng = Pysacd::new(opts.rate, opts.cutoff)?;
     let scale = scale(opts.gain_db);
@@ -449,7 +451,8 @@ pub(crate) fn dsd64_to_pcm<W: Write + Seek>(
     let mut bytes = Vec::new();
     // Pieces of work: whole frames of output, all channels.
     let piece = PIECE_FRAMES * eng.per_frame() as u64;
-    report(progress, 0, n_out)?;
+    let mut meter = Meter::new(progress, cancel, n_out);
+    meter.report(0)?;
     while done < n_out {
         let got = if eof {
             0
@@ -493,6 +496,7 @@ pub(crate) fn dsd64_to_pcm<W: Write + Seek>(
             rest = tail;
             a = b;
         }
+        let counter = &meter.counter;
         let results = run_pieces(&items, &mut scratch, |(a, n, part), sc| {
             eng.block(
                 bufs.iter().map(|b| &b[..]),
@@ -510,6 +514,7 @@ pub(crate) fn dsd64_to_pcm<W: Write + Seek>(
             for (i, k) in sc.clips.iter().enumerate() {
                 clip[i % ch] += k;
             }
+            Meter::<P>::add(counter, *n);
             clip
         });
         for clip in results {
@@ -520,7 +525,7 @@ pub(crate) fn dsd64_to_pcm<W: Write + Seek>(
         drop(items);
         w.write_raw(&bytes)?;
         done = stop;
-        report(progress, done, n_out)?;
+        meter.report(done)?;
         let first = eng.first_byte(done as i64);
         let drop = ((first - byte_start).max(0) as usize).min(bufs[0].len());
         for b in &mut bufs {

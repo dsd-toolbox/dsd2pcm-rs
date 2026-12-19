@@ -53,7 +53,8 @@ use dsd2pcm::{convert_file_with, Cutoff, Error, Filter, PcmOptions, PcmRate, Thr
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::ops::ControlFlow;
+mod common;
+use common::Probe;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -340,15 +341,9 @@ fn whole_file(
     match cancel_after {
         None => dsd64_to_pcm(reader, &mut w, opts)?,
         Some(n) => {
-            let mut calls = 0;
-            dsd64_to_pcm_with(reader, &mut w, opts, &mut |_| {
-                calls += 1;
-                if calls > n {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            })?
+            let mut probe = Probe::cancelling(n);
+            let flag = probe.flag();
+            dsd64_to_pcm_with(reader, &mut w, opts, &mut probe, &flag)?
         }
     };
     w.finish()?;
@@ -579,13 +574,10 @@ fn iteration(
         let (inp, out) = (tmp.join("in.dsf"), tmp.join("out.wav"));
         std::fs::write(&inp, dsf(&data)).unwrap();
         opts.threads = Threads::All;
-        let mut calls = 0u32;
-        let rep = convert_file_with(&inp, &out, &opts, &mut |_| {
-            calls += 1;
-            ControlFlow::Continue(())
-        })
-        .unwrap();
-        assert!(calls >= 2);
+        let mut probe = Probe::new();
+        let flag = probe.flag();
+        let rep = convert_file_with(&inp, &out, &opts, &mut probe, &flag).unwrap();
+        assert!(probe.seen().len() >= 2);
         assert_eq!(rep.out_samples, (frames * spf) as u64);
         let wav = std::fs::read(&out).unwrap();
         assert!(wav_data(&wav) == &whole[..]);

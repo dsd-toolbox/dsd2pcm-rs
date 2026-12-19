@@ -1,16 +1,19 @@
-//! The progress hook of `dsd64_to_pcm_with` and `convert_file_with`: called before the
-//! first block and after each block with the samples done, the output does not change, and
-//! `Break` stops the conversion with `Error::Cancelled`.
+//! The progress and cancel arguments of `dsd64_to_pcm_with` and `convert_file_with`: the
+//! progress is initialised with the total and set before the first block and after each block
+//! with the samples done, worker threads count through its shared counter, the output does
+//! not change, and the cancel flag stops the conversion with `Error::Cancelled`.
+
+mod common;
+use common::Probe;
 
 use dsd2pcm::convert::{dsd64_to_pcm, dsd64_to_pcm_with};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::io::DsdWrite;
 use dsd2pcm::wav::{WavFormat, WavWriter};
-use dsd2pcm::{
-    convert_file, convert_file_with, Error, Filter, PcmOptions, PcmRate, Progress, Threads,
-};
+use dsd2pcm::{convert_file, convert_file_with, Error, Filter, PcmOptions, PcmRate, Threads};
+use prodash::Count;
 use std::io::Cursor;
-use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// A stereo DSF of `bytes` bytes per channel, in memory.
 fn dsf(bytes: usize) -> Vec<u8> {
@@ -36,12 +39,12 @@ fn dsf(bytes: usize) -> Vec<u8> {
 fn run(
     file: &[u8],
     opts: &PcmOptions,
-    hook: Option<&mut dyn FnMut(Progress) -> ControlFlow<()>>,
+    hook: Option<(&mut Probe, &AtomicBool)>,
 ) -> dsd2pcm::Result<Vec<u8>> {
     let r = DsfReader::new(Cursor::new(file.to_vec())).unwrap();
     let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, 2, opts.rate.hz())?;
     match hook {
-        Some(h) => dsd64_to_pcm_with(Box::new(r), &mut w, opts, h)?,
+        Some((p, c)) => dsd64_to_pcm_with(Box::new(r), &mut w, opts, p, c)?,
         None => dsd64_to_pcm(Box::new(r), &mut w, opts)?,
     };
     w.finish()?;
@@ -67,18 +70,20 @@ fn progress_is_reported_and_output_unchanged() {
         };
         opts.filter = filter;
         let plain = run(&file, &opts, None).unwrap();
-        let mut seen = Vec::new();
-        let mut hook = |p: Progress| {
-            seen.push((p.done, p.total));
-            ControlFlow::Continue(())
-        };
-        let hooked = run(&file, &opts, Some(&mut hook)).unwrap();
+        let mut probe = Probe::new();
+        let hooked = run(&file, &opts, Some((&mut probe, &AtomicBool::new(false)))).unwrap();
         assert!(plain == hooked);
         let total = 300_000 * 8 / 16;
-        assert_eq!(seen[0], (0, total));
-        assert_eq!(*seen.last().unwrap(), (total, total));
+        let seen = probe.seen();
+        assert_eq!(probe.max(), Some(total));
+        assert_eq!(seen[0], 0);
+        assert_eq!(*seen.last().unwrap(), total);
         assert!(seen.len() >= 3, "{filter:?} {seen:?}");
-        assert!(seen.windows(2).all(|w| w[0].0 < w[1].0 && w[1].1 == total));
+        assert!(seen.windows(2).all(|w| w[0] < w[1]));
+        // Worker threads counted through the shared counter: after the last block it
+        // holds the total, and the counter is the progress's own.
+        assert_eq!(probe.counter().load(Ordering::Relaxed), total);
+        assert_eq!(probe.step(), total);
     }
 }
 
@@ -118,39 +123,28 @@ fn break_cancels() {
     ] {
         let mut opts = PcmOptions::new(PcmRate::Hz88200);
         opts.filter = filter;
-        let mut calls = 0;
-        let mut hook = |_: Progress| {
-            calls += 1;
-            if calls > stop {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        };
-        let r = run(&file, &opts, Some(&mut hook));
+        let mut probe = Probe::cancelling(stop);
+        let flag = probe.flag();
+        let r = run(&file, &opts, Some((&mut probe, &flag)));
         assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
-        assert_eq!(calls, stop + 1);
+        assert_eq!(probe.seen().len(), stop + 1);
     }
 }
 
 #[test]
-fn convert_file_with_hook() {
+fn convert_file_with_progress_and_cancel() {
     let dir = std::env::temp_dir().join(format!("dsd2pcm-progress-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (inp, a, b) = (dir.join("in.dsf"), dir.join("a.wav"), dir.join("b.wav"));
     std::fs::write(&inp, dsf(100_000)).unwrap();
     let opts = PcmOptions::new(PcmRate::Hz352800);
-    let mut last = None;
-    let rep = convert_file_with(&inp, &a, &opts, &mut |p| {
-        last = Some(p);
-        ControlFlow::Continue(())
-    })
-    .unwrap();
+    let mut probe = Probe::new();
+    let rep = convert_file_with(&inp, &a, &opts, &mut probe, &AtomicBool::new(false)).unwrap();
     convert_file(&inp, &b, &opts).unwrap();
     assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
-    let last = last.unwrap();
-    assert_eq!((last.done, last.total), (rep.out_samples, rep.out_samples));
-    let r = convert_file_with(&inp, &a, &opts, &mut |_| ControlFlow::Break(()));
+    assert_eq!(probe.max(), Some(rep.out_samples as usize));
+    assert_eq!(*probe.seen().last().unwrap(), rep.out_samples as usize);
+    let r = convert_file_with(&inp, &a, &opts, &mut Probe::new(), &AtomicBool::new(true));
     assert!(matches!(r, Err(Error::Cancelled)));
     assert_eq!(Error::Cancelled.to_string(), "conversion cancelled");
     std::fs::remove_dir_all(&dir).unwrap();

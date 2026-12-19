@@ -35,7 +35,9 @@ Dependencies: `claxon` 0.4.3 (Apache-2.0, optional, feature `flac`) decodes FLAC
 code is copied from it. Risk to watch: claxon's last release is 2020-08, so it fails the
 "released within 12 months" rule of the toolbox's dependency check; it is kept (pinned, decode
 only, fuzzed, bounded by `flac.rs`) until a maintained decoder gives identical samples, which
-the golden hashes would show.
+the golden hashes would show. `prodash` 31 (MIT, default features off: only its `Progress`,
+`Count` and `Discard`) carries progress, and `tempfile` 3 (MIT OR Apache-2.0) the atomic output
+file; no code is copied from either.
 
 scarletbook-pcm 0.7.0 is also a dev-dependency: the tests check that the output samples
 are identical.

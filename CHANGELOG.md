@@ -33,11 +33,20 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 
 ### Changed
 
+#### Breaking changes (Rust API)
+
+- Progress and cancellation take a `prodash::Progress` and a `&AtomicBool` instead of the hook closure. `convert_file_with`, `convert_file_to` and `dsd64_to_pcm_with` have two arguments, `progress: &mut impl prodash::Progress` and `cancel: &AtomicBool`, in place of `ProgressHook`; `Progress` (the struct) and `ProgressHook` are gone. The progress is initialised with the total output samples per channel and set to the samples written before the first block and after each block, on the calling thread; worker threads add to its shared counter (`Count::counter`) while a block converts. The flag is read at the same block boundaries as the hook was, so cancel latency is unchanged. Migration: pass `&mut dsd2pcm::prodash::progress::Discard` and `&AtomicBool::new(false)` for none; a hook that returned `Break` sets the flag instead. The C interface keeps its callback (an adapter inside `dsd2pcm-capi`).
+
+#### Other
+
+- The temporary output file is made by the `tempfile` crate (`.dsd2pcm-XXXXXX.tmp` in the output's directory; the old name had the process id and a counter). The output, its permissions and the no-clobber guarantees are as before; where the file system supports neither hard links nor no-replace renames, no-clobber falls back as before to creating the output exclusively and renaming over it.
+- `dsd2pcm-cli` hands its signal flag to the library as the cancel flag (it already used signal-hook).
+
 - Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).
 
 ### Dependencies
 
-None added by this part. `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
+`prodash` 31 (default features off) and `tempfile` 3 are added. `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
 
 ## 0.2.2 - 2026-12-09
 
