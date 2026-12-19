@@ -16,7 +16,11 @@ fuzz_target!(|data: &[u8]| {
     // Text from the input written and read back (keys and values the writer accepts).
     if let Ok(s) = std::str::from_utf8(data) {
         if !s.contains('\0') && !s.is_empty() {
-            let (k, v) = s.split_at(s.len() / 2);
+            let mut at = s.len() / 2;
+            while !s.is_char_boundary(at) {
+                at -= 1;
+            }
+            let (k, v) = s.split_at(at);
             if let Ok(tag) = id3::write_v24_utf8(&[(k.to_string(), v.to_string())]) {
                 assert!(!id3::read_frames(&tag).is_empty() || k.is_empty());
             }

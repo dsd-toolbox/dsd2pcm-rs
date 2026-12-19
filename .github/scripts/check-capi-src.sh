@@ -73,10 +73,14 @@ for p in lock["package"]:
         sys.exit(f"{p['name']}: source {p['source']}")
     if p["name"] == "claxon":
         sys.exit("claxon is in the lock file")
-    m = vendor / p["name"] / "Cargo.toml"
-    if not m.is_file() or tomllib.loads(m.read_text())["package"]["version"] != p["version"]:
+    # cargo vendor names the directory of a crate with several versions NAME-VERSION, except one of them.
+    for d in (p["name"], f"{p['name']}-{p['version']}"):
+        m = vendor / d / "Cargo.toml"
+        if m.is_file() and tomllib.loads(m.read_text())["package"]["version"] == p["version"]:
+            break
+    else:
         sys.exit(f"{p['name']} {p['version']} is not in vendor/")
-names = {p["name"] for p in lock["package"]}
+names = {p["name"] for p in lock["package"]} | {f"{p['name']}-{p['version']}" for p in lock["package"]}
 extra = sorted(d.name for d in vendor.iterdir() if d.is_dir() and d.name not in names)
 if extra:
     sys.exit(f"vendor/ holds crates the lock file does not list: {extra}")
