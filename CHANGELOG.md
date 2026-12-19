@@ -19,7 +19,7 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
   - `file::DsdFile`: random-access reading of any byte range or bit range of one channel of a DSF or DSDIFF file, with the same acceptance rules as the sequential readers.
   - `wav`: RF64 output (`WavOptions::with_rf64`: a `JUNK` chunk reserved after the header becomes `ds64` when the data passes 4 GiB; smaller files stay RIFF), RF64 input, and `HeaderStyle::Plain` (a 16-byte `fmt ` for every integer format, an 18-byte one plus `fact` for floats, no channel mask).
   - `aiff`: `AiffReader` (AIFF, AIFF-C `NONE`, `twos`, `sowt`, `fl32`, `fl64`) and `AiffWriter` (16, 24 and 32 bit), with the 80-bit extended float helpers.
-  - `id3`: a reader of ID3v2.2, 2.3 and 2.4 text frames for untrusted input (`read_frames`, `tag_len`) and the minimal v2.4 writer (`write_v24_utf8`, moved from dsd-upsample).
+  - `id3`: a reader of ID3v2.2, 2.3 and 2.4 text frames for untrusted input (`read_frames`, `tag_len`) and the minimal v2.4 writer (`write_v24_utf8`, moved from a sibling project).
   - `channels`: the one table of channel layouts (DSF type, WAV mask, channel count). Four channels have two layouts in the DSF specification, quad (type 4, FL FR BL BR) and FL FR C LFE (type 5); a count alone gives quad, a mask or a type gives its own. A Super Audio CD area has no defined loudspeaker layout for four channels, so a disc cannot decide it.
   - `quantize::Quantizer`: the deterministic 16-bit TPDF and 24-bit requantiser.
   - `PcmRead` and `DsdWrite` are open traits (they were sealed): another crate can implement them.
