@@ -42,13 +42,15 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 - The temporary output file is made by the `tempfile` crate (`.dsd2pcm-XXXXXX.tmp` in the output's directory; the old name had the process id and a counter). The output, its permissions and the no-clobber guarantees are as before; where the file system supports neither hard links nor no-replace renames, no-clobber falls back as before to creating the output exclusively and renaming over it.
 - `progress::FnProgress`: a `prodash::Progress` that calls `f(done, total)` and sets the cancel flag when it returns `false`, for callers that have a callback and no progress tree (the C interface and the toolbox's command-line tools use it).
 - `Error::format`, `Error::unsupported` and `Error::invalid` are public: a reader, writer or source of your own (the traits of `io` are open) builds the same errors the crate's own do.
+- `dsd2pcm-cli` reads its arguments with `clap` (no derive). Every option, short flag, message and exit status is as before (the tests in `crates/dsd2pcm-cli/tests` pass unchanged). Differences: `--option=value` is now accepted, an option given twice takes the last value as before, and an argument that is not UTF-8 and starts with `-` is an unknown option. The crate declares `rust-version = "1.85"` (clap 4.6); the libraries stay at 1.83.
+- `Error` is derived with `thiserror`; the messages and `source()` are as before.
 - `dsd2pcm-cli` hands its signal flag to the library as the cancel flag (it already used signal-hook).
 
 - Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).
 
 ### Dependencies
 
-`prodash` 31 (default features off) and `tempfile` 3 are added. `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
+`prodash` 31 (default features off), `tempfile` 3, `thiserror` 2 and (command-line tool only) `clap` 4.6 (no default features) are added; the shared versions are in the workspace's `[workspace.dependencies]`. cargo-deny now denies duplicate versions (one skip: `windows-sys` 0.59, from `tempfile` 3.20.0, which is held for the 1.83 MSRV). `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
 
 ## 0.2.2 - 2026-12-09
 
