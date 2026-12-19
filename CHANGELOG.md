@@ -40,6 +40,7 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 #### Other
 
 - The temporary output file is made by the `tempfile` crate (`.dsd2pcm-XXXXXX.tmp` in the output's directory; the old name had the process id and a counter). The output, its permissions and the no-clobber guarantees are as before; where the file system supports neither hard links nor no-replace renames, no-clobber falls back as before to creating the output exclusively and renaming over it.
+- `Error::format`, `Error::unsupported` and `Error::invalid` are public: a reader, writer or source of your own (the traits of `io` are open) builds the same errors the crate's own do.
 - `dsd2pcm-cli` hands its signal flag to the library as the cancel flag (it already used signal-hook).
 
 - Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).

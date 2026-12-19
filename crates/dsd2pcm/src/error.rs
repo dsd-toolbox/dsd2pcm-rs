@@ -150,18 +150,19 @@ detail!(
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
-    /// An [`Error::Format`].
-    pub(crate) fn format(kind: FormatErrorKind, msg: impl Into<Cow<'static, str>>) -> Error {
+    /// An [`Error::Format`]: for a reader or writer of your own that implements the traits of
+    /// [`crate::io`].
+    pub fn format(kind: FormatErrorKind, msg: impl Into<Cow<'static, str>>) -> Error {
         Error::Format(FormatError::new(kind, msg))
     }
 
-    /// An [`Error::Unsupported`].
-    pub(crate) fn unsupported(kind: UnsupportedKind, msg: impl Into<Cow<'static, str>>) -> Error {
+    /// An [`Error::Unsupported`], for implementors of the traits of [`crate::io`].
+    pub fn unsupported(kind: UnsupportedKind, msg: impl Into<Cow<'static, str>>) -> Error {
         Error::Unsupported(UnsupportedError::new(kind, msg))
     }
 
-    /// An [`Error::InvalidArgument`].
-    pub(crate) fn invalid(kind: ArgumentKind, msg: impl Into<Cow<'static, str>>) -> Error {
+    /// An [`Error::InvalidArgument`], for implementors of the traits of [`crate::io`].
+    pub fn invalid(kind: ArgumentKind, msg: impl Into<Cow<'static, str>>) -> Error {
         Error::InvalidArgument(ArgumentError::new(kind, msg))
     }
 }
