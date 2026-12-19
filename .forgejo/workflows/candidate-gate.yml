@@ -511,7 +511,11 @@ jobs:
       image: registry.fedoraproject.org/fedora@sha256:27aeac3935c2eb2649d7927563e637389a60b2b60d213348c00e0f933d10264a
     env:
       RUST_STABLE: 1.100.0
+    outputs:
+      secs: ${{ steps.leg_end.outputs.secs }}
     steps:
+      - name: Leg clock
+        run: date +%s > /tmp/leg-start
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs gcc gcc-c++ clang compiler-rt binutils diffutils findutils python3 file flac
       - uses: actions/checkout@v4
@@ -546,6 +550,11 @@ jobs:
           name: arm-test
           path: arm-time.log
           if-no-files-found: warn
+      - name: Leg time
+        id: leg_end
+        if: always()
+        run: |
+          secs=$(( $(date +%s) - $(cat /tmp/leg-start) )); echo "arm-test: $secs s"; echo "secs=$secs" >> "$GITHUB_OUTPUT"
   arm-capi:
     runs-on: lab-arm64
     needs: [arm-test]
@@ -555,7 +564,11 @@ jobs:
       image: registry.fedoraproject.org/fedora@sha256:27aeac3935c2eb2649d7927563e637389a60b2b60d213348c00e0f933d10264a
     env:
       RUST_STABLE: 1.100.0
+    outputs:
+      secs: ${{ steps.leg_end.outputs.secs }}
     steps:
+      - name: Leg clock
+        run: date +%s > /tmp/leg-start
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs gcc gcc-c++ clang compiler-rt binutils diffutils findutils python3 file flac
       - uses: actions/checkout@v4
@@ -570,6 +583,11 @@ jobs:
         env: {ASAN_CC: clang, LEAKLOOP_ITERATIONS: "100"}
         run: |
           start=$SECONDS; .github/scripts/capi-check.sh crates/dsd2pcm-capi; echo "capi: $((SECONDS-start)) s"
+      - name: Leg time
+        id: leg_end
+        if: always()
+        run: |
+          secs=$(( $(date +%s) - $(cat /tmp/leg-start) )); echo "arm-capi: $secs s"; echo "secs=$secs" >> "$GITHUB_OUTPUT"
   arm-musl:
     runs-on: lab-arm64
     needs: [arm-capi]
@@ -579,7 +597,11 @@ jobs:
       image: registry.fedoraproject.org/fedora@sha256:27aeac3935c2eb2649d7927563e637389a60b2b60d213348c00e0f933d10264a
     env:
       RUST_STABLE: 1.100.0
+    outputs:
+      secs: ${{ steps.leg_end.outputs.secs }}
     steps:
+      - name: Leg clock
+        run: date +%s > /tmp/leg-start
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs gcc gcc-c++ clang compiler-rt binutils diffutils findutils python3 file flac
       - uses: actions/checkout@v4
@@ -594,6 +616,11 @@ jobs:
           cargo build --locked --release -p dsd2pcm-cli --target "$TARGET"
           file "target/$TARGET/release/dsd2pcm" | tee /dev/stderr | grep 'ELF 64-bit.*ARM aarch64' >/dev/null
           "target/$TARGET/release/dsd2pcm" --version
+      - name: Leg time
+        id: leg_end
+        if: always()
+        run: |
+          secs=$(( $(date +%s) - $(cat /tmp/leg-start) )); echo "arm-musl: $secs s"; echo "secs=$secs" >> "$GITHUB_OUTPUT"
   verdict:
     runs-on: lab-container
     if: always()
@@ -644,6 +671,7 @@ jobs:
       - name: ARM status
         env:
           RESULTS: ${{ needs.arm-test.result }} ${{ needs.arm-capi.result }} ${{ needs.arm-musl.result }}
+          SECS: arm-test=${{ needs.arm-test.outputs.secs }}s arm-capi=${{ needs.arm-capi.outputs.secs }}s arm-musl=${{ needs.arm-musl.outputs.secs }}s
           NAMES: arm-test arm-capi arm-musl
           SHA: ${{ needs.resolve.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}
@@ -657,9 +685,9 @@ jobs:
           set -- $RESULTS; for n in $NAMES; do r=$1; shift; echo "$n: $r"; case "$r" in success) ;; skipped) skipped=1 ;; *) state=failure; bad="$bad $n=$r" ;; esac; done
           # a leg that never ran (an x86 job was red) is no ARM result: post no status and open no issue for it
           if [ "$state" = success ] && [ -n "$skipped" ]; then echo "an ARM leg was skipped: no ARM status"; exit 0; fi
-          echo "ARM (advisory, not a gate, owner 19 Dec) for $sha: $state"
+          echo "ARM (advisory, not a gate, owner 19 Dec) for $sha: $state; leg times: $SECS"
           code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
-            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / arm\",\"description\":\"ARM on hardware: $state\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
+            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / arm\",\"description\":\"ARM on hardware: $state ($SECS)\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
           echo "status post http $code"; [ "$code" = 201 ] || { echo "could not record the ARM status"; exit 1; }
           [ "$state" = success ] && exit 0
           # a red ARM result must not vanish: one open issue per commit, label agent: go (the product's developer)
