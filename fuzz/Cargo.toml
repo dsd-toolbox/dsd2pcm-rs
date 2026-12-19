@@ -71,3 +71,24 @@ path = "fuzz_targets/open_buffered.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "aiff_read"
+path = "fuzz_targets/aiff_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "id3_read"
+path = "fuzz_targets/id3_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "range_read"
+path = "fuzz_targets/range_read.rs"
+test = false
+doc = false
+bench = false

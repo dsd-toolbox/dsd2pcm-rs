@@ -13,6 +13,9 @@ It is a separate crate, outside the main workspace, and needs a nightly toolchai
 Both also open the same bytes in salvage mode (`new_salvage`): it reads to the end without an error, delivers exactly the declared byte count, and its gaps are in order and at most `MAX_GAPS`.
 
 | `wav_read` | arbitrary bytes as WAV | as `dsf_read`, in frames; every sample is finite |
+| `aiff_read` | arbitrary bytes as AIFF or AIFF-C | as `wav_read` |
+| `id3_read` | arbitrary bytes as an ID3v2 tag | no panic; at most `MAX_FRAMES` frames; text the writer accepts is read back |
+| `range_read` | arbitrary bytes opened for ranged reading (DSF or DSDIFF) | no panic; ranges inside the audio read; the first bytes equal the sequential reader's |
 | `flac` | arbitrary bytes as FLAC | no panic; reads to the end with the same request sizes; delivers exactly the declared frame count unless a read fails (frames are decoded as they are read, so damaged audio is an error there); samples within full scale; memory bounded by one decoded block and one read's output |
 | `open_buffered` | arbitrary bytes, opened by every reader through a 1 MiB `BufReader` | opening reads the input a bounded number of times over (a reader that seeks once per chunk would refill the buffer for every chunk) |
 | `round_trip` | arbitrary audio, channel counts, rates, write sizes and DSF metadata | the DSF, DFF and WAV writers' output reads back unchanged |

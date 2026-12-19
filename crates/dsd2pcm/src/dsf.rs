@@ -54,6 +54,18 @@ pub struct DsfReader<R> {
     done: u64,
 }
 
+impl<R> DsfReader<R> {
+    /// Where the audio starts, the block size and the bit order, for [`crate::file::DsdFile`].
+    pub(crate) fn layout(&self) -> (u64, usize, bool) {
+        (self.pos, self.block, self.lsb_first)
+    }
+
+    /// The reader's source and its loaded metadata block.
+    pub(crate) fn into_parts(self) -> (R, Option<Vec<u8>>) {
+        (self.r, self.metadata)
+    }
+}
+
 impl<R: Read + Seek> DsfReader<R> {
     /// The size of the file's metadata block (ID3v2 tag) when it was not loaded because it
     /// is larger than [`MAX_METADATA`]; `None` when it was loaded or there is none.
@@ -374,46 +386,23 @@ impl<R: Read + Seek> DsdRead for DsfReader<R> {
     }
 }
 
-/// The channel masks of DSF channel types 1 to 7 (DSF specification 1.01) in the
-/// `WAVE_FORMAT_EXTENSIBLE` bits (FL 0x1, FR 0x2, FC 0x4, LFE 0x8, BL 0x10, BR 0x20). Each
-/// type's channel order is the order of its bits.
-const TYPE_MASKS: [u32; 7] = [
-    0x04, // 1: mono, C
-    0x03, // 2: stereo, FL FR
-    0x07, // 3: 3 channels, FL FR C
-    0x33, // 4: quad, FL FR BL BR
-    0x0F, // 5: 4 channels, FL FR C LFE
-    0x37, // 6: 5 channels, FL FR C BL BR
-    0x3F, // 7: 5.1, FL FR C LFE BL BR
-];
-
 /// The channel mask of DSF channel type `channel_type` (1 to 7) for a file of `channels`
-/// channels, or `None` if the type is unknown or has another number of channels.
+/// channels, or `None` if the type is unknown or has another number of channels. See
+/// [`crate::channels`].
 pub fn channel_mask_for_type(channel_type: u32, channels: u16) -> Option<u32> {
-    let i = usize::try_from(channel_type.checked_sub(1)?).ok()?;
-    let mask = *TYPE_MASKS.get(i)?;
-    (mask.count_ones() == u32::from(channels)).then_some(mask)
+    crate::channels::mask_for_dsf_type(channel_type, channels)
 }
 
 /// The DSF channel type of a channel mask for `channels` channels: the type with exactly
 /// that mask, or [`default_channel_type`] of the count when no type has it.
 pub fn channel_type_for_mask(mask: u32, channels: u16) -> u32 {
-    match TYPE_MASKS.iter().position(|&m| m == mask) {
-        Some(i) if mask.count_ones() == u32::from(channels) => i as u32 + 1,
-        _ => default_channel_type(channels),
-    }
+    crate::channels::dsf_type_for_mask(mask, channels)
 }
 
-/// DSF channel-type code for a channel count, as the specification lists them.
+/// DSF channel-type code for a channel count, as the specification lists them (four
+/// channels: quad, type 4; see [`crate::channels`]).
 pub fn default_channel_type(channels: u16) -> u32 {
-    match channels {
-        1 => 1,
-        2 => 2,
-        3 => 3,
-        4 => 4,
-        5 => 6,
-        _ => 7,
-    }
+    crate::channels::count_dsf_type(channels)
 }
 
 /// DSF writer. Writes placeholder headers, then patches sizes in [`DsdWrite::finish`].
@@ -502,8 +491,6 @@ impl<W: Write + Seek> DsfWriter<W> {
         result
     }
 }
-
-impl<W: Write + Seek> crate::io::sealed::Sealed for DsfWriter<W> {}
 
 impl<W: Write + Seek> DsdWrite for DsfWriter<W> {
     fn write_bytes(&mut self, data: &[Vec<u8>]) -> Result<()> {

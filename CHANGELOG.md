@@ -9,8 +9,21 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## Unreleased
 
+Planned as 0.3.0 (Rust API changes below). The C interface stays ABI version 1. Output bytes of the
+conversions and of the existing writers are unchanged: the baseline hashes of 0.2.1 in
+`tests/baseline_published.rs` and the golden hashes pass as before.
+
 ### Added
 
+- Shared container code that the rest of the toolbox wrote its own copies of (the toolbox de-duplication, library side):
+  - `file::DsdFile`: random-access reading of any byte range or bit range of one channel of a DSF or DSDIFF file, with the same acceptance rules as the sequential readers.
+  - `wav`: RF64 output (`WavOptions::with_rf64`: a `JUNK` chunk reserved after the header becomes `ds64` when the data passes 4 GiB; smaller files stay RIFF), RF64 input, and `HeaderStyle::Plain` (a 16-byte `fmt ` for every integer format, an 18-byte one plus `fact` for floats, no channel mask).
+  - `aiff`: `AiffReader` (AIFF, AIFF-C `NONE`, `twos`, `sowt`, `fl32`, `fl64`) and `AiffWriter` (16, 24 and 32 bit), with the 80-bit extended float helpers.
+  - `id3`: a reader of ID3v2.2, 2.3 and 2.4 text frames for untrusted input (`read_frames`, `tag_len`) and the minimal v2.4 writer (`write_v24_utf8`, moved from dsd-upsample).
+  - `channels`: the one table of channel layouts (DSF type, WAV mask, channel count). Four channels have two layouts in the DSF specification, quad (type 4, FL FR BL BR) and FL FR C LFE (type 5); a count alone gives quad, a mask or a type gives its own. A Super Audio CD area has no defined loudspeaker layout for four channels, so a disc cannot decide it.
+  - `quantize::Quantizer`: the deterministic 16-bit TPDF and 24-bit requantiser.
+  - `PcmRead` and `DsdWrite` are open traits (they were sealed): another crate can implement them.
+  - Fuzz targets `aiff_read`, `id3_read` and `range_read`.
 - `--cutoff wide` (and `Cutoff::Wide` in the library, the cutoff option in the C interface) for DSD128 and DSD256 input, with the precise filter, at 176.4 and 352.8 kHz only (as for DSD64); at 88.2 kHz it is refused as before. At 352.8 kHz a rounding stage runs before the first F40 stage; every wide plan is proven exact by `decimator/exact.rs`. DSD64 output is unchanged (golden hashes and the identity tests with scarletbook-pcm pass as before). Still refused with a message: `--filter fast` and `--filter pysacd` (DSD64 only), and DSD512 and DSD1024 (read, not converted). See [design](docs/design.md#dsd128-and-dsd256-input).
 - aarch64: a `neon` SIMD level (lane passes as at `sse2`; fused multiply-add only in stages that the exactness proof in `exact.rs` covers; no new `unsafe`). Output bytes are the same as at every other level. `DSD2PCM_SIMD=neon` selects it; `generic` still caps it. Speed-ups are in [Performance](docs/performance.md).
 
@@ -21,6 +34,10 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 ### Changed
 
 - Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).
+
+### Dependencies
+
+None added by this part. `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
 
 ## 0.2.2 - 2026-12-09
 
