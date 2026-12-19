@@ -6,12 +6,10 @@
 
 use crate::*;
 use dsd::frames::{Frames, PcmOut, Run};
-use dsd::prodash::{self, progress::StepShared, Count, Progress, Unit};
 use std::ffi::CStr;
 use std::mem::size_of;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 /// The library version, for example "0.1.0": a static NUL-terminated string.
 #[no_mangle]
@@ -241,13 +239,13 @@ pub unsafe extern "C" fn dsd2pcm_convert_file(
         let (opts, out_opts) = file_options(&o)?;
         let (cb, user_data) = (o.progress, o.user_data);
         let cancel = AtomicBool::new(false);
-        let mut hook = CallbackProgress {
-            cb,
-            user_data,
-            cancel: &cancel,
-            step: Arc::new(AtomicUsize::new(0)),
-            max: 0,
-        };
+        let user = UserData(user_data);
+        let mut hook = dsd::progress::FnProgress::new(&cancel, move |done, total| match cb {
+            // SAFETY: a C function pointer supplied by the caller, called with the documented
+            // arguments; it must not unwind (contract). Non-zero cancels.
+            Some(f) => unsafe { f(done, total, user.get()) == 0 },
+            None => true,
+        });
         let rep = match dsd::convert_file_to(input, output, &opts, &out_opts, &mut hook, &cancel) {
             Ok(rep) => rep,
             Err(dsd::Error::Io(e))
@@ -608,64 +606,20 @@ pub unsafe extern "C" fn dsd2pcm_frames_convert(
     })
 }
 
-/// The C progress callback as a `prodash::Progress`: the conversion sets the done count at
-/// the block boundaries on the calling thread, which calls the callback with it and the
-/// total; a non-zero return sets the cancel flag the conversion reads right after.
-struct CallbackProgress<'a> {
-    cb: dsd2pcm_progress_fn,
-    user_data: *mut c_void,
-    cancel: &'a AtomicBool,
-    step: StepShared,
-    max: u64,
-}
+/// The C user pointer, moved into the progress closure. It is only handed back to the caller's
+/// callback, on the thread that called the conversion (the done count is set there only, see
+/// `dsd2pcm::progress`); the library never dereferences it.
+struct UserData(*mut c_void);
 
-// SAFETY: `user_data` is only handed back to the caller's callback, on the thread that
-// called the conversion (`Count::set` is called from there only, by the converter's
-// contract); the library never dereferences it.
-unsafe impl Send for CallbackProgress<'_> {}
+// SAFETY: as above: never dereferenced here, passed back on the calling thread only.
+unsafe impl Send for UserData {}
 // SAFETY: as above.
-unsafe impl Sync for CallbackProgress<'_> {}
+unsafe impl Sync for UserData {}
 
-impl Count for CallbackProgress<'_> {
-    fn set(&self, step: usize) {
-        self.step.store(step, Ordering::Relaxed);
-        if let Some(f) = self.cb {
-            // SAFETY: a C function pointer supplied by the caller, called with the
-            // documented arguments; it must not unwind (contract).
-            if unsafe { f(step as u64, self.max, self.user_data) } != 0 {
-                self.cancel.store(true, Ordering::Relaxed);
-            }
-        }
+impl UserData {
+    /// A method, so that a closure captures the whole struct (and its `Send`) and not the
+    /// raw pointer field.
+    fn get(&self) -> *mut c_void {
+        self.0
     }
-    fn step(&self) -> usize {
-        self.step.load(Ordering::Relaxed)
-    }
-    fn inc_by(&self, n: usize) {
-        self.step.fetch_add(n, Ordering::Relaxed);
-    }
-    fn counter(&self) -> StepShared {
-        Arc::clone(&self.step)
-    }
-}
-
-impl Progress for CallbackProgress<'_> {
-    fn init(&mut self, max: Option<usize>, _unit: Option<Unit>) {
-        self.max = max.map_or(0, |m| m as u64);
-    }
-    fn set_max(&mut self, max: Option<usize>) -> Option<usize> {
-        let old = self.max as usize;
-        self.max = max.map_or(0, |m| m as u64);
-        Some(old)
-    }
-    fn max(&self) -> Option<usize> {
-        Some(self.max as usize)
-    }
-    fn set_name(&mut self, _name: String) {}
-    fn name(&self) -> Option<String> {
-        None
-    }
-    fn id(&self) -> prodash::progress::Id {
-        prodash::progress::UNKNOWN
-    }
-    fn message(&self, _level: prodash::messages::MessageLevel, _message: String) {}
 }

@@ -40,6 +40,7 @@ pub mod flac;
 pub mod frames;
 pub mod id3;
 pub mod io;
+pub mod progress;
 pub mod quantize;
 pub mod wav;
 

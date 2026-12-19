@@ -40,6 +40,7 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 #### Other
 
 - The temporary output file is made by the `tempfile` crate (`.dsd2pcm-XXXXXX.tmp` in the output's directory; the old name had the process id and a counter). The output, its permissions and the no-clobber guarantees are as before; where the file system supports neither hard links nor no-replace renames, no-clobber falls back as before to creating the output exclusively and renaming over it.
+- `progress::FnProgress`: a `prodash::Progress` that calls `f(done, total)` and sets the cancel flag when it returns `false`, for callers that have a callback and no progress tree (the C interface and the toolbox's command-line tools use it).
 - `Error::format`, `Error::unsupported` and `Error::invalid` are public: a reader, writer or source of your own (the traits of `io` are open) builds the same errors the crate's own do.
 - `dsd2pcm-cli` hands its signal flag to the library as the cancel flag (it already used signal-hook).
 
