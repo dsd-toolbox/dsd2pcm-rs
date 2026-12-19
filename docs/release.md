@@ -27,7 +27,7 @@ are built in the same run, from the same tagged commit, with the same tests, and
 the same release when they pass (see [Linux aarch64 files](#linux-aarch64-files)); a red
 aarch64 job never holds up the first step.
 
-The Linux aarch64 files are part of the release again (ARM restored 18 Dec 2026): the candidate gate
+The Linux aarch64 files are part of the release again (ARM restored 2026-12-18): the candidate gate
 runs the ARM release check natively on lab ARM hardware (`arm-test`, `arm-capi`, `arm-musl`), and the
 aarch64 files are produced with the release, not later.
 
