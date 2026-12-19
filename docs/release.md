@@ -188,9 +188,14 @@ commit SHA; checkouts keep no credentials.
 3. **Branch ruleset for `main`**: pull requests required, branches up to date, with these required
    checks: `fmt + clippy + docs`, `tests (x86_64-linux)`, `tests (aarch64-linux)`,
    `tests (i686-linux)`, `tests (aarch64-macos)`, `tests (x86_64-windows)`, `C library`,
-   `msrv`, `cargo-deny`, `zizmor`, `analyze (rust)`, `analyze (actions)`, `miri (capi)`,
-   `miri (core-lib)`, `miri (core-containers)`, `miri (core-flac-frames)` (the Miri jobs run
-   on every pull request and passed on `main` on 16 December 2026). `fuzz` is not
+   `msrv`, `cargo-deny`, `zizmor`, `analyze (rust)`, `analyze (actions)`. The four Miri jobs
+   (`miri (capi)`, `miri (core-lib)`, `miri (core-containers)`, `miri (core-flac-frames)`) run on
+   every pull request but are not required for now: `miri (core-lib)` takes 39 to 40 minutes
+   against a 60-minute limit and a run of 9 December was cancelled at that limit, and a cancelled
+   required job blocks merges until it is re-run. Add them to the list once the timings in
+   [Testing](testing.md) show headroom (or the limit is raised). This list is the GitHub-side
+   ruleset; the lab's own check names differ (they carry the timeout, for example
+   `miri (core-lib, 150)`), so do not copy the list from the lab side. `fuzz` is not
    required (a fuzzer can find an old bug in any run).
 4. **Actions settings**: workflow permissions "Read repository contents" (the default for new
    repositories); "Allow GitHub Actions to create and approve pull requests" off.
