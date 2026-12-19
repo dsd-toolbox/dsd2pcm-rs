@@ -91,6 +91,7 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_INDEX: ${{ github.run_id }}
         run: |
+          # Jobs named arm-* are advisory (they feed no verdict) and are excluded below by that name: a future REQUIRED job must not be named arm-*.
           # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
           # It is reported as failed, never as passed; the verdict lists it as stopped early. Any API problem: carry on and run.
           command -v python3 >/dev/null || exit 0
@@ -447,6 +448,8 @@ jobs:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 300
+    # Time budget: the 300 minutes count from when perf starts (after every job it needs), covering the build, the drain wait (up to 4 h) and the
+    # quiet wait (up to 30 min); it is red, never a false pass, if they run out.
     # Last of the gate: the lab-container jobs (fuzz, soak, Miri shards, containers) would otherwise run beside the measurement.
     # `always()` so that a red job does not leave perf skipped without a result; it still needs a green `tests`.
     needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
