@@ -1,8 +1,8 @@
 #!/bin/bash
 # The GitHub release's notes (.github/workflows/release.yml, jobs `release` and `release-arm`):
 #
-#     VERSION=0.2.2 GITHUB_REPOSITORY=owner/repo GITHUB_SHA=<sha> .github/scripts/release-notes.sh main
-#     VERSION=0.2.2 .github/scripts/release-notes.sh arm
+#     VERSION=0.3.0 GITHUB_REPOSITORY=owner/repo GITHUB_SHA=<sha> .github/scripts/release-notes.sh main
+#     VERSION=0.3.0 .github/scripts/release-notes.sh arm
 #
 #   main   the whole notes of the first release step. The Linux aarch64 files are not named as
 #          files: one block between the markers PENDING_BEGIN and PENDING_END says they follow.

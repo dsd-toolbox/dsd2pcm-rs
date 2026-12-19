@@ -243,7 +243,9 @@ fn run_case(
         .map(|_| {
             convert_once(container, &good, ch, opts, path);
             if let Leak::Bytes(b) = leak {
-                std::mem::forget(vec![0u8; b]); // the deliberate leak
+                // The deliberate leak. black_box makes the allocation observable: without it the optimiser
+                // may remove an allocation that is only forgotten (seen at one byte on the hosted runner).
+                std::mem::forget(std::hint::black_box(vec![0u8; b]));
             }
             LIVE.load(Ordering::SeqCst)
         })

@@ -7,14 +7,22 @@ same version, input and settings give the same bytes on every CPU and SIMD level
 releases it may change when measured quality improves, and every such change is listed here
 with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
-## Unreleased
+## 0.3.0 - 2026-12-19
 
-Planned as 0.3.0 (Rust API changes below). The C interface stays ABI version 1. Output bytes of the
+This release also carries what was planned as 0.2.2 (DSD128 and DSD256 input, salvage mode, the fixes below): 0.2.2 was not released, its candidates were folded into 0.3.0. The C interface stays ABI version 1. Output bytes of the
 conversions and of the existing writers are unchanged: the baseline hashes of 0.2.1 in
 `tests/baseline_published.rs` and the golden hashes pass as before.
 
 ### Added
 
+- DSD128 and DSD256 input converts to PCM (DSF and DFF, the command-line tool, the library and the
+  C interface): with the precise filter at the standard and 30 kHz cutoffs, at 88.2, 176.4 and
+  352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
+  its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
+  only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
+  a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
+
+- Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
 - Shared container code that the rest of the toolbox wrote its own copies of (the toolbox de-duplication, library side):
   - `file::DsdFile`: random-access reading of any byte range or bit range of one channel of a DSF or DSDIFF file, with the same acceptance rules as the sequential readers.
   - `wav`: RF64 output (`WavOptions::with_rf64`: a `JUNK` chunk reserved after the header becomes `ds64` when the data passes 4 GiB; smaller files stay RIFF), RF64 input, and `HeaderStyle::Plain` (a 16-byte `fmt ` for every integer format, an 18-byte one plus `fact` for floats, no channel mask).
@@ -29,6 +37,8 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 
 ### Fixed
 
+- The command-line tool refuses `--threads N` together with `--single-thread` (usage error, exit status 2); until now the later one won silently.
+- The C interface smoke test accepts the `neon` SIMD level that `dsd2pcm_simd_level()` returns on aarch64 (test expectation only, the library was right).
 - Soak test: the resident-set check reads the resident set after `malloc_trim(0)` on glibc, so freed memory held in per-thread arenas no longer fails it while the live heap is flat. Documented in [Testing](docs/testing.md#soak-test).
 
 ### Changed
@@ -47,27 +57,11 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 - `dsd2pcm-cli` hands its signal flag to the library as the cancel flag (it already used signal-hook).
 
 - Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).
+- The candidate gate treats the Linux aarch64 checks as advisory: the verdict does not wait for them; they post their own status and a red result opens an issue.
 
 ### Dependencies
 
 `prodash` 31 (default features off), `tempfile` 3, `thiserror` 2 and (command-line tool only) `clap` 4.6 (no default features) are added; the shared versions are in the workspace's `[workspace.dependencies]`. cargo-deny now denies duplicate versions (one skip: `windows-sys` 0.59, from `tempfile` 3.20.0, which is held for the 1.83 MSRV). `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
-
-## 0.2.2 - 2026-12-09
-
-### Added
-
-- DSD128 and DSD256 input converts to PCM (DSF and DFF, the command-line tool, the library and the
-  C interface): with the precise filter at the standard and 30 kHz cutoffs, at 88.2, 176.4 and
-  352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
-  its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
-  only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
-  a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
-
-- Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
-
-### Fixed
-
-- The command-line tool refuses `--threads N` together with `--single-thread` (usage error, exit status 2); until now the later one won silently.
 
 ## 0.2.1 - 2026-11-26
 
