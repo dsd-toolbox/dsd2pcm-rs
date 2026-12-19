@@ -16,6 +16,20 @@ use std::io::{Read, Seek, SeekFrom, Write};
 /// Largest number of frames one `read_frames` call returns.
 pub const MAX_CHUNK: usize = 1 << 20;
 
+/// `v * 2^k` from exact powers of two (`powi` is not exact under Miri, which perturbs it).
+fn scale2(mut v: f64, mut k: i32) -> f64 {
+    let pow2 = |n: i32| f64::from_bits(((n + 1023) as u64) << 52);
+    while k > 1000 {
+        v *= pow2(1000);
+        k -= 1000;
+    }
+    while k < -1000 {
+        v *= pow2(-1000);
+        k += 1000;
+    }
+    v * pow2(k)
+}
+
 /// The 80-bit IEEE extended float (as stored: sign and exponent, then the 64-bit mantissa
 /// with its integer bit) as an `f64`; `None` for NaN and infinity.
 pub fn ext80_to_f64(b: &[u8; 10]) -> Option<f64> {
@@ -30,7 +44,7 @@ pub fn ext80_to_f64(b: &[u8; 10]) -> Option<f64> {
     if exp == 0x7FFF {
         return None;
     }
-    let v = mant as f64 * 2f64.powi(exp - 16383 - 63);
+    let v = scale2(mant as f64, exp - 16383 - 63);
     Some(if se & 0x8000 != 0 { -v } else { v })
 }
 
