@@ -503,7 +503,10 @@ jobs:
         run: |
           sha=$SHA; state=success; bad=
           [ -n "$TOKEN" ] && [ -n "$sha" ] || { echo "no token or commit: no ARM status can be recorded"; exit 1; }
-          set -- $RESULTS; for n in $NAMES; do r=$1; shift; echo "$n: $r"; [ "$r" = success ] || { state=failure; bad="$bad $n=$r"; }; done
+          skipped=
+          set -- $RESULTS; for n in $NAMES; do r=$1; shift; echo "$n: $r"; case "$r" in success) ;; skipped) skipped=1 ;; *) state=failure; bad="$bad $n=$r" ;; esac; done
+          # a leg that never ran (an x86 job was red) is no ARM result: post no status and open no issue for it
+          if [ "$state" = success ] && [ -n "$skipped" ]; then echo "an ARM leg was skipped: no ARM status"; exit 0; fi
           echo "ARM (advisory, not a gate, owner 19 Dec) for $sha: $state"
           code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
             -d "{\"state\":\"$state\",\"context\":\"candidate-gate / arm\",\"description\":\"ARM on hardware: $state\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
