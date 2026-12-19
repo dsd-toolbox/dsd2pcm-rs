@@ -30,8 +30,22 @@ pub fn ext80_to_f64(b: &[u8; 10]) -> Option<f64> {
     if exp == 0x7FFF {
         return None;
     }
-    let v = mant as f64 * 2f64.powi(exp - 16383 - 63);
+    let v = scale_pow2(mant as f64, exp - 16383 - 63);
     Some(if se & 0x8000 != 0 { -v } else { v })
+}
+
+/// `v * 2^k`, exact (no `powi`, whose result Miri perturbs on purpose).
+fn scale_pow2(mut v: f64, mut k: i32) -> f64 {
+    let pow2 = |k: i32| f64::from_bits(((k + 1023) as u64) << 52);
+    while k > 1000 {
+        v *= pow2(1000);
+        k -= 1000;
+    }
+    while k < -1000 {
+        v *= pow2(-1000);
+        k += 1000;
+    }
+    v * pow2(k)
 }
 
 /// A positive integer sample rate as an 80-bit IEEE extended float (the form of an AIFF
