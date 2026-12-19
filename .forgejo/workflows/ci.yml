@@ -253,10 +253,16 @@ jobs:
         # Limits are 120/150 minutes: three parts were cut at 60/90 on a busy host with no test failed
         # (run 13059). The timeout is part of the check name, so a change renames the check; Miri is not required.
         include:
-          - {part: capi, timeout: 120}
-          - {part: core-lib, timeout: 150}
-          - {part: core-containers, timeout: 120}
-          - {part: core-flac-frames, timeout: 120}
+          # core-lib is five shards of the library's tests (miri-core.sh lib:K/5): the one job took 1 h 40 min
+          # to 1 h 50 min and was the longest check; the shards together run the same tests, each once.
+          - {part: capi, arg: capi, timeout: 120}
+          - {part: core-lib-1of5, arg: "lib:1/5", timeout: 60}
+          - {part: core-lib-2of5, arg: "lib:2/5", timeout: 60}
+          - {part: core-lib-3of5, arg: "lib:3/5", timeout: 60}
+          - {part: core-lib-4of5, arg: "lib:4/5", timeout: 60}
+          - {part: core-lib-5of5, arg: "lib:5/5", timeout: 60}
+          - {part: core-containers, arg: containers, timeout: 120}
+          - {part: core-flac-frames, arg: flac-frames, timeout: 120}
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-11-01
       DSD2PCM_SIMD: generic
@@ -268,8 +274,8 @@ jobs:
       - if: matrix.part == 'capi'
         run: cargo miri test --locked -p dsd2pcm-capi
       - if: matrix.part != 'capi'
-        env: {PART: "${{ matrix.part }}"}
-        run: .github/scripts/miri-core.sh "${PART#core-}"
+        env: {ARG: "${{ matrix.arg }}"}
+        run: .github/scripts/miri-core.sh "$ARG"
   tsan:
     if: github.event_name == 'push'
     runs-on: lab-container
