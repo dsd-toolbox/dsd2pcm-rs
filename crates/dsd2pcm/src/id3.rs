@@ -215,12 +215,20 @@ pub fn read_frames(tag: &[u8]) -> Vec<Frame> {
                 None => return out,
             }
         } else {
-            4 + sz.iter().fold(0usize, |a, &x| (a << 8) | usize::from(x))
+            // Done in u64 so a size near 2^32 cannot wrap on 32-bit targets.
+            let n = 4 + u64::from(u32::from_be_bytes([sz[0], sz[1], sz[2], sz[3]]));
+            match usize::try_from(n) {
+                Ok(n) => n,
+                Err(_) => return out,
+            }
         };
+        if n > body.len() {
+            return out;
+        }
         at = n;
     }
     let (idlen, hdr) = if version == 2 { (3, 6) } else { (4, 10) };
-    while out.len() < MAX_FRAMES && at + hdr <= body.len() {
+    while out.len() < MAX_FRAMES && at.checked_add(hdr).is_some_and(|e| e <= body.len()) {
         let idb = &body[at..at + idlen];
         if idb[0] == 0 {
             break; // padding
@@ -462,6 +470,16 @@ mod tests {
             t = good.clone();
             t[n] ^= 0xFF;
             let _ = read_frames(&t);
+        }
+    }
+
+    #[test]
+    fn v23_extended_header_size_near_u32_max_gives_no_frames() {
+        for sz in [[0xFF; 4], [0xFF, 0xFF, 0xFF, 0xFC], [0x80, 0, 0, 0]] {
+            let mut t = b"ID3\x03\x00\x40\x00\x00\x00\x20".to_vec();
+            t.extend_from_slice(&sz);
+            t.resize(10 + 32, 0);
+            assert!(read_frames(&t).is_empty());
         }
     }
 }
