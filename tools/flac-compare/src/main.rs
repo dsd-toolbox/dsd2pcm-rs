@@ -148,9 +148,9 @@ fn encode(
     if let Some(b) = block {
         opts = opts.block_size(b).map_err(|e| e.to_string())?;
     }
-    let frames = (samples.len() / ch as usize) as u64;
+    let total = samples.len() as u64; // flac-codec counts interleaved samples
     let mut cur = Cursor::new(Vec::new());
-    let mut w = FlacSampleWriter::new(&mut cur, opts, rate, bits, ch, Some(frames))
+    let mut w = FlacSampleWriter::new(&mut cur, opts, rate, bits, ch, Some(total))
         .map_err(|e| e.to_string())?;
     w.write(samples).map_err(|e| e.to_string())?;
     w.finalize().map_err(|e| e.to_string())?;
