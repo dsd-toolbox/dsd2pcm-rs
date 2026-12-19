@@ -73,11 +73,17 @@ for p in lock["package"]:
         sys.exit(f"{p['name']}: source {p['source']}")
     if p["name"] == "claxon":
         sys.exit("claxon is in the lock file")
-    m = vendor / p["name"] / "Cargo.toml"
-    if not m.is_file() or tomllib.loads(m.read_text())["package"]["version"] != p["version"]:
+    # cargo vendor names a crate's folder NAME, or NAME-VERSION when the lock holds two versions.
+    found = False
+    for d in (vendor / p["name"], vendor / f"{p['name']}-{p['version']}"):
+        m = d / "Cargo.toml"
+        if m.is_file() and tomllib.loads(m.read_text())["package"]["version"] == p["version"]:
+            found = True
+    if not found:
         sys.exit(f"{p['name']} {p['version']} is not in vendor/")
 names = {p["name"] for p in lock["package"]}
-extra = sorted(d.name for d in vendor.iterdir() if d.is_dir() and d.name not in names)
+wanted = names | {f"{p['name']}-{p['version']}" for p in lock["package"]}
+extra = sorted(d.name for d in vendor.iterdir() if d.is_dir() and d.name not in wanted)
 if extra:
     sys.exit(f"vendor/ holds crates the lock file does not list: {extra}")
 EOF
@@ -95,7 +101,10 @@ else
     (cd "$src" && "${build[@]}")
 fi
 # Cargo leaves its lock files there (.package-cache, .global-cache); nothing else.
-[[ ! -e "$CARGO_HOME/registry" && ! -e "$CARGO_HOME/git" ]] || { ls -AR "$CARGO_HOME"; fail "the build fetched into CARGO_HOME"; }
+# Newer Cargo also makes an empty registry/ with a CACHEDIR.TAG, with no source replacement involved: only files
+# besides that tag, or a git/ directory, mean the build fetched something.
+fetched=$(find "$CARGO_HOME/registry" "$CARGO_HOME/git" -type f ! -name CACHEDIR.TAG 2> /dev/null | head -n 1)
+[[ -z $fetched && ! -e "$CARGO_HOME/git" ]] || { ls -AR "$CARGO_HOME"; fail "the build fetched into CARGO_HOME"; }
 rel="$src/target/release"
 
 echo "== examples/minimal.c"

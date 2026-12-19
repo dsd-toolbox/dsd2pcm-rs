@@ -215,12 +215,17 @@ pub fn read_frames(tag: &[u8]) -> Vec<Frame> {
                 None => return out,
             }
         } else {
-            4 + sz.iter().fold(0usize, |a, &x| (a << 8) | usize::from(x))
+            // Summed in u64 and checked, so a size near 2^32 cannot wrap on a 32-bit target.
+            let n = sz.iter().fold(0u64, |a, &x| (a << 8) | u64::from(x)) + 4;
+            match usize::try_from(n) {
+                Ok(n) if n <= body.len() => n,
+                _ => return out,
+            }
         };
         at = n;
     }
     let (idlen, hdr) = if version == 2 { (3, 6) } else { (4, 10) };
-    while out.len() < MAX_FRAMES && at + hdr <= body.len() {
+    while out.len() < MAX_FRAMES && at.checked_add(hdr).is_some_and(|e| e <= body.len()) {
         let idb = &body[at..at + idlen];
         if idb[0] == 0 {
             break; // padding
@@ -363,6 +368,17 @@ pub fn write_v24_utf8(tags: &[(String, String)]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v23_extended_header_size_near_u32_max_gives_no_frames() {
+        for sz in [[0xFF; 4], [0xFF, 0xFF, 0xFF, 0xFC], [0, 0, 0xFF, 0xFF]] {
+            // ID3v2.3, extended-header flag, tag size 20 (synchsafe), then the size bytes.
+            let mut tag = b"ID3\x03\0\x40\0\0\0\x14".to_vec();
+            tag.extend_from_slice(&sz);
+            tag.extend_from_slice(&[0; 16]);
+            assert!(read_frames(&tag).is_empty());
+        }
+    }
 
     fn pairs() -> Vec<(String, String)> {
         vec![
