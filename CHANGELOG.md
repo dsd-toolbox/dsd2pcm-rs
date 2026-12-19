@@ -63,6 +63,23 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 
 `prodash` 31 (default features off), `tempfile` 3, `thiserror` 2 and (command-line tool only) `clap` 4.6 (no default features) are added; the shared versions are in the workspace's `[workspace.dependencies]`. cargo-deny now denies duplicate versions (one skip: `windows-sys` 0.59, from `tempfile` 3.20.0, which is held for the 1.83 MSRV). `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
 
+## 0.2.2 - 2026-12-09
+
+### Added
+
+- DSD128 and DSD256 input converts to PCM (DSF and DFF, the command-line tool, the library and the
+  C interface): with the precise filter at the standard and 30 kHz cutoffs, at 88.2, 176.4 and
+  352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
+  its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
+  only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
+  a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
+
+- Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
+
+### Fixed
+
+- The command-line tool refuses `--threads N` together with `--single-thread` (usage error, exit status 2); until now the later one won silently.
+
 ## 0.2.1 - 2026-11-26
 
 A small release: the version and the SIMD level in use, for bug reports. No output byte changes
