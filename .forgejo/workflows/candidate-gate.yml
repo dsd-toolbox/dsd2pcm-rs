@@ -205,14 +205,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: capi, timeout: 120}
-          - {part: "lib:1/5", timeout: 120}
-          - {part: "lib:2/5", timeout: 120}
-          - {part: "lib:3/5", timeout: 120}
-          - {part: "lib:4/5", timeout: 120}
-          - {part: "lib:5/5", timeout: 120}
-          - {part: containers, timeout: 120}
-          - {part: flac-frames, timeout: 120}
+          - {part: capi, tag: capi, timeout: 120}
+          - {part: "lib:1/5", tag: lib1, timeout: 120}
+          - {part: "lib:2/5", tag: lib2, timeout: 120}
+          - {part: "lib:3/5", tag: lib3, timeout: 120}
+          - {part: "lib:4/5", tag: lib4, timeout: 120}
+          - {part: "lib:5/5", tag: lib5, timeout: 120}
+          - {part: containers, tag: containers, timeout: 120}
+          - {part: flac-frames, tag: flac-frames, timeout: 120}
     outputs:
       stopped: ${{ steps.early.outputs.stopped }}
     steps:
@@ -264,7 +264,7 @@ jobs:
       - uses: actions/upload-artifact@v3
         if: always()
         with:
-          name: miri-${{ strategy.job-index }}
+          name: miri-${{ matrix.tag }}
           path: gate-out
           if-no-files-found: warn
   capi:
@@ -447,7 +447,10 @@ jobs:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 300
-    needs: [resolve, tests]
+    # Last of the gate: the lab-container jobs (fuzz, soak, Miri shards, containers) would otherwise run beside the measurement.
+    # `always()` so that a red job does not leave perf skipped without a result; it still needs a green `tests`.
+    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
+    if: ${{ always() && needs.resolve.result == 'success' && needs.tests.result == 'success' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -617,6 +620,8 @@ jobs:
             else
               if [ "$r" = skipped ]; then echo "$n: skipped (not started because a job it needs failed)"; else echo "$n: $r"; fi
               [ "$r" = success ] || { state=failure; red="$red $n($r)"; }
+              # a matrix job's `stopped` output is that of the shard that finished last, so a stopped shard can go unseen here
+              [ "$n" = miri ] && [ "$r" = failure ] && echo "miri: a failed shard may have stopped early (the output of the last shard to finish is the one seen)"
             fi
           done
           [ "$state" = success ] || echo "FAILED:$red; NOT RUN (stopped early):${early:- none}; first red job seen by a stopped job: ${first:-none}"
