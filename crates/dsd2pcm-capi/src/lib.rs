@@ -25,8 +25,11 @@ use std::num::NonZeroUsize;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 
+// Public but hidden, so that the fuzz target `capi_frames` can include this file as a module
+// (fuzz/src/lib.rs) and call the exported functions as Rust functions.
+#[doc(hidden)]
 #[allow(unsafe_code)]
-mod ffi;
+pub mod ffi;
 #[cfg(test)]
 #[allow(unsafe_code)]
 mod tests;
