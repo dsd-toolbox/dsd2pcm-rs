@@ -92,14 +92,24 @@ if [[ ${1:-} == --check-shards ]]; then
         if [[ $skips == -- ]]; then skips=""; fi
         all=$(cargo miri test --locked "$@" -- --list --format terse 2>/dev/null | sed -n 's/: test$//p' | LC_ALL=C sort) \
             || { echo "FAIL listing $name failed"; fail=1; return; }
-        if [[ -n $skips ]]; then all=$(printf '%s\n' "$all" | grep -vxF "$skips" || true); fi
+        if [[ -n $skips ]]; then
+            local sk
+            while IFS= read -r sk; do
+                if ! printf '%s\n' "$all" | grep -qxF "$sk"; then echo "FAIL $name: the skip name $sk is not in the listing"; fail=1; return; fi
+            done <<<"$skips"
+            all=$(printf '%s\n' "$all" | grep -vxF "$skips" || true)
+        fi
         all=$(printf '%s\n' "$all" | sed '/^$/d')
+        if [[ -z $all ]]; then echo "FAIL $name: the listing has no tests"; fail=1; return; fi
+        if (($(printf '%s\n' "$all" | wc -l) < n)); then echo "FAIL $name: $(printf '%s\n' "$all" | wc -l) tests for $n shards, a shard would be empty"; fail=1; return; fi
         got=$(for ((k = 1; k <= n; k++)); do printf '%s\n' "$all" | awk -v k="$k" -v n="$n" '(NR - 1) % n == k - 1'; done | LC_ALL=C sort)
         want=$(printf '%s\n' "$all" | LC_ALL=C sort)
         if [[ $got != "$want" ]]; then echo "FAIL $name: the $n shards are not the unsharded list"; fail=1; return; fi
         if [[ -n $(printf '%s\n' "$got" | uniq -d) ]]; then echo "FAIL $name: a test is listed twice"; fail=1; return; fi
-        gate=$(grep -c "part: \"$name:[0-9]*/$n\"" "$(dirname "$0")/../../.forgejo/workflows/candidate-gate.yml" || true)
-        if [[ $gate != "$n" ]]; then echo "FAIL $name: the gate matrix has $gate shards of $n"; fail=1; return; fi
+        # The K of each "name:K/N" entry of the matrix must be exactly 1..N, each once.
+        gate=$(grep -o "part: \"$name:[0-9]*/[0-9]*\"" "$(dirname "$0")/../../.forgejo/workflows/candidate-gate.yml" | sed 's/.*:\([0-9]*\)\/\([0-9]*\)"/\1 \2/' | LC_ALL=C sort -k1,1n | tr '\n' ',' || true)
+        want=$(for ((k = 1; k <= n; k++)); do printf '%s %s,' "$k" "$n"; done)
+        if [[ $gate != "$want" ]]; then echo "FAIL $name: the gate matrix entries are [$gate], want 1..$n of $n each once"; fail=1; return; fi
         echo "ok   $name: $n shards, $(printf '%s\n' "$all" | wc -l) tests, each once"
     }
     skips=$(printf '%s\n' "${lib_skips[@]}")
