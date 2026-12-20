@@ -4,7 +4,7 @@
 //! panics.
 #![deny(clippy::undocumented_unsafe_blocks)]
 
-use crate::*;
+use super::*;
 use dsd::frames::{Frames, PcmOut, Run};
 use std::ffi::CStr;
 use std::mem::size_of;

@@ -2,7 +2,7 @@
 
 # CI
 
-The lab runs fast checks before each merge and the full release candidate gate before a tag. GitHub Actions never runs on pull requests; on a push to `main` it runs only two short checks, and heavier portable checks run on schedule, by hand, and on `v*` tags. FUSE mounts and performance timing stay on the lab.
+The lab runs fast checks before each merge and the full release candidate gate before a tag. GitHub Actions runs two short checks on a push to `main`, and heavier portable checks on schedule, by hand and on `v*` tags. FUSE mounts and performance timing stay on the lab.
 
 ## Job placement
 

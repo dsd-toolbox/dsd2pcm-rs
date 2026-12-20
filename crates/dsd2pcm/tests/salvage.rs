@@ -1,7 +1,7 @@
 //! Salvage mode: deliberately damaged DSF and DFF files give exact gap reports, and the
 //! undamaged parts read the same as in a normal read.
 
-use dsd2pcm::convert::dsd64_to_pcm;
+use dsd2pcm::convert::dsd_to_pcm;
 use dsd2pcm::dff::{DffReader, DffWriter};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::io::{DsdRead, DsdWrite, Gap, GapReason};
@@ -249,7 +249,7 @@ fn dff_unreadable_piece_is_silence() {
 fn to_pcm(r: impl DsdRead + Send + 'static) -> Vec<u8> {
     let opts = PcmOptions::new(PcmRate::Hz176400).with_threads(Threads::Single);
     let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, 2, opts.rate.hz()).unwrap();
-    let rep = dsd64_to_pcm(Box::new(r), &mut w, &opts).unwrap();
+    let rep = dsd_to_pcm(Box::new(r), &mut w, &opts).unwrap();
     w.finish().unwrap();
     let off = w.data_offset() as usize;
     let _ = rep;
@@ -284,7 +284,7 @@ fn convert_reports_the_gaps() {
     let r = DsfReader::new_salvage(failing(file, 92 + group + 1..92 + group + 2)).unwrap();
     let opts = PcmOptions::new(PcmRate::Hz176400).with_threads(Threads::Single);
     let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, 2, opts.rate.hz()).unwrap();
-    let rep = dsd64_to_pcm(Box::new(r), &mut w, &opts).unwrap();
+    let rep = dsd_to_pcm(Box::new(r), &mut w, &opts).unwrap();
     assert_eq!(
         rep.gaps,
         [Gap::new(
@@ -319,7 +319,7 @@ fn dsf_truncated_and_unreadable_gaps_are_in_order() {
     let r = DsfReader::new_salvage(failing(damaged, bad)).unwrap();
     let opts = PcmOptions::new(PcmRate::Hz176400).with_threads(Threads::Single);
     let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, 2, opts.rate.hz()).unwrap();
-    let rep = dsd64_to_pcm(Box::new(r), &mut w, &opts).unwrap();
+    let rep = dsd_to_pcm(Box::new(r), &mut w, &opts).unwrap();
     assert_unreadable_then_truncated(&rep.gaps, 3 * BLOCK as u64 * 8);
 }
 
@@ -337,7 +337,7 @@ fn dff_truncated_and_unreadable_gaps_are_in_order() {
     let r = DffReader::new_salvage(failing(damaged, bad)).unwrap();
     let opts = PcmOptions::new(PcmRate::Hz176400).with_threads(Threads::Single);
     let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, 2, opts.rate.hz()).unwrap();
-    let rep = dsd64_to_pcm(Box::new(r), &mut w, &opts).unwrap();
+    let rep = dsd_to_pcm(Box::new(r), &mut w, &opts).unwrap();
     assert_unreadable_then_truncated(&rep.gaps, 9000 * 8);
 }
 

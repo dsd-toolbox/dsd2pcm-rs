@@ -11,9 +11,6 @@ It is a separate crate, outside the main workspace, and needs a nightly toolchai
 | `dff_read` | arbitrary bytes as DSDIFF | as `dsf_read` |
 | `salvage_dsf` | arbitrary bytes as DSF, salvage mode | no panic; whatever opens reads to the end without an error and delivers exactly `ceil(samples / 8)` bytes per channel; the gap list is at most `MAX_GAPS` long, sorted, non-overlapping and inside the audio; heap growth stays proportional to the input |
 | `salvage_dff` | arbitrary bytes as DSDIFF, salvage mode | as `salvage_dsf` |
-
-Both also open the same bytes in salvage mode (`new_salvage`): it reads to the end without an error, delivers exactly the declared byte count, and its gaps are in order and at most `MAX_GAPS`.
-
 | `wav_read` | arbitrary bytes as WAV | as `dsf_read`, in frames; every sample is finite |
 | `aiff_read` | arbitrary bytes as AIFF or AIFF-C | as `wav_read` |
 | `id3_read` | arbitrary bytes as an ID3v2 tag | no panic; at most `MAX_FRAMES` frames; text the writer accepts is read back |
@@ -21,6 +18,11 @@ Both also open the same bytes in salvage mode (`new_salvage`): it reads to the e
 | `flac` | arbitrary bytes as FLAC | no panic; reads to the end with the same request sizes; delivers exactly the declared frame count unless a read fails (frames are decoded as they are read, so damaged audio is an error there); samples within full scale; memory bounded by one decoded block and one read's output |
 | `open_buffered` | arbitrary bytes, opened by every reader through a 1 MiB `BufReader` | opening reads the input a bounded number of times over (a reader that seeks once per chunk would refill the buffer for every chunk) |
 | `round_trip` | arbitrary audio, channel counts, rates, write sizes and DSF metadata | the DSF, DFF and WAV writers' output reads back unchanged |
+| `frames_convert` | arbitrary configuration (rate, cutoff, filter, channels, gain), frame bytes and run shape (one buffer or one per frame, with or without neighbours, any `first_frame`) | no panic; a bad shape is an error and writes nothing; output and clip counts are identical at every `SimdLevel::available()`, in either frame layout and either sample format |
+| `convert_stream` | arbitrary DSD64, DSD128 or DSD256 bits, 1 to 3 channels, any options | the WAV bytes and clip counts are identical at every SIMD level with one thread and with three |
+| `capi_frames` | `dsd2pcm_frames_new` and `dsd2pcm_frames_convert` with structs and buffers built from the input: NULL, short, long, misaligned and overlapping buffers, bad `struct_size` and lengths | every call returns a status and never `DSD2PCM_E_INTERNAL`; a refused call writes nothing; a valid run is accepted; frames given by pointer convert like the same frames in one buffer. The C interface's source is built into the fuzz crate as a module (`fuzz/src/lib.rs`), so the target runs it under the same sanitizers |
+
+Both also open the same bytes in salvage mode (`new_salvage`): it reads to the end without an error, delivers exactly the declared byte count, and its gaps are in order and at most `MAX_GAPS`.
 
 Its dependencies are checked with their own cargo-deny config, `fuzz/deny.toml`, which
 also allows libFuzzer's NCSA licence; from the repository root:
