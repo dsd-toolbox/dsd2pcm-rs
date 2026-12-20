@@ -407,7 +407,7 @@ fn flac_decodes_to_the_wav_with_flac_d() {
         assert!(t.success(), "flac -t {name}");
         let dec = Command::new("flac")
             .current_dir(&d)
-            .args(["-d", "-s", "--force-rf64-if-needed", "-o", "dec.wav", name])
+            .args(["-d", "-s", "-f", "-o", "dec.wav", name])
             .status()
             .unwrap();
         assert!(dec.success(), "flac -d {name}");
