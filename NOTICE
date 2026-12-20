@@ -23,4 +23,9 @@ This product includes code ported from or copied from:
 The pysacd filter's first stage uses the byte lookup-table technique of Sebastian
 Gesemann's dsd2pcm (2009, BSD-3-Clause); no code is taken from it.
 
+Builds with the feature `flac-encode` link libFLAC (Copyright (C) 2000-2009 Josh Coalson,
+2011-2025 Xiph.Org Foundation, BSD-3-Clause) and libogg (Copyright (c) 2002 Xiph.Org Foundation,
+BSD-3-Clause), through the `libflac-sys` crate; their licence texts are in the crate's source
+and must accompany binaries that include them.
+
 PROVENANCE.md has the file-by-file details.

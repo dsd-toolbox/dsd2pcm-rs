@@ -31,7 +31,13 @@ scarletbook-pcm's own sources (listed in its README): Parks & McClellan 1972; Ra
 McClellan & Parks 1975; Herrmann, Rabiner & Chan 1973; Crochiere & Rabiner 1981; Mintzer
 1982; Vaidyanathan & Nguyen 1987; Peled & Liu 1974; White 1989; Goldberg 1991.
 
-Dependencies: `claxon` 0.4.3 (Apache-2.0, optional, feature `flac`) decodes FLAC frames; no
+Dependencies: `libflac-sys` 0.3.4 (BSD-3-Clause, optional, feature `flac-encode`, off by default) builds
+libFLAC 1.5.0 and libogg (both BSD-3-Clause) from source with cmake and encodes FLAC for
+`flac_write`; no code is copied from it. Its published source tree also holds the GPL command-line
+tools and documentation under other licences (`flac/src/flac`, `metaflac`, `COPYING.GPL`,
+`COPYING.LGPL`); they are not built and nothing from them reaches our libraries or binaries.
+Binary releases that link libFLAC must carry its copyright notice (BSD-3-Clause condition).
+Design: docs/flac-output-design.md. `claxon` 0.4.3 (Apache-2.0, optional, feature `flac`) decodes FLAC frames; no
 code is copied from it. Risk to watch: claxon's last release is 2020-08, so it fails the
 "released within 12 months" rule of the toolbox's dependency check; it is kept (pinned, decode
 only, fuzzed, bounded by `flac.rs`) until a maintained decoder gives identical samples, which

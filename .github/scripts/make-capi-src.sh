@@ -71,8 +71,8 @@ https://github.com/dsd-toolbox/dsd2pcm-rs as a workspace of their own, with the 
 their dependencies in \`vendor/\` (\`.cargo/config.toml\` points Cargo at them). Commit $commit.
 
 Only the manifests differ from that commit. This workspace has the two crates only; their
-tests, benchmarks and examples are left out; and \`dsd2pcm\` has no \`flac\` feature, no
-claxon and no dev-dependencies, so \`Cargo.lock\` and \`vendor/\` hold only what the two
+tests, benchmarks and examples are left out; and \`dsd2pcm\` has no \`flac\` or \`flac-encode\` feature, no
+claxon, no libflac-sys and no dev-dependencies, so \`Cargo.lock\` and \`vendor/\` hold only what the two
 crates need. The C library is
 built without \`flac\` in every case, so it is the same library.
 \`.github/scripts/capi-src-manifests.py\` in the repository writes the manifests.

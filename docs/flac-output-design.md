@@ -31,6 +31,27 @@ byte comparison with the reference would be lost and its compression ratio at `-
 to be measured; that is the measured cost to state if libFLAC fails on a target, and it is
 not measured yet (nothing fails yet).
 
+### Vetting: `libflac-sys` issue tracker and activity (STANDARDS rule 11)
+
+Read on 20 Dec 2026 from the crate's public pages (`crate-vet` was not on the agent's
+host, so the numbers come from crates.io and the repository's issue and pull request lists).
+
+- **Tracker health:** no open issue and no open pull request that concern build or memory
+  safety. The older threads (issues 1, 12, 18, 25 and threads 38 and 42) are all closed or
+  merged; the newest of them, "Doesn't build with CMake 4.0" (April 2025) and
+  "Wait for new OGG release" (June 2025), were fixed in the crate within weeks
+  (`CMAKE_POLICY_VERSION_MINIMUM=3.5` for libogg, then libogg 1.3.6). No security
+  advisory is listed for the crate.
+- **Activity:** releases 0.3.2 and 0.3.3 (April 2025) and 0.3.4 (October 2025), so three in
+  12 months; the last real fix is the libFLAC 1.5.0 update (pull request 39). Later pull
+  requests are dependabot bumps of CI actions.
+- **Size and fit:** ~127k downloads (~70k recent), 8 reverse dependencies, BSD-3-Clause.
+  One maintainer: the main risk is a slow reaction to a libFLAC security fix. Mitigation: the
+  `=0.3.4` pin, `cargo deny` advisories on the lock file, and `flacenc` as the fallback
+  (table above).
+- **New build-time crates** (`cmake`, `cc`, `shlex`, `find-msvc-tools`) are only built with
+  the `flac-encode` feature; the default build gets none of them.
+
 ### Licence
 
 - Compiled code: libFLAC and libogg are BSD-3-Clause. Both are permissive; the licence
@@ -164,8 +185,9 @@ pub enum FlacBits { B16, B24 }   // non_exhaustive
   FLAC's (the WAVE order for up to 6 channels), which is the one `PcmOut` has.
 - **Tags.** The writer takes Vorbis comments as `FlacOptions::tags`; keys are checked
   (printable ASCII 0x20 to 0x7D without `=`) and values are UTF-8 (by the type). The
-  vendor string is fixed to a string naming this crate's version (libFLAC's default
-  names libFLAC's version, which would tie the bytes to the linked libFLAC; section 5).
+  vendor string is libFLAC's own (the stream encoder always writes it, whatever the comment
+  block holds; step 2 found this), so it names the linked libFLAC version; the exact
+  `libflac-sys` pin keeps it fixed within a release (section 5).
   Tag input from DSD files (ID3 in DSF, the DIIN chunk in DFF) is a separate step after
   the writer; the tool does not copy tags in step 2.
 - **`convert_file`.** `OutputOptions` (already `#[non_exhaustive]`) gets a `format` field
@@ -206,12 +228,11 @@ pub enum FlacBits { B16, B24 }   // non_exhaustive
      not assume it. If a target differs, the fallback is to pin `-DFLAC_...` options for
      that build, and failing that the contract says "within a release and a target
      family", and the difference is listed here.
-   - libFLAC's multi-threading is not used, the vendor string is ours (no libFLAC version),
+   - libFLAC's multi-threading is not used, the vendor string is libFLAC's and fixed by the pin,
      no timestamp and no padding block is written unless asked (`FlacOptions` has no
      padding field; `flac` adds 8 KiB of padding by default, we write none, so bytes differ
      from `flac`'s own output by that block and we do not claim they are equal).
-2. **Not claimed:** bytes equal to the `flac` tool's own output (vendor string and padding
-   differ); equal bytes across releases (the sample stream may change between releases, AGENTS.md).
+2. **Not claimed:** bytes equal to the `flac` tool's own output (padding differs); equal bytes across releases (the sample stream may change between releases, AGENTS.md).
 3. **Decoded equality.** `flac -d` of our file gives the same PCM as the WAV output of the same
    run, sample for sample, at 16 and 24 bits, for 1, 2, 3, 4, 5 and 6 channels, at the rates
    the converter writes. The embedded MD5 must match too.

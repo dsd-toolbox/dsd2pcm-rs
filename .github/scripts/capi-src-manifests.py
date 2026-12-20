@@ -17,9 +17,9 @@ them on, and fails offline without a registry index, so the manifests lose them.
   entry of [workspace.dependencies] (default features off), the entries of the VENDORED
   crates (dsd2pcm inherits them with `workspace = true`) and the same [profile] tables;
 - dsd2pcm keeps the dependencies named in VENDORED and loses its dev-dependencies (the
-  archive has no tests), the optional claxon and the
-  `flac` feature that turns it on (the C library is built without it: docs/c-api.md), and
-  declares cfg(feature = "flac") as known, so the sources compile without a warning;
+  archive has no tests), the optional claxon and libflac-sys and the `flac` and
+  `flac-encode` features that turn them on (the C library is built without them:
+  docs/c-api.md), and declares cfg(feature = "flac") and cfg(feature = "flac-encode") as known, so the sources compile without a warning;
 - dsd2pcm-capi loses its `flac` feature, which only forwarded dsd2pcm's.
 
 Every other key is kept as it is. Anything this script does not know (a new dependency, a
@@ -39,7 +39,9 @@ CRATES = ("dsd2pcm", "dsd2pcm-capi")
 CRATE_KEYS = {"package", "lib", "features", "dependencies", "dev-dependencies", "lints"}
 # Registry crates the archive carries in vendor/ (a new one is looked at before it ships).
 VENDORED = {"prodash", "tempfile", "thiserror"}
-FLAC_CFG = {"level": "warn", "check-cfg": ['cfg(feature, values("flac"))']}
+# Features that switch on a codec: not in the archive (the C library is built without them).
+STRIPPED = ("flac", "flac-encode")
+FLAC_CFG = {"level": "warn", "check-cfg": ['cfg(feature, values("flac", "flac-encode"))']}
 
 
 class Refused(Exception):
@@ -87,12 +89,13 @@ def strip_flac(name, m):
     """The manifest without the `flac` feature; features that need it stop the script."""
     feats = m.get("features", {})
     for f, v in feats.items():
-        if f in ("flac", "default"):
+        if f in STRIPPED or f == "default":
             continue
-        need(not any(x == "flac" or x.endswith("/flac") or x == "dep:claxon" for x in v), f"{name}: feature {f} needs flac")
-    feats.pop("flac", None)
+        need(not any(x in STRIPPED or x.split("/")[-1] in STRIPPED or x in ("dep:claxon", "dep:libflac-sys") for x in v), f"{name}: feature {f} needs flac")
+    for f in STRIPPED:
+        feats.pop(f, None)
     if "default" in feats:
-        feats["default"] = [x for x in feats["default"] if x != "flac"]
+        feats["default"] = [x for x in feats["default"] if x not in STRIPPED]
 
 
 def crate(name, m, ws_deps=()):
@@ -102,8 +105,9 @@ def crate(name, m, ws_deps=()):
     strip_flac(name, m)
     deps = m.get("dependencies", {})
     if name == "dsd2pcm":
-        claxon = deps.pop("claxon", None)
-        need(claxon is None or (isinstance(claxon, dict) and claxon.get("optional") is True), "dsd2pcm: claxon is not optional")
+        for codec in ("claxon", "libflac-sys"):
+            spec = deps.pop(codec, None)
+            need(spec is None or (isinstance(spec, dict) and spec.get("optional") is True), f"dsd2pcm: {codec} is not optional")
         need(set(deps) <= VENDORED, f"dsd2pcm: dependencies the archive cannot build offline: {sorted(set(deps) - VENDORED)}")
         for d, spec in deps.items():
             need(isinstance(spec, str) or (isinstance(spec, dict) and not {"path", "git", "registry"} & set(spec)), f"dsd2pcm: dependency {d} is not from the crates.io registry")

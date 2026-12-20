@@ -3,6 +3,7 @@
 //! - [`dsf`], [`dff`], [`wav`]: container readers and writers. Parsers are bounds-checked
 //!   and return [`Error`] on bad input; nothing panics.
 //! - `flac` (feature `flac`, default): FLAC reader.
+//! - `flac_write` (feature `flac-encode`, off by default): FLAC writer, libFLAC through `libflac-sys`.
 //! - [`decimator`]: streaming DSD64 to 24-bit PCM at 88.2, 176.4 or 352.8 kHz; its public
 //!   [`decimator::Decimator`] has the filters of scarletbook-pcm 0.7.0 ([`Filter::Fast`])
 //!   and identical output samples.
@@ -36,6 +37,8 @@ pub mod file;
 pub mod filters;
 #[cfg(feature = "flac")]
 pub mod flac;
+#[cfg(feature = "flac-encode")]
+pub mod flac_write;
 pub mod frames;
 pub mod id3;
 pub mod io;

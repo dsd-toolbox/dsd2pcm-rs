@@ -95,6 +95,9 @@ jobs:
         run: cargo fmt --all --check
       - if: needs.changes.outputs.code != 'false'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy with FLAC output (libFLAC, needs cmake)
+        if: needs.changes.outputs.code != 'false'
+        run: cargo clippy -p dsd2pcm --features flac-encode --all-targets --locked -- -D warnings
       - name: Docs, every warning an error
         if: needs.changes.outputs.code != 'false'
         env: {RUSTDOCFLAGS: "-D warnings"}
@@ -156,6 +159,9 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
         run: cargo test --workspace --locked --release
+      - name: FLAC output (libFLAC), round trip and the reference flac tool
+        if: needs.changes.outputs.code != 'false'
+        run: cargo test --locked -p dsd2pcm --features flac-encode --lib flac_write
   test-i686:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]

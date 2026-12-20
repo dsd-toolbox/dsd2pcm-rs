@@ -53,9 +53,11 @@ assert root_out["workspace"]["dependencies"] == {d: wsd[d] for d in ("dsd2pcm", 
 assert root_out["profile"] == root["profile"]
 lib, lib_out = load(src / "crates/dsd2pcm/Cargo.toml"), load(out / "crates/dsd2pcm/Cargo.toml")
 assert "claxon" in lib["dependencies"] and "flac" in lib["features"] and "dev-dependencies" in lib
+assert "libflac-sys" in lib["dependencies"] and "flac-encode" in lib["features"]
 assert set(lib_out["dependencies"]) == {"prodash", "tempfile", "thiserror"} and "dev-dependencies" not in lib_out
 assert all(lib_out["dependencies"][d] == lib["dependencies"][d] for d in lib_out["dependencies"])
 assert "flac" not in lib_out["features"] and "flac" not in lib_out["features"]["default"]
+assert "flac-encode" not in lib_out["features"]
 assert lib_out["package"] == lib["package"]
 assert set(lib_out) == {"package", "features", "dependencies", "lints"}, set(lib_out)
 capi, capi_out = load(src / "crates/dsd2pcm-capi/Cargo.toml"), load(out / "crates/dsd2pcm-capi/Cargo.toml")
