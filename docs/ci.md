@@ -2,7 +2,7 @@
 
 # CI
 
-Two places run the checks. The lab runs the fast checks before a merge. GitHub Actions runs the full portable checks after a commit is on the public default branch, and again nightly. A pull request branch is not pushed to GitHub. The release candidate gate on the lab still runs the full set before a tag, including the performance timing. FUSE mounts stay on the lab.
+Two places run the checks: the lab runs the fast checks before a merge, and GitHub Actions runs the full portable checks after a commit is on the public default branch, and again nightly. A pull request branch is not pushed to GitHub. The release candidate gate on the lab still runs the full set before a tag, including the performance timing and the FUSE mounts, which stay on the lab.
 
 ## Where a check runs
 
