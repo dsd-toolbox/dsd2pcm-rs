@@ -285,7 +285,8 @@ the `PRIVATE_NAMES` secret is not set). The lab's own commit e-mail domain
 (the agents' noreply domain, and the operator and pipeline accounts; the exact patterns are `lab_identities` in the script) is exempt in commit
 identities only: the local part of a noreply address is still checked. On GitHub the `PRIVATE_NAMES` list is not applied to the folder `.forgejo/` (`PRIVATE_NAMES_SKIP_DIRS`: the pipeline's own files name container paths and the other products; the lab's own CI applies the list to them, so a line the publish mirror would refuse fails before the merge); the built-in patterns are applied there too. CI scans the commits a change adds. It exits 0 when clean, 1
 on a hit and 2 when the check itself fails (an invalid or match-everything regex, a git
-error), so an error never passes; `.github/scripts/check-private-names-test.sh` (run first
+error, or a `BASE_SHA` that is set, not zero, and not a commit in the clone, as after a
+force push to main: that run fails red on purpose, so keep main fast-forward only), so an error never passes; `.github/scripts/check-private-names-test.sh` (run first
 in the same job) checks each of those cases in throwaway repositories. Locally:
 `PRIVATE_NAMES='pattern' .github/scripts/check-private-names.sh`.
 
