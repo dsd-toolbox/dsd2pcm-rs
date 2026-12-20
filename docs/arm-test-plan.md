@@ -75,17 +75,15 @@ Time per leg on judy (to measure; fill in from the first run, then size `timeout
 
 ## A queued ARM leg in the candidate gate is not a stall of the release
 
-ARM is advisory: the gate legs (`arm-test`, `arm-capi`, `arm-musl`) have no skip guard, but they are outside
-`candidate-gate / verdict`, so an offline or slow runner does not hold the candidate. The result is still required and
+ARM is advisory: the gate legs (`arm-test`, `arm-capi`, `arm-musl`) have no `LAB_ARM64` skip guard, run only for release
+candidates (`v*-rc*` tags, or a candidate-gate dispatch with an RC tag `ref`; never on nightly dispatches of `main`),
+and stay outside `candidate-gate / verdict`, so an offline or slow runner does not hold the candidate. The result is still required and
 tracked: the job `arm-report` posts the status `candidate-gate / arm` and, when a leg that ran is red, opens one issue
-for the product's developer. A leg that was skipped (an x86-64 job was red, so the chain never started) is no ARM
+for the product's developer. A leg that was skipped (non-RC run, or an x86-64 job was red, so the chain never started) is no ARM
 result: no status and no issue. A candidate with no ARM status 48 hours after its tag raises a lab anomaly
 (`arm-watch` in `nightly-gate.yml`). `arm-test` has 120 minutes; once the first run has filled the table below, check
 that its time leaves room and size the limits from the figures. A manual
-`forge dispatch <repo> candidate-gate.yml <branch>` before a tag shows how the chain and the verdict behave.
-
-When only an ARM leg is red, the nightly gate run is red too and its own issue is filed besides the ARM one; the two
-name the same cause, so close both when the ARM leg is fixed.
+`forge dispatch <repo> candidate-gate.yml <rc-tag>` shows how the chain and the verdict behave.
 
 ## Skipping while there is no runner (by-hand workflow only)
 
