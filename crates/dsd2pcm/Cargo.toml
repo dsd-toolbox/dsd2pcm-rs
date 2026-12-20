@@ -17,6 +17,9 @@ default = ["flac"]
 # FLAC input (claxon, pure Rust).
 flac = ["dep:claxon"]
 
+[lints]
+workspace = true
+
 [dependencies]
 claxon = { version = "=0.4.3", optional = true }
 prodash.workspace = true

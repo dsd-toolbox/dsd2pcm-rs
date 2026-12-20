@@ -9,6 +9,8 @@ It is a separate crate, outside the main workspace, and needs a nightly toolchai
 |---|---|---|
 | `dsf_read` | arbitrary bytes as DSF | no panic; reads to the end with small, odd, zero and oversized request sizes; delivers exactly `ceil(samples / 8)` bytes per channel; reading never fails once the headers are accepted; heap growth stays proportional to the input |
 | `dff_read` | arbitrary bytes as DSDIFF | as `dsf_read` |
+| `salvage_dsf` | arbitrary bytes as DSF, salvage mode | no panic; whatever opens reads to the end without an error and delivers exactly `ceil(samples / 8)` bytes per channel; the gap list is at most `MAX_GAPS` long, sorted, non-overlapping and inside the audio; heap growth stays proportional to the input |
+| `salvage_dff` | arbitrary bytes as DSDIFF, salvage mode | as `salvage_dsf` |
 | `wav_read` | arbitrary bytes as WAV | as `dsf_read`, in frames; every sample is finite |
 | `aiff_read` | arbitrary bytes as AIFF or AIFF-C | as `wav_read` |
 | `id3_read` | arbitrary bytes as an ID3v2 tag | no panic; at most `MAX_FRAMES` frames; text the writer accepts is read back |

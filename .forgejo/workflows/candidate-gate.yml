@@ -198,22 +198,37 @@ jobs:
     runs-on: lab-container
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    # Eight shards of one check, so they run on as many runners as the lab has free (the one job took 214 minutes on
-    # gate run 1543): the C interface, the library's tests in five shards (miri-core.sh lib:K/5), and the two integration
-    # parts. Together they run what `release-test.sh miri` runs with no part, each test once; `verdict` needs all eight.
+    # Twenty-one shards of one check, so they run on as many runners as the lab has free (the one job took 214 minutes on
+    # gate run 1543; the slowest of eight shards still took 74 minutes, 79% of the gate's critical path, aclater/dsd2pcm-work#334):
+    # the C interface in three shards (miri-core.sh capi:K/3), the library's tests in twelve (lib:K/12), the containers test in
+    # four, and the flac and frames tests, one job each. Together they run what `release-test.sh miri` runs with no part, each
+    # test once, with the same timeouts; `verdict` needs all twenty-one. The aim is no shard above about 25 minutes.
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {part: capi, tag: capi, timeout: 120}
-          - {part: "lib:1/5", tag: lib1, timeout: 120}
-          - {part: "lib:2/5", tag: lib2, timeout: 120}
-          - {part: "lib:3/5", tag: lib3, timeout: 120}
-          - {part: "lib:4/5", tag: lib4, timeout: 120}
-          - {part: "lib:5/5", tag: lib5, timeout: 120}
-          - {part: containers, tag: containers, timeout: 120}
-          - {part: flac-frames, tag: flac-frames, timeout: 120}
+          - {part: "capi:1/3", tag: capi1, timeout: 120}
+          - {part: "capi:2/3", tag: capi2, timeout: 120}
+          - {part: "capi:3/3", tag: capi3, timeout: 120}
+          - {part: "lib:1/12", tag: lib1, timeout: 120}
+          - {part: "lib:2/12", tag: lib2, timeout: 120}
+          - {part: "lib:3/12", tag: lib3, timeout: 120}
+          - {part: "lib:4/12", tag: lib4, timeout: 120}
+          - {part: "lib:5/12", tag: lib5, timeout: 120}
+          - {part: "lib:6/12", tag: lib6, timeout: 120}
+          - {part: "lib:7/12", tag: lib7, timeout: 120}
+          - {part: "lib:8/12", tag: lib8, timeout: 120}
+          - {part: "lib:9/12", tag: lib9, timeout: 120}
+          - {part: "lib:10/12", tag: lib10, timeout: 120}
+          - {part: "lib:11/12", tag: lib11, timeout: 120}
+          - {part: "lib:12/12", tag: lib12, timeout: 120}
+          - {part: "containers:1/4", tag: containers1, timeout: 120}
+          - {part: "containers:2/4", tag: containers2, timeout: 120}
+          - {part: "containers:3/4", tag: containers3, timeout: 120}
+          - {part: "containers:4/4", tag: containers4, timeout: 120}
+          - {part: flac, tag: flac, timeout: 120}
+          - {part: frames, tag: frames, timeout: 120}
     outputs:
       stopped: ${{ steps.early.outputs.stopped }}
     steps:
@@ -268,6 +283,22 @@ jobs:
           name: miri-${{ matrix.tag }}
           path: gate-out
           if-no-files-found: warn
+  miri-shards:
+    runs-on: lab-container
+    needs: [resolve]
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    # The Miri shards run each test once: the shards of each part together are exactly its unsharded list, and the gate's
+    # matrix has the shard counts the script checks (miri-core.sh --check-shards; lists the tests, runs none).
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
+      - name: "5a. Miri shards, each test once"
+        run: |
+          RUSTUP_TOOLCHAIN=nightly-2026-11-01 .github/scripts/miri-core.sh --check-shards
   capi:
     runs-on: lab-container
     needs: [resolve]
@@ -452,7 +483,7 @@ jobs:
     # quiet wait (up to 30 min); it is red, never a false pass, if they run out.
     # Last of the gate: the lab-container jobs (fuzz, soak, Miri shards, containers) would otherwise run beside the measurement.
     # `always()` so that a red job does not leave perf skipped without a result; it still needs a green `tests`.
-    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
+    needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality]
     if: ${{ always() && needs.resolve.result == 'success' && needs.tests.result == 'success' }}
     steps:
       - uses: actions/checkout@v4
@@ -624,16 +655,16 @@ jobs:
   verdict:
     runs-on: lab-container
     if: always()
-    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality, perf]
+    needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality, perf]
     steps:
       - name: Verdict
         env:
-          RESULTS: ${{ needs.tests.result }} ${{ needs.fuzz.result }} ${{ needs.soak.result }} ${{ needs.miri.result }} ${{ needs.capi.result }} ${{ needs.quickstart.result }} ${{ needs.docs.result }} ${{ needs.safety.result }} ${{ needs.quality.result }} ${{ needs.perf.result }}
+          RESULTS: ${{ needs.tests.result }} ${{ needs.fuzz.result }} ${{ needs.soak.result }} ${{ needs.miri.result }} ${{ needs.miri-shards.result }} ${{ needs.capi.result }} ${{ needs.quickstart.result }} ${{ needs.docs.result }} ${{ needs.safety.result }} ${{ needs.quality.result }} ${{ needs.perf.result }}
           STOPPED: |
             fuzz=${{ needs.fuzz.outputs.stopped }}
             soak=${{ needs.soak.outputs.stopped }}
             miri=${{ needs.miri.outputs.stopped }}
-          NAMES: tests fuzz soak miri capi quickstart docs safety quality perf
+          NAMES: tests fuzz soak miri miri-shards capi quickstart docs safety quality perf
           SHA: ${{ needs.resolve.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the tag pipeline does not yet check who posted the status
           API: ${{ github.server_url }}/api/v1

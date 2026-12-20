@@ -17,6 +17,17 @@ dsd2pcm = { path = "../crates/dsd2pcm" }
 [workspace]
 members = ["."]
 
+# The same unsafe policy as the main workspace (see its Cargo.toml).
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[lints]
+workspace = true
+
 [profile.release]
 debug = 1
 
@@ -94,8 +105,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "salvage_dsf"
+path = "fuzz_targets/salvage_dsf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "frames_convert"
 path = "fuzz_targets/frames_convert.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "salvage_dff"
+path = "fuzz_targets/salvage_dff.rs"
 test = false
 doc = false
 bench = false

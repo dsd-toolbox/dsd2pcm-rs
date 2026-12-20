@@ -16,6 +16,9 @@ crate-type = ["cdylib", "staticlib"]
 # documented in docs/c-api.md and the header.
 doc = false
 
+[lints]
+workspace = true
+
 [dependencies]
 dsd2pcm.workspace = true
 

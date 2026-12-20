@@ -22,6 +22,15 @@ tempfile = "3"
 thiserror = "2"
 dsd2pcm = { path = "crates/dsd2pcm", version = "=0.3.0", default-features = false }
 
+[workspace.lints.rust]
+# Enforces the unsafe policy (AGENTS.md): a module that needs `unsafe` says so with
+# `#[allow(unsafe_code)]`, and every block there carries a `// SAFETY:` note.
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
 [profile.release]
 codegen-units = 1
 lto = "thin"
