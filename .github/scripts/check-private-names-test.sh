@@ -139,6 +139,7 @@ base=$(git -C "$work/r" rev-parse HEAD)
 git -C "$work/r" commit -q --allow-empty -m "fix" -m "body names dummyhost5"
 expect 1 "PRIVATE_NAMES in a message body" BASE_SHA="$base" PRIVATE_NAMES='dummyhost[0-9]+'
 expect 0 "a clean message" BASE_SHA="$base"
+expect 2 "a well-formed BASE_SHA that is not in the clone" BASE_SHA=1234567890123456789012345678901234567890
 
 if [[ $failures -gt 0 ]]; then
     echo "::error::$failures check-private-names test(s) failed"
