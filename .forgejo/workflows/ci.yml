@@ -4,7 +4,7 @@
 # (the ID3 parser and the decimator dispatch, .github/scripts/miri-core.sh short) and a 10-second fuzz smoke per target.
 # Full Miri, ThreadSanitizer, Windows, macOS, Linux ARM and the long fuzz run on GitHub nightly,
 # on workflow_dispatch and on v* tags (push to main runs only lint and private-names). The release
-# candidate gate still runs the full set.
+# candidate gate still runs the full set. On a push of main the lab runs only private-names (devsys#2410); GitHub runs lint there and the rest nightly and on tags.
 # A pull request whose every file is Markdown (.github/scripts/doc-only.sh) does not compile. Those
 # jobs still succeed: their names are required to merge. Every job runs in the image of
 # .forgejo/dsd2pcm-gate.Containerfile.
@@ -27,6 +27,8 @@ defaults:
     shell: bash
 jobs:
   changes:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
+    if: ${{ github.event_name == 'pull_request' }}
     # code=false when a pull request only edits Markdown (doc-only.sh). Anything else, including a
     # push and a diff this job cannot read, is code=true: the code jobs run.
     runs-on: lab-container
@@ -73,8 +75,9 @@ jobs:
           fi
           .github/scripts/check-private-names.sh
   lint:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
-    if: "${{ !cancelled() }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 45
@@ -107,8 +110,9 @@ jobs:
       - name: Pipeline selftest
         run: python3 -I -B .forgejo/pipeline/selftest_pipeline.py
   filter-tables:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
-    if: "${{ !cancelled() }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 20
@@ -126,8 +130,9 @@ jobs:
       - if: needs.changes.outputs.code != 'false'
         run: '"$HOME/venv/bin/python" -I tools/filters/design_precise.py --check'
   test-x86_64:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
-    if: "${{ !cancelled() }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -152,8 +157,9 @@ jobs:
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
         run: cargo test --workspace --locked --release
   test-i686:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
-    if: "${{ !cancelled() }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -177,8 +183,9 @@ jobs:
           cargo build --locked -p dsd2pcm-cli --target "$TARGET"
           file "target/$TARGET/debug/dsd2pcm" | tee /dev/stderr | grep 'ELF 32-bit.*Intel' >/dev/null
   capi:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
-    if: "${{ !cancelled() }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
@@ -204,8 +211,9 @@ jobs:
           if [[ $rc -ne 1 ]] || ! grep 'claxon symbols' <<< "$out" > /dev/null; then printf '%s\n' "$out"; echo "failed for another reason (status $rc)"; exit 1; fi
           echo "the check catches a library built with the flac feature"
   capi-src:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
-    if: "${{ !cancelled() }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 30
@@ -224,8 +232,9 @@ jobs:
           .github/scripts/make-capi-src.sh "$HOME/dist"
           .github/scripts/check-capi-src.sh "$HOME"/dist/libdsd2pcm-*-src.tar.gz
   msrv:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
-    if: "${{ !cancelled() }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 45
@@ -259,8 +268,9 @@ jobs:
           .github/scripts/make-capi-src.sh "$HOME/dist"
           .github/scripts/check-capi-src.sh "$HOME"/dist/libdsd2pcm-*-src.tar.gz
   deny:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
-    if: "${{ !cancelled() }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 20
@@ -281,10 +291,11 @@ jobs:
           config=../deny.toml; [[ -f deny.toml ]] && config=deny.toml
           cargo-deny --log-level warn --all-features --config "$config" check advisories bans licenses sources
   fuzz-smoke:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
     # Not a required check. Skipped on a documentation-only pull request. If `changes` fails, code is
     # not "false", so the smoke runs.
-    if: "${{ !cancelled() && needs.changes.outputs.code != 'false' }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled() && needs.changes.outputs.code != 'false') }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 20
@@ -297,10 +308,11 @@ jobs:
         if: failure()
         with: {name: fuzz-artifacts, path: fuzz/artifacts/}
   miri-short:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
     # Not a required check. The ID3 parser and the decimator dispatch. The full parts run on
     # GitHub (sanitizers.yml) nightly, on workflow_dispatch and on v* tags, and in the candidate gate.
-    if: "${{ !cancelled() && needs.changes.outputs.code != 'false' }}"
+    if: ${{ github.event_name == 'pull_request' && (!cancelled() && needs.changes.outputs.code != 'false') }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 15
@@ -314,6 +326,8 @@ jobs:
       - run: cargo miri setup
       - run: .github/scripts/miri-core.sh short
   docs:
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 30
