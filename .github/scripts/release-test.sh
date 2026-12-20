@@ -404,9 +404,9 @@ EOF
     interrupt INT "$d/new2.wav" twice
     left=$(find "$d" -name '.*.tmp' -printf '%f ')
     echo "after two SIGINTs: ${left:-no temporary file}"
-    check "two SIGINTs: exit 130 at once, no output file; any leftover is .dsd2pcm-PID-N.tmp" '[[ $alive == yes && $st -eq 130 && $waited -lt 2000 && ! -e "$d/new2.wav" ]] && [[ -z "$left" || "$left" =~ ^\.dsd2pcm-[0-9]+-[0-9]+\.tmp\ $ ]]'
+    check "two SIGINTs: exit 130 at once, no output file; any leftover is .dsd2pcm-XXXXXX.tmp" '[[ $alive == yes && $st -eq 130 && $waited -lt 2000 && ! -e "$d/new2.wav" ]] && [[ -z "$left" || "$left" =~ ^\.dsd2pcm-[A-Za-z0-9]+\.tmp\ $ ]]'
     find "$d" -name '.*.tmp' -delete
-    # SIGKILL cannot be caught: at most a hidden .dsd2pcm-PID-N.tmp remains (documented).
+    # SIGKILL cannot be caught: at most a hidden .dsd2pcm-XXXXXX.tmp remains (documented).
     "$tool" "$big" "$d/killed.wav" --rate 352800 --single-thread 2>/dev/null &
     pid=$!
     sleep 1
@@ -414,7 +414,7 @@ EOF
     wait "$pid" 2>/dev/null || true
     left=$(find "$d" -name '.*.tmp' -printf '%f ')
     echo "after SIGKILL: ${left:-no temporary file}"
-    check "SIGKILL: no output file; any leftover is named .dsd2pcm-PID-N.tmp" '[[ ! -e "$d/killed.wav" ]] && [[ -z "$left" || "$left" =~ ^\.dsd2pcm-[0-9]+-[0-9]+\.tmp\ $ ]]'
+    check "SIGKILL: no output file; any leftover is named .dsd2pcm-XXXXXX.tmp" '[[ ! -e "$d/killed.wav" ]] && [[ -z "$left" || "$left" =~ ^\.dsd2pcm-[A-Za-z0-9]+\.tmp\ $ ]]'
     find "$d" -name '.*.tmp' -delete
     # 3b. Output targets that are not regular writable files are refused up front.
     mkdir "$d/sub"
