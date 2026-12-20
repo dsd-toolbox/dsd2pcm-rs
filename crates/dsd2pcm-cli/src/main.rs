@@ -16,7 +16,7 @@ const USAGE: &str = "usage: dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav
 options: [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
        dsd2pcm -V|--version
 
-Converts DSD64, DSD128 or DSD256 to 24-bit PCM WAV (DSD128 and DSD256: --filter precise only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
+Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (48 kHz-family DSD, from 3.072 MHz, is not converted yet) to 24-bit PCM WAV (DSD128 and DSD256: --filter precise only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
 Cutoffs: 30 (pass 30 kHz, stop 36 kHz), 40 (pass 40 kHz, stop 48 kHz),
 wide (pass 80 kHz; 176.4 and 352.8 kHz only).
 Filters (figures from docs/pcm-quality.md and docs/performance.md):
