@@ -1,5 +1,8 @@
 #!/bin/bash
-# Decides whether a pull request needs the long checks (Miri, fuzz smoke) of .forgejo/workflows/ci.yml.
+# Historical list of paths that used to select full Miri and the fuzz smoke on a pull request.
+# The pre-merge workflow no longer calls it (docs/ci.md): every code change gets the short Miri
+# and the short fuzz smoke, and the full run is on GitHub and in the release candidate gate.
+# The test still runs, so the list does not rot.
 # Usage: needs-long-checks.sh BASE_SHA HEAD_SHA   (prints "true" or "false" on the last line)
 # Run from the repository root with both commits fetched.
 #

@@ -13,6 +13,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 5 * * *" # nightly, 05:23 UTC: the same jobs as a push of the default branch
   workflow_dispatch:
 
 concurrency:
@@ -162,6 +164,9 @@ jobs:
   # interleaved rounds on one runner (.github/scripts/profile-ab.sh).
   profile-ab:
     name: speed in a consumer's release profile
+    # The nightly run repeats the portable build and tests. The timed comparison stays on
+    # a push and a pull request; the release candidate gate is the one that blocks a tag.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest, as the test jobs.
