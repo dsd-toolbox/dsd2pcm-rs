@@ -8,9 +8,9 @@
 Environment: TOKEN (status/issue/tag rights), API (http://host/api/v1), REPO (owner/name), PR (security), ACTOR (major).
 Config on the base branch: .forgejo/pipeline.json
 {"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict","verdict_account":"gate-verdict",
-"mirror_account":"github-mirror","rc_quiet_minutes":30,"release_owner":true,"public":"<public repo>","changelog":"CHANGELOG.md"}.
+"mirror_account":"merge-bot","rc_quiet_minutes":30,"release_owner":true,"public":"<public repo>","changelog":"CHANGELOG.md"}.
 `verdict_account`: the gate verdict counts only when this account posted it (default gate-verdict; not a job's own token).
-`mirror_account`: `github-checks` counts only when this account posted it (default github-mirror; the older key `checks_account` is read when `mirror_account` is absent).
+`mirror_account`: `github-checks` counts only when this account posted it (default merge-bot, the account the publish mirror posts it as; the older key `checks_account` is read when `mirror_account` is absent).
 `rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off; not for the major release).
 `release_owner`: candidates only while the release freeze is on, with a budget (docs/release-owner.md).
 Everything is read through the API; no code of a pull request is run."""
@@ -29,7 +29,8 @@ def _tls(url):
 FOOT = "\n\n(pipeline step, no agent involved)"
 GATE_DEFAULT = "candidate-gate / verdict"
 VERDICT_ACCOUNT_DEFAULT = "gate-verdict"
-MIRROR_ACCOUNT_DEFAULT = "github-mirror"
+# The account that posts `github-checks` today: the publish mirror posts it with the merge bot token (role variable publish_mirror_status_identity empty). If a dedicated account is switched on, change this one constant (and the products' `mirror_account` if set). Issue 2325.
+MIRROR_ACCOUNT_DEFAULT = "merge-bot"
 ABSENT_GREEN_MINUTES = 2 * 24 * 60    # an absent github-checks status counts as "mirror off" (green wait) only this long after the commit
 STABLE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
