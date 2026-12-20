@@ -72,9 +72,9 @@ to "valid FLAC, not bytes identical to `flac`" for it, which is not wanted; the 
 option is to build the feature on the targets that pass and say in the release table which
 files have FLAC output.
 
-**Probe done for this note** (lab Linux x86_64 runner, `libflac-sys` 0.3.4, release build):
-see the end of the pull request description; the result is not repeated here because the
-runner image changes.
+**No target was built for this note.** A probe on the Linux x86_64 runner was queued
+while this was written and had not run; every row above is therefore a plan, not a result.
+Step 2 runs the probes first.
 
 ### Other costs of libFLAC
 
