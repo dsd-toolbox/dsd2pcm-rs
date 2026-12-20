@@ -283,6 +283,22 @@ jobs:
           name: miri-${{ matrix.tag }}
           path: gate-out
           if-no-files-found: warn
+  miri-shards:
+    runs-on: lab-container
+    needs: [resolve]
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    # The Miri shards run each test once: the shards of each part together are exactly its unsharded list, and the gate's
+    # matrix has the shard counts the script checks (miri-core.sh --check-shards; lists the tests, runs none).
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
+      - name: 5a. Miri shards: each test once
+        run: |
+          RUSTUP_TOOLCHAIN=nightly-2026-11-01 .github/scripts/miri-core.sh --check-shards
   capi:
     runs-on: lab-container
     needs: [resolve]
@@ -467,7 +483,7 @@ jobs:
     # quiet wait (up to 30 min); it is red, never a false pass, if they run out.
     # Last of the gate: the lab-container jobs (fuzz, soak, Miri shards, containers) would otherwise run beside the measurement.
     # `always()` so that a red job does not leave perf skipped without a result; it still needs a green `tests`.
-    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality]
+    needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality]
     if: ${{ always() && needs.resolve.result == 'success' && needs.tests.result == 'success' }}
     steps:
       - uses: actions/checkout@v4
@@ -639,16 +655,16 @@ jobs:
   verdict:
     runs-on: lab-container
     if: always()
-    needs: [resolve, tests, fuzz, soak, miri, capi, quickstart, docs, safety, quality, perf]
+    needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality, perf]
     steps:
       - name: Verdict
         env:
-          RESULTS: ${{ needs.tests.result }} ${{ needs.fuzz.result }} ${{ needs.soak.result }} ${{ needs.miri.result }} ${{ needs.capi.result }} ${{ needs.quickstart.result }} ${{ needs.docs.result }} ${{ needs.safety.result }} ${{ needs.quality.result }} ${{ needs.perf.result }}
+          RESULTS: ${{ needs.tests.result }} ${{ needs.fuzz.result }} ${{ needs.soak.result }} ${{ needs.miri.result }} ${{ needs.miri-shards.result }} ${{ needs.capi.result }} ${{ needs.quickstart.result }} ${{ needs.docs.result }} ${{ needs.safety.result }} ${{ needs.quality.result }} ${{ needs.perf.result }}
           STOPPED: |
             fuzz=${{ needs.fuzz.outputs.stopped }}
             soak=${{ needs.soak.outputs.stopped }}
             miri=${{ needs.miri.outputs.stopped }}
-          NAMES: tests fuzz soak miri capi quickstart docs safety quality perf
+          NAMES: tests fuzz soak miri miri-shards capi quickstart docs safety quality perf
           SHA: ${{ needs.resolve.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the tag pipeline does not yet check who posted the status
           API: ${{ github.server_url }}/api/v1
