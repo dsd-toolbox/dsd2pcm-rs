@@ -10,12 +10,12 @@ use crate::error::{ArgumentKind, Error, FormatErrorKind, Result, UnsupportedKind
 use crate::filters::{pysacd, Filter};
 use crate::io::{DsdRead, Gap, PcmRead};
 use crate::wav::{WavFormat, WavReader, WavWriter};
+use prodash::Count;
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::num::NonZeroUsize;
-use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// DSD to PCM settings. Start from [`PcmOptions::new`] and set fields, or chain the
@@ -166,21 +166,49 @@ pub struct Report {
     pub gaps: Vec<Gap>,
 }
 
-/// Progress of a conversion, passed to the hook of [`dsd64_to_pcm_with`] and
-/// [`convert_file_with`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Progress {
-    /// Output samples per channel written so far.
-    pub done: u64,
-    /// Output samples per channel in all.
-    pub total: u64,
+/// How progress and cancellation reach a conversion (0.3.0): a [`prodash::Progress`] the
+/// caller owns, and a `&AtomicBool` that, once set, stops the conversion with
+/// [`Error::Cancelled`].
+///
+/// The progress is counted in output samples per channel: its maximum is set to the total
+/// before the first block, and it is set to the samples written after each block, on the
+/// calling thread. Worker threads add what they have converted to its shared counter
+/// ([`prodash::Count::counter`]) as they go, so a long block shows movement; the value after
+/// each block is exact. The flag is read at the same block boundaries: once before the first
+/// block and after each block written. Pass [`prodash::progress::Discard`] and a flag that is
+/// never set for no progress and no cancellation.
+pub(crate) struct Meter<'a, P: prodash::Progress> {
+    pub(crate) progress: &'a mut P,
+    cancel: &'a AtomicBool,
+    pub(crate) counter: prodash::progress::StepShared,
 }
 
-/// A progress hook: called on the calling thread at block boundaries (once before the first
-/// block, then after each block written); [`ControlFlow::Break`] stops the conversion with
-/// [`Error::Cancelled`].
-pub type ProgressHook<'a> = &'a mut dyn FnMut(Progress) -> ControlFlow<()>;
+impl<'a, P: prodash::Progress> Meter<'a, P> {
+    pub(crate) fn new(progress: &'a mut P, cancel: &'a AtomicBool, total: u64) -> Self {
+        progress.init(Some(usize::try_from(total).unwrap_or(usize::MAX)), None);
+        let counter = progress.counter();
+        Meter {
+            progress,
+            cancel,
+            counter,
+        }
+    }
+
+    /// Sets the done count and checks the flag: [`Error::Cancelled`] when it is set.
+    pub(crate) fn report(&mut self, done: u64) -> Result<()> {
+        self.progress
+            .set(usize::try_from(done).unwrap_or(usize::MAX));
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        Ok(())
+    }
+
+    /// What worker threads call after converting `n` output samples of a channel.
+    pub(crate) fn add(counter: &prodash::progress::StepShared, n: usize) {
+        counter.fetch_add(n, Ordering::Relaxed);
+    }
+}
 
 /// An opened input file.
 pub enum Input {
@@ -238,10 +266,18 @@ pub fn open_input_with(path: &Path, salvage: bool) -> Result<Input> {
 /// 24-bit WAV file. The output is written to a
 /// temporary file and renamed into place on success; see [`convert_file_with`].
 pub fn convert_file(input: &Path, output: &Path, opts: &PcmOptions) -> Result<Report> {
-    convert_file_with(input, output, opts, &mut |_| ControlFlow::Continue(()))
+    convert_file_with(
+        input,
+        output,
+        opts,
+        &mut prodash::progress::Discard,
+        &AtomicBool::new(false),
+    )
 }
 
-/// [`convert_file`] with a progress hook (see [`ProgressHook`]).
+/// [`convert_file`] with progress and cancellation (see the `Meter` rules in
+/// [`dsd64_to_pcm_with`]): `progress` is counted in output samples per channel, and `cancel`
+/// stops the conversion with [`Error::Cancelled`] when set.
 ///
 /// Before anything is written, the input, its rate and channels, the options and the output
 /// size are checked, and so is `output`: a directory (or a path ending in a separator), a
@@ -258,9 +294,17 @@ pub fn convert_file_with(
     input: &Path,
     output: &Path,
     opts: &PcmOptions,
-    progress: ProgressHook<'_>,
+    progress: &mut impl prodash::Progress,
+    cancel: &AtomicBool,
 ) -> Result<Report> {
-    convert_file_to(input, output, opts, &OutputOptions::default(), progress)
+    convert_file_to(
+        input,
+        output,
+        opts,
+        &OutputOptions::default(),
+        progress,
+        cancel,
+    )
 }
 
 /// [`convert_file_with`] with settings for the output file ([`OutputOptions`]).
@@ -280,7 +324,8 @@ pub fn convert_file_to(
     output: &Path,
     opts: &PcmOptions,
     out_opts: &OutputOptions,
-    progress: ProgressHook<'_>,
+    progress: &mut impl prodash::Progress,
+    cancel: &AtomicBool,
 ) -> Result<Report> {
     let Input::Dsd(r) = open_input_with(input, opts.salvage)? else {
         return Err(Error::unsupported(
@@ -309,8 +354,8 @@ pub fn convert_file_to(
             "WAV output over 4 GiB (RF64 is not supported yet)",
         ));
     }
-    let mut tmp = TempFile::create(output, replaced.is_some())?;
-    let file = tmp.file.take().expect("a new temporary file is open");
+    let tmp = temp_in(output, replaced.is_some())?;
+    let file = tmp.as_file().try_clone()?;
     let out = BufWriter::with_capacity(1 << 20, file);
     // The speakers the input declares (DSF channel type, DSDIFF channel IDs), else those
     // of the channel count.
@@ -319,7 +364,7 @@ pub fn convert_file_to(
         .unwrap_or_else(|| crate::wav::channel_mask(info.channels));
     let mut w =
         WavWriter::with_channel_mask(out, WavFormat::I24, info.channels, opts.rate.hz(), mask)?;
-    let rep = dsd64_to_pcm_with(r, &mut w, opts, progress)?;
+    let rep = dsd64_to_pcm_with(r, &mut w, opts, progress, cancel)?;
     w.finish()?;
     let file = w.into_inner().into_inner().map_err(|e| e.into_error())?;
     if let Some(perms) = replaced {
@@ -328,9 +373,9 @@ pub fn convert_file_to(
     file.sync_all()?;
     drop(file);
     if out_opts.no_clobber {
-        tmp.persist_new(output, &|a, b| std::fs::hard_link(a, b))?;
+        persist_new(tmp, output)?;
     } else {
-        tmp.persist(output)?;
+        persist(tmp, output)?;
     }
     Ok(rep)
 }
@@ -393,123 +438,78 @@ fn check_output(output: &Path, no_clobber: bool) -> Result<Option<std::fs::Permi
     Ok(Some(meta.permissions()))
 }
 
-/// A temporary output file next to its target, removed on drop unless persisted.
-struct TempFile {
-    path: Option<PathBuf>,
-    file: Option<File>,
+/// A new temporary file `.dsd2pcm-XXXXXX.tmp` in `target`'s directory (created exclusively
+/// by the `tempfile` crate, removed on drop unless persisted). With `private` it is
+/// readable and writable by the owner only (Unix) until it is given the permissions of the
+/// file it replaces; otherwise it gets the mode a new file gets (`0666` less the umask).
+fn temp_in(target: &Path, private: bool) -> Result<tempfile::NamedTempFile> {
+    let dir = match target.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let mut b = tempfile::Builder::new();
+    b.prefix(".dsd2pcm-").suffix(".tmp");
+    #[cfg(unix)]
+    if !private {
+        use std::os::unix::fs::PermissionsExt;
+        b.permissions(std::fs::Permissions::from_mode(0o666));
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    Ok(b.tempfile_in(dir)?)
 }
 
-impl TempFile {
-    /// Creates `.dsd2pcm-<pid>-<n>.tmp` in `target`'s directory, failing if it exists. With
-    /// `private`, it is created readable and writable by the owner only (Unix), until it is
-    /// given the permissions of the file it replaces.
-    fn create(target: &Path, private: bool) -> Result<TempFile> {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = match target.parent() {
-            Some(d) if !d.as_os_str().is_empty() => d,
-            _ => Path::new("."),
+/// Syncs the directory of `path` (Unix, best effort: some file systems do not support it).
+fn sync_dir(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
         };
-        let mut last = None;
-        for _ in 0..100 {
-            let name = format!(
-                ".dsd2pcm-{}-{}.tmp",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            );
-            let path = dir.join(name);
-            let mut o = OpenOptions::new();
-            o.write(true).create_new(true);
-            #[cfg(unix)]
-            if private {
-                use std::os::unix::fs::OpenOptionsExt;
-                o.mode(0o600);
-            }
-            #[cfg(not(unix))]
-            let _ = private;
-            match o.open(&path) {
-                Ok(file) => {
-                    return Ok(TempFile {
-                        path: Some(path),
-                        file: Some(file),
-                    })
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
-                Err(e) => return Err(e.into()),
-            }
-        }
-        Err(last
-            .unwrap_or_else(|| std::io::ErrorKind::AlreadyExists.into())
-            .into())
+        let _ = File::open(dir).and_then(|d| d.sync_all());
     }
-
-    /// Renames the file over `target`, then syncs the directory (Unix, best effort: some
-    /// file systems do not support it).
-    fn persist(mut self, target: &Path) -> Result<()> {
-        let path = self.path.take().expect("not yet persisted");
-        if let Err(e) = std::fs::rename(&path, target) {
-            let _ = std::fs::remove_file(&path);
-            return Err(e.into());
-        }
-        #[cfg(unix)]
-        if let Some(dir) = path.parent() {
-            let _ = File::open(dir).and_then(|d| d.sync_all());
-        }
-        Ok(())
-    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
-impl TempFile {
-    /// Puts the file at `target` only if nothing is there, atomically: `link` (a hard link,
-    /// failing with `AlreadyExists` if `target` exists) and then removing the temporary
-    /// name. If `link` fails otherwise (no hard links on this file system), `target` is
-    /// created empty and exclusively, failing the same way, and the file is renamed over
-    /// it. Then the directory is synced (Unix, best effort).
-    fn persist_new(
-        mut self,
-        target: &Path,
-        link: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
-    ) -> Result<()> {
-        let path = self.path.take().expect("not yet persisted");
-        // From here on, `path` is removed on every return.
-        let done = (|| match link(&path, target) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists_error()),
-            Err(_) => {
-                match OpenOptions::new().write(true).create_new(true).open(target) {
-                    Ok(f) => drop(f),
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                        return Err(exists_error())
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-                std::fs::rename(&path, target).map_err(|e| {
-                    // Remove the empty file this call created, unless it has been
-                    // written to since.
-                    if std::fs::symlink_metadata(target).is_ok_and(|m| m.is_file() && m.len() == 0)
-                    {
-                        let _ = std::fs::remove_file(target);
-                    }
-                    e.into()
-                })
-            }
-        })();
-        let _ = std::fs::remove_file(&path);
-        done?;
-        #[cfg(unix)]
-        if let Some(dir) = path.parent() {
-            let _ = File::open(dir).and_then(|d| d.sync_all());
-        }
-        Ok(())
-    }
+/// Renames the temporary file over `target`, then syncs the directory.
+fn persist(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
+    tmp.persist(target).map_err(|e| Error::Io(e.error))?;
+    sync_dir(target);
+    Ok(())
 }
 
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        drop(self.file.take());
-        if let Some(p) = self.path.take() {
-            let _ = std::fs::remove_file(p);
+/// Puts the temporary file at `target` only if nothing is there, atomically
+/// (`NamedTempFile::persist_noclobber`: a hard link or no-replace rename, which fails with
+/// `AlreadyExists` if `target` exists). If the file system supports neither, `target` is
+/// created empty and exclusively, failing the same way, and the file is renamed over it:
+/// best effort, a crash at that moment can leave an empty output, and a file another
+/// process puts there in that moment is replaced.
+fn persist_new(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
+    match tmp.persist_noclobber(target) {
+        Ok(_) => {}
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => return Err(exists_error()),
+        Err(e) => {
+            match OpenOptions::new().write(true).create_new(true).open(target) {
+                Ok(f) => drop(f),
+                Err(x) if x.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(exists_error())
+                }
+                Err(x) => return Err(x.into()),
+            }
+            if let Err(x) = e.file.persist(target) {
+                // Remove the empty file this call created, unless it has been written to.
+                if std::fs::symlink_metadata(target).is_ok_and(|m| m.is_file() && m.len() == 0) {
+                    let _ = std::fs::remove_file(target);
+                }
+                return Err(Error::Io(x.error));
+            }
         }
     }
+    sync_dir(target);
+    Ok(())
 }
 
 /// Whether `a` and `b` name the same file. On Unix this compares device and inode numbers,
@@ -583,23 +583,35 @@ pub fn dsd64_to_pcm<W: Write + Seek>(
     w: &mut WavWriter<W>,
     opts: &PcmOptions,
 ) -> Result<Report> {
-    dsd64_to_pcm_with(r, w, opts, &mut |_| ControlFlow::Continue(()))
+    dsd64_to_pcm_with(
+        r,
+        w,
+        opts,
+        &mut prodash::progress::Discard,
+        &AtomicBool::new(false),
+    )
 }
 
-/// [`dsd64_to_pcm`] with a progress hook (see [`ProgressHook`]). The output is the same;
-/// after a [`Error::Cancelled`], `w` holds the blocks written so far.
-pub fn dsd64_to_pcm_with<W: Write + Seek>(
+/// [`dsd64_to_pcm`] with progress and cancellation: `progress` ([`prodash::Progress`]) is
+/// given the total in output samples per channel as its maximum before the first block and
+/// the samples written after each block, on the calling thread; worker threads add to its
+/// shared counter ([`prodash::Count::counter`]) while a block converts. `cancel` is read
+/// once before the first block and after each block written; set, it stops the conversion
+/// with [`Error::Cancelled`]. The output is the same; after a cancellation `w` holds the
+/// blocks written so far.
+pub fn dsd64_to_pcm_with<W: Write + Seek, P: prodash::Progress>(
     mut r: Box<dyn DsdRead + Send>,
     w: &mut WavWriter<W>,
     opts: &PcmOptions,
-    progress: ProgressHook<'_>,
+    progress: &mut P,
+    cancel: &AtomicBool,
 ) -> Result<Report> {
     check_options(opts)?;
     let info = r.info();
     let mult = input_mult(info.sample_rate)?;
     check_options_in(opts, mult)?;
     if opts.filter == Filter::Pysacd {
-        return pysacd::dsd64_to_pcm(r, w, opts, progress);
+        return pysacd::dsd64_to_pcm(r, w, opts, progress, cancel);
     }
     let gain = decimator::db_to_linear(opts.gain_db);
     let rate = opts.rate;
@@ -618,7 +630,8 @@ pub fn dsd64_to_pcm_with<W: Write + Seek>(
     // The 24-bit samples of a block, channel by channel, and interleaved as bytes; reused.
     let mut q: Vec<i32> = Vec::new();
     let mut bytes = Vec::new();
-    report(progress, 0, n_out)?;
+    let mut meter = Meter::new(progress, cancel, n_out);
+    meter.report(0)?;
     while done < n_out {
         let got = if eof {
             0
@@ -662,9 +675,14 @@ pub fn dsd64_to_pcm_with<W: Write + Seek>(
                     .map(move |(i, part)| (c, o0 + (i * piece) as i64, Mutex::new(part)))
             })
             .collect();
+        let counter = &meter.counter;
         let results = run_pieces(&pieces, &mut scratch, |(c, a, part), sc| {
             let mut part = part.lock().unwrap_or_else(|e| e.into_inner());
-            plan.run_quantised(&bufs[*c], byte_start, *a, gain, sc, &mut part)
+            let clip = plan.run_quantised(&bufs[*c], byte_start, *a, gain, sc, &mut part);
+            if *c == 0 {
+                Meter::<P>::add(counter, part.len());
+            }
+            clip
         });
         for (&(c, _, _), clip) in pieces.iter().zip(results) {
             clipped[c] += clip;
@@ -675,7 +693,7 @@ pub fn dsd64_to_pcm_with<W: Write + Seek>(
         decimator::pack24(plan.isa(), &per_ch, &mut bytes);
         w.write_raw(&bytes)?;
         done += keep as u64;
-        report(progress, done, n_out)?;
+        meter.report(done)?;
         // Drop the bytes no later output needs.
         let first = plan.first_byte(done as i64);
         let drop = ((first - byte_start).max(0) as usize).min(bufs[0].len());
@@ -698,15 +716,6 @@ pub fn dsd64_to_pcm_with<W: Write + Seek>(
 /// could truncate the count to 0).
 fn left(n_out: u64, done: u64) -> usize {
     usize::try_from(n_out - done).unwrap_or(usize::MAX - 1)
-}
-
-/// Calls the hook at a block boundary of a conversion driver: [`Error::Cancelled`] on
-/// `Break`.
-pub(crate) fn report(progress: ProgressHook<'_>, done: u64, total: u64) -> Result<()> {
-    match progress(Progress { done, total }) {
-        ControlFlow::Continue(()) => Ok(()),
-        ControlFlow::Break(()) => Err(Error::Cancelled),
-    }
 }
 
 /// Input bytes per channel read at a time.
@@ -836,18 +845,9 @@ mod tests {
         assert_eq!(out, want);
     }
 
-    fn dir(name: &str) -> PathBuf {
-        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/unit-tmp")
-            .join(format!("{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    fn temp(target: &Path, body: &[u8]) -> TempFile {
-        let mut t = TempFile::create(target, false).unwrap();
-        t.file.take().unwrap().write_all(body).unwrap();
+    fn temp(target: &Path, body: &[u8]) -> tempfile::NamedTempFile {
+        let mut t = temp_in(target, false).unwrap();
+        t.write_all(body).unwrap();
         t
     }
 
@@ -860,61 +860,46 @@ mod tests {
         v
     }
 
-    /// A file system without hard links: the exclusive-create fallback puts a new file in
-    /// place and refuses an existing one, leaving no temporary file either way.
+    /// A new file goes in place; an existing one (here also a dangling symbolic link on
+    /// Unix) is refused and left as it was, and no temporary file stays.
     #[test]
     #[cfg_attr(miri, ignore = "file I/O")]
-    fn persist_new_without_hard_links() {
-        let d = dir("persist-new-fallback");
+    fn persist_new_refuses_an_existing_output() {
+        let d = tempfile::tempdir().unwrap();
+        let d = d.path();
         let out = d.join("out.wav");
-        let no_links = |_: &Path, _: &Path| -> std::io::Result<()> {
-            Err(IoError::new(ErrorKind::Unsupported, "no hard links"))
-        };
-        temp(&out, b"new").persist_new(&out, &no_links).unwrap();
+        persist_new(temp(&out, b"new"), &out).unwrap();
         assert_eq!(std::fs::read(&out).unwrap(), b"new");
-        assert_eq!(names(&d), ["out.wav"]);
-        let e = temp(&out, b"newer")
-            .persist_new(&out, &no_links)
-            .unwrap_err();
+        assert_eq!(names(d), ["out.wav"]);
+        let e = persist_new(temp(&out, b"newer"), &out).unwrap_err();
         assert!(
             matches!(&e, Error::Io(e) if e.kind() == ErrorKind::AlreadyExists),
             "{e}"
         );
         assert_eq!(std::fs::read(&out).unwrap(), b"new");
-        assert_eq!(names(&d), ["out.wav"]);
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    /// With hard links: a new file goes in place, an existing one (here a dangling symbolic
-    /// link on Unix, or a file) is refused and left as it was.
-    #[test]
-    #[cfg_attr(miri, ignore = "file I/O")]
-    fn persist_new_with_hard_links() {
-        let d = dir("persist-new-link");
-        let out = d.join("out.wav");
-        let link = |a: &Path, b: &Path| std::fs::hard_link(a, b);
-        temp(&out, b"new").persist_new(&out, &link).unwrap();
-        assert_eq!(std::fs::read(&out).unwrap(), b"new");
-        assert_eq!(names(&d), ["out.wav"]);
-        let e = temp(&out, b"newer").persist_new(&out, &link).unwrap_err();
-        assert!(
-            matches!(&e, Error::Io(e) if e.kind() == ErrorKind::AlreadyExists),
-            "{e}"
-        );
-        assert_eq!(std::fs::read(&out).unwrap(), b"new");
+        assert_eq!(names(d), ["out.wav"]);
         #[cfg(unix)]
         {
             let dangling = d.join("dangling.wav");
             std::os::unix::fs::symlink(d.join("nowhere"), &dangling).unwrap();
-            let e = temp(&dangling, b"x")
-                .persist_new(&dangling, &link)
-                .unwrap_err();
+            let e = persist_new(temp(&dangling, b"x"), &dangling).unwrap_err();
             assert!(
                 matches!(&e, Error::Io(e) if e.kind() == ErrorKind::AlreadyExists),
                 "{e}"
             );
             assert!(!d.join("nowhere").exists(), "the link is not followed");
         }
-        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Replacing: the temporary file goes over the output.
+    #[test]
+    #[cfg_attr(miri, ignore = "file I/O")]
+    fn persist_replaces() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("out.wav");
+        std::fs::write(&out, b"old").unwrap();
+        persist(temp(&out, b"new"), &out).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), b"new");
+        assert_eq!(names(d.path()), ["out.wav"]);
     }
 }

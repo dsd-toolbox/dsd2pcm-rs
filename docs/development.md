@@ -14,11 +14,12 @@ short Miri run and a 10-second fuzz smoke. GitHub runs the same portable checks 
 matrix, CodeQL, zizmor and ClusterFuzzLite ([testing.md](testing.md), [fuzzing.md](fuzzing.md)).
 The speed workflow (`bench.yml`, by hand only) is described in [docs/performance.md](performance.md).
 
-Rust versions: the library, the command-line tool and the C library build with Rust <!-- facts:msrv -->1.83<!-- /facts -->
-(`rust-version` in `Cargo.toml`). The test suite needs Rust 1.85 or later, because its
+Rust versions: the library and the C library build with Rust <!-- facts:msrv -->1.83<!-- /facts -->
+(`rust-version` in `Cargo.toml`). The command-line tool needs Rust 1.85 (its own `rust-version`,
+because of clap 4.6). The test suite needs Rust 1.85 or later, because its
 dev-dependency scarletbook-pcm 0.7.0 uses edition 2024 (rust-version 1.85).
-`.github/workflows/msrv.yml` checks and builds the workspace with <!-- facts:msrv -->1.83<!-- /facts --> and builds the tests
-with 1.85.
+`.github/workflows/msrv.yml` checks and builds the libraries with <!-- facts:msrv -->1.83<!-- /facts --> and builds the whole workspace, tests
+and command-line tool included, with 1.85.
 Locally:
 
 <!-- docs-run: checkout=1 image=fedora-net timeout=7200 setup="dnf -y -q --setopt=install_weak_deps=False install gcc gcc-c++ git-core && .github/scripts/rust-setup.sh 1.100.0 clippy,rustfmt && mkdir -p ~/.local && ln -s ~/.cargo/bin ~/.local/bin" -->

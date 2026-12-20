@@ -8,8 +8,8 @@ use crate::*;
 use dsd::frames::{Frames, PcmOut, Run};
 use std::ffi::CStr;
 use std::mem::size_of;
-use std::ops::ControlFlow;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 /// The library version, for example "0.1.0": a static NUL-terminated string.
 #[no_mangle]
@@ -238,13 +238,15 @@ pub unsafe extern "C" fn dsd2pcm_convert_file(
         let report_bytes = unsafe { out_struct(report, "report") }?;
         let (opts, out_opts) = file_options(&o)?;
         let (cb, user_data) = (o.progress, o.user_data);
-        let mut hook = |p: dsd::Progress| match cb {
-            // SAFETY: a C function pointer supplied by the caller, called with the
-            // documented arguments; it must not unwind (contract).
-            Some(f) if unsafe { f(p.done, p.total, user_data) } != 0 => ControlFlow::Break(()),
-            _ => ControlFlow::Continue(()),
-        };
-        let rep = match dsd::convert_file_to(input, output, &opts, &out_opts, &mut hook) {
+        let cancel = AtomicBool::new(false);
+        let user = UserData(user_data);
+        let mut hook = dsd::progress::FnProgress::new(&cancel, move |done, total| match cb {
+            // SAFETY: a C function pointer supplied by the caller, called with the documented
+            // arguments; it must not unwind (contract). Non-zero cancels.
+            Some(f) => unsafe { f(done, total, user.get()) == 0 },
+            None => true,
+        });
+        let rep = match dsd::convert_file_to(input, output, &opts, &out_opts, &mut hook, &cancel) {
             Ok(rep) => rep,
             Err(dsd::Error::Io(e))
                 if out_opts.no_clobber && e.kind() == std::io::ErrorKind::AlreadyExists =>
@@ -602,4 +604,22 @@ pub unsafe extern "C" fn dsd2pcm_frames_convert(
         }
         Ok(())
     })
+}
+
+/// The C user pointer, moved into the progress closure. It is only handed back to the caller's
+/// callback, on the thread that called the conversion (the done count is set there only, see
+/// `dsd2pcm::progress`); the library never dereferences it.
+struct UserData(*mut c_void);
+
+// SAFETY: as above: never dereferenced here, passed back on the calling thread only.
+unsafe impl Send for UserData {}
+// SAFETY: as above.
+unsafe impl Sync for UserData {}
+
+impl UserData {
+    /// A method, so that a closure captures the whole struct (and its `Send`) and not the
+    /// raw pointer field.
+    fn get(&self) -> *mut c_void {
+        self.0
+    }
 }

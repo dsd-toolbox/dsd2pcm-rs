@@ -40,12 +40,13 @@ pub mod flac;
 pub mod frames;
 pub mod id3;
 pub mod io;
+pub mod progress;
 pub mod quantize;
 pub mod wav;
 
 pub use convert::{
     convert_file, convert_file_to, convert_file_with, open_input, open_input_with, Input,
-    OutputOptions, PcmOptions, Progress, ProgressHook, Report, Threads,
+    OutputOptions, PcmOptions, Report, Threads,
 };
 pub use decimator::{simd_level, Cutoff, PcmRate};
 pub use error::{
@@ -53,3 +54,4 @@ pub use error::{
     UnsupportedKind,
 };
 pub use filters::Filter;
+pub use prodash;
