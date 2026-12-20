@@ -125,6 +125,8 @@ jobs:
             *all*) flags=(--all-features) ;;
             *) echo "::error::unknown feature job"; exit 1 ;;
           esac
+          # The command-line tool declares rust-version 1.85 (clap), so the minimum Rust leaves it out.
+          [[ "$FEATURE_JOB" == msrv-* ]] && flags+=(--exclude dsd2pcm-cli)
           case "$FEATURE_WHAT" in
             check)
               cargo check --workspace --locked "${flags[@]}"
