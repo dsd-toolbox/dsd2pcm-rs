@@ -415,10 +415,9 @@ fn flac_write_round(i: usize, rng: &mut Rng, tmp: &std::path::Path) {
             _ => ((rng.next() >> 20) as i64 % (2 * half) - half) as i32,
         })
         .collect();
-    let opts = FlacOptions {
-        compression: (i % 9) as u8,
-        ..FlacOptions::default()
-    };
+    // `FlacOptions` is non-exhaustive: an integration test sets the fields on the default.
+    let mut opts = FlacOptions::default();
+    opts.compression = (i % 9) as u8;
     let piece = (1 + rng.below(5000)) * ch;
     fn put<W: std::io::Write + std::io::Seek>(
         w: &mut FlacWriter<W>,
