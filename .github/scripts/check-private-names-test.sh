@@ -129,7 +129,8 @@ expect 1 "a private name in the local part of a lab address" PRIVATE_NAMES='dumm
 # Commit messages: checked only for the commits after BASE_SHA.
 repo
 base=$(git -C "$work/r" rev-parse HEAD)
-commit "Merge branch 'x' of ssh://nas.home.arpa:22/o/r into x"
+dom=home; dom="$dom.arpa"  # built at run time: the file itself must hold no internal name
+commit "Merge branch 'x' of ssh://nas.$dom:22/o/r into x"
 expect 0 "a private host in a message, no BASE_SHA (old history)"
 expect 1 "a private host in a message, BASE_SHA before it" BASE_SHA="$base"
 expect 0 "the same, BASE_SHA at it" BASE_SHA="$(git -C "$work/r" rev-parse HEAD)"
