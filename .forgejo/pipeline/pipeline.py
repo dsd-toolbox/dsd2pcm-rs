@@ -30,6 +30,7 @@ FOOT = "\n\n(pipeline step, no agent involved)"
 GATE_DEFAULT = "candidate-gate / verdict"
 VERDICT_ACCOUNT_DEFAULT = "gate-verdict"
 MIRROR_ACCOUNT_DEFAULT = "github-mirror"
+ABSENT_GREEN_MINUTES = 2 * 24 * 60    # an absent github-checks status counts as "mirror off" (green wait) only this long after the commit
 STABLE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -277,20 +278,52 @@ def changelog_names(text, version):
 RC_BUDGET = 3   # candidates per release (docs/release-owner.md); closing the budget issue of the version allows one more (rc_allowance)
 
 
+BUDGET_TITLE = "Release budget for v%s"      # one standing issue per version, updated in place, never re-created (devsys#2104)
+LOST_TITLE = re.compile(r"^Candidate lost to the pipeline: (v\S+?-rc\.?\d+)\b")   # names a candidate the pipeline lost (gate/test fault, cancelled waiter)
+
+
 def rc_allowance(issues, version):
-    """Candidates the version may have: RC_BUDGET, or one more than the highest N of its closed issues "Candidate budget used for vX: N candidates".
-    Counted by N and not by the number of issues: an issue closed twice at the same N allows one candidate, not two."""
-    pat = re.compile(r"^Candidate budget used for v%s: (\d+) candidates$" % re.escape(version))
-    used = [int(m.group(1)) for i in issues if i.get("state") == "closed" for m in [pat.match(i["title"])] if m]
-    return max([RC_BUDGET] + [n + 1 for n in used])
+    """Candidates the version may have: RC_BUDGET, or one more than the N in "Used: N" of its CLOSED standing issue "Release budget for vX".
+    The approver's decision is closing that issue; an open one is a pending decision (nothing more is tagged)."""
+    for i in issues:
+        if i.get("title") == BUDGET_TITLE % version and i.get("state") == "closed":
+            m = re.search(r"^Used: (\d+) ", i.get("body") or "", re.M)
+            if m:
+                return max(RC_BUDGET, int(m.group(1)) + 1)
+    return RC_BUDGET
 
 
-def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None, freeze=None, rc_allowed=RC_BUDGET, quiet=0, age=None):
+def lost_names(issues):
+    """Candidate tags (vX-rcN) that a fault issue names as lost to the pipeline."""
+    return {m.group(1) for i in issues for m in [LOST_TITLE.match(i.get("title") or "")] if m}
+
+
+def counted_candidates(rc_tags, tip_tags, verdicts, lost):
+    """Candidates that count against the budget: only the product's own faults.
+    A candidate that is the tip is in flight and counts. An older one counts only when its gate ended red (failure/error);
+    one whose gate never ended (the tip moved, the waiter was cancelled) or that a fault issue names does not count.
+    -> (counted, [(tag, why)] of the lost ones)"""
+    counted, skipped = [], []
+    for t in rc_tags:
+        if t in lost:
+            skipped.append((t, "named on a pipeline fault issue"))
+        elif t in tip_tags or verdicts.get(t) in ("failure", "error"):
+            counted.append(t)
+        else:
+            v = verdicts.get(t)
+            why = ("gate ended %s (superseded by a later tip)" % v) if v else "gate never ended (tip moved or cancelled)"
+            skipped.append((t, why))
+    return counted, skipped
+
+
+def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None, freeze=None, rc_allowed=RC_BUDGET, quiet=0, age=None, used=None, silent=None):
     """-> (action, detail). action: none | freeze-none | issue-major | issue-prep | rc | wait | issue-failed | issue-budget | tag. detail = version or text.
     freeze: None = candidates on every merge (no release owner for the product); True/False = the release owner's freeze is on/off, and a candidate is
-    asked for only while it is on. rc_allowed: candidates this version may have (rc_allowance).
+    asked for only while it is on. rc_allowed: candidates this version may have (rc_allowance); used: candidates that count against it
+    (counted_candidates; None = every rc tag).
     quiet: minutes the tip must be old before a candidate is tagged (a newer candidate cancels the running gate, so tagging during a stream of
-    merges throws every gate away); age: minutes since the tip was committed, None = unknown."""
+    merges throws every gate away); age: minutes since the tip was committed, None = unknown.
+    silent: minutes the mirror has been silent (age of the oldest commit in the unbroken run of commits from the tip that have no mirror status), None = unknown."""
     if any(STABLE.match(t) for t in tip_tags):
         return "none", "the tip already carries a release tag"
     last = last_stable(tags)
@@ -319,6 +352,11 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
             return "tag", version
         if gh[0] == "red":
             return "issue-ghred", "GitHub checks red on the tip: %s" % ", ".join(gh[1])
+        if gh[0] == "absent" and gh[1]:
+            return "wait", "GitHub checks not counted for v%s: github-checks was posted by %s, not the mirror account (check mirror_account)" % (version, ", ".join(gh[1]))
+        if gh[0] == "absent" and silent is not None and silent > ABSENT_GREEN_MINUTES:
+            # issue 2153: an off mirror is the owner's switch, but a mirror that stays silent for days may have failed to post: the tag run ends red
+            return "wait", "GitHub checks not started for v%s: no github-checks status for %.0f hours (the mirror may have failed to post)" % (version, silent / 60)
         return "wait", "GitHub checks %s for v%s" % ("not started: the commit is not on public main yet (the mirror is off or behind)" if gh[0] == "absent" else "still running", version)
     if verdict in ("failure", "error"):
         return "issue-failed", version
@@ -326,7 +364,8 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
         return "wait", "candidate gate for v%s running" % version
     if freeze is False:
         return "wait", "no release freeze for v%s: the release owner asks for a candidate" % version
-    used = sum(1 for t in tags if re.match(r"^v%s-rc\.?\d+$" % re.escape(version), t))
+    if used is None:
+        used = sum(1 for t in tags if re.match(r"^v%s-rc\.?\d+$" % re.escape(version), t))
     if used >= rc_allowed:
         return "issue-budget", version
     if quiet and age is not None and age < quiet:
@@ -339,11 +378,16 @@ def github_from_status(statuses, account=MIRROR_ACCOUNT_DEFAULT):
     (the lab's runners share one address and the unauthenticated GitHub limit is 60 an hour for all of it).
     Only statuses that `account` posted count; any other creator is ignored, so a job's own token cannot release a tag. -> (state, names)"""
     cur = None
+    others = []
     for s in sorted(statuses, key=lambda x: x["id"]):
-        if s["context"] == "github-checks" and (s.get("creator") or {}).get("login") == account:
+        who = (s.get("creator") or {}).get("login")
+        if s["context"] == "github-checks" and who == account:
             cur = s
+        elif s["context"] == "github-checks" and who and who not in others:
+            others.append(who)
     if cur is None:
-        return "absent", []
+        # names = accounts that posted `github-checks` but are not `account` (issue 2153: a mirror under another name is not a mirror that is off)
+        return "absent", others
     d = {"success": "ok", "pending": "running"}.get(cur["status"], "red")
     if d != "red":
         return d, []
@@ -489,6 +533,27 @@ def issue_once(api, repo, title, body, labels):
     print("issue opened:", title)
 
 
+def budget_issue(api, repo, version, used, allowed, evidence, issues):
+    """The one standing budget issue of the version: created once, then reopened and updated in place; never a second one."""
+    title = BUDGET_TITLE % version
+    body = ("Used: %d candidates of %d allowed for v%s. Only the product's own faults count; candidates lost to the pipeline do not.\n\n"
+            "Evidence:\n%s\n\n"
+            "The release approver decides in the same hour: write the reason one more candidate is needed and close this issue (that allows one more), "
+            "or name a candidate lost to the pipeline with an issue titled \"Candidate lost to the pipeline: v%s-rcN\". Nothing is tagged until then."
+            % (used, allowed, version, "\n".join("- " + e for e in evidence), version))
+    mine = [i for i in issues if i.get("title") == title]
+    if not mine:
+        ids = [x for x in (label_id(api, repo, l) for l in ["agent: go"]) if x]
+        api.call("POST", "/repos/%s/issues" % repo, {"title": title, "body": body + FOOT, "labels": ids})
+        print("issue opened:", title)
+        return
+    i = mine[0]
+    if i.get("state") == "open":
+        return      # the decision is pending; no second item, no new text
+    api.call("PATCH", "/repos/%s/issues/%d" % (repo, i["number"]), {"state": "open", "body": body + FOOT})
+    print("issue reopened:", title)
+
+
 def gate_verdict(statuses, gate, account):
     """The newest status named `gate` that `account` posted, or None. Statuses by anyone else are ignored."""
     verdict = None
@@ -496,6 +561,49 @@ def gate_verdict(statuses, gate, account):
         if s["context"] == gate and ((s.get("creator") or {}).get("login") == account):
             verdict = s["status"]
     return verdict
+
+
+def candidate_commit(api, repo, branch, tags, tip, last):
+    """The commit of the newest release candidate whose release has no final tag yet, when that commit is not the tip but is an ancestor of the base
+    branch (devsys#2101: merges after the candidate must not make its green gate useless). None when there is none or anything is unclear (fails closed:
+    a force-moved branch, a compare that does not answer, an rc tag older than the last stable tag)."""
+    best = None
+    for name, sha in tags.items():
+        m = re.match(r"^v(\d+\.\d+\.\d+)-rc\.?(\d+)$", name)
+        if not m or not sha or ("v" + m.group(1)) in tags:
+            continue
+        ver = tuple(int(x) for x in m.group(1).split("."))
+        if last and ver <= last:
+            continue
+        if best is None or (ver, int(m.group(2))) > best[0]:
+            best = ((ver, int(m.group(2))), sha)
+    if best is None or best[1] == tip:     # the newest candidate is the tip: the normal tip path judges it, never an older green one
+        return None
+    try:
+        cmp_ = api.get("/repos/%s/compare/%s...%s" % (repo, branch, best[1]))     # base = the branch: nothing ahead of it means the candidate is in its history
+    except Exception:
+        return None
+    if not isinstance(cmp_, dict) or cmp_.get("total_commits", len(cmp_.get("commits") or [1])) != 0 or cmp_.get("commits"):
+        return None
+    return best[1]
+
+
+def mirror_silence(api, repo, branch, account, limit=50):
+    """Minutes since the oldest commit in the unbroken run from the branch tip that has no `github-checks` status from `account`
+    (a push to main must not reset the clock). None = unknown; the run is cut at `limit` commits (then the age is a lower bound)."""
+    try:
+        commits = api.get("/repos/%s/commits?sha=%s&limit=%d&stat=false&verification=false&files=false" % (repo, branch, limit))
+        oldest = None
+        for c in commits:
+            if any(x["context"] == "github-checks" and (x.get("creator") or {}).get("login") == account
+                   for x in api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, c["sha"]))):
+                break
+            oldest = c["commit"]["committer"]["date"]
+        if oldest is None:
+            return 0.0
+        return max(0.0, (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(oldest)).total_seconds() / 60)
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
 
 
 def cmd_tag(env, major=False):
@@ -512,32 +620,59 @@ def cmd_tag(env, major=False):
     except (KeyError, ValueError, TypeError, AttributeError):
         pass    # unknown age: no quiet time (a candidate is tagged as before)
     tags = {t["name"]: (t.get("commit") or {}).get("sha") for t in api.pages("/repos/%s/tags" % repo)}
-    tip_tags = [n for n, s in tags.items() if s == tip]
     last = last_stable(tags)
-    commits = []
-    if last:
-        cmp_ = api.get("/repos/%s/compare/v%s...%s" % (repo, dotted(last), tip))
-        commits = release_commits(cmp_.get("commits", []))
-    texts = {p: api.file(repo, p, tip) for p in ("Cargo.toml", "pyproject.toml")}
-    changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), tip)
-    st = api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tip))
-    verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
-    gh = github_from_status(st, cfg.get("mirror_account", cfg.get("checks_account", MIRROR_ACCOUNT_DEFAULT))) if cfg.get("public") else None
     quiet = 0 if major else int(cfg.get("rc_quiet_minutes", 0))
     freeze = None
-    allowed = RC_BUDGET
     issues = None
     if cfg.get("release_owner"):    # opt-in per product (.forgejo/pipeline.json): candidates at the freeze only
         issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
         freeze = any(i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])) for i in issues)
-    # The budget holds for every product, so a closed budget issue must count for every product too, not only with a release owner.
-    want = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, RC_BUDGET)
-    if want[0] == "issue-budget":
-        if issues is None:
-            issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
-        allowed = rc_allowance(issues, want[1])
-    action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age)
-    print(action, detail, "(tip %s)" % tip[:8])
+
+    def evaluate(sha, with_age):
+        nonlocal issues
+        allowed = RC_BUDGET     # per evaluation: a candidate that is discarded leaves no budget state behind (devsys#2115); `issues` is only a fetched cache
+        sha_tags = [n for n, s in tags.items() if s == sha]
+        commits = []
+        if last:
+            cmp_ = api.get("/repos/%s/compare/v%s...%s" % (repo, dotted(last), sha))
+            commits = release_commits(cmp_.get("commits", []))
+        texts = {p: api.file(repo, p, sha) for p in ("Cargo.toml", "pyproject.toml")}
+        changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), sha)
+        st = api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, sha))
+        verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
+        acct = cfg.get("mirror_account", cfg.get("checks_account", MIRROR_ACCOUNT_DEFAULT))
+        gh = github_from_status(st, acct) if cfg.get("public") else None
+        silent = mirror_silence(api, repo, branch, acct) if gh and gh[0] == "absent" and not gh[1] else None   # the same silence for the tip and a candidate
+        # The budget holds for every product, so a closed budget issue must count for every product too, not only with a release owner.
+        want = decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, RC_BUDGET, silent=silent)
+        used, evidence = None, []
+        if want[0] in ("issue-budget", "rc"):
+            if issues is None:
+                issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
+            ver = want[1]
+            rc_tags = sorted((t for t in tags if re.match(r"^v%s-rc\.?\d+$" % re.escape(ver), t)), key=lambda t: int(re.search(r"(\d+)$", t).group(1)))
+            verdicts = {}
+            for t in rc_tags:
+                if tags[t] != sha:
+                    verdicts[t] = gate_verdict(api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tags[t])), gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
+            counted, skipped = counted_candidates(rc_tags, sha_tags, verdicts, lost_names(issues))
+            used = len(counted)
+            evidence = ["%s: counted" % t for t in counted] + ["%s: not counted, %s" % x for x in skipped]
+            allowed = rc_allowance(issues, ver)
+        return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used, silent), gh, allowed, used, evidence
+
+    # Candidate's own commit (devsys#2101): a green candidate is tagged where it stands, however far main has moved since.
+    target = tip
+    cand = candidate_commit(api, repo, branch, tags, tip, last)
+    if cand:
+        (c_action, c_detail), c_gh, c_allowed, c_used, c_evidence = evaluate(cand, False)
+        if c_action in ("tag", "issue-failed", "issue-ghred"):
+            action, detail, gh, allowed, used, evidence, target = c_action, c_detail, c_gh, c_allowed, c_used, c_evidence, cand
+            print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
+    if target == tip:
+        (action, detail), gh, allowed, used, evidence = evaluate(tip, True)
+    tip = target    # the messages and the tag below name the commit that was judged
+    print(action, detail, "(commit %s)" % tip[:8])
     if env.get("DRY"):
         return
     if action == "freeze-none":      # not silent: tell the release freeze item once per tip
@@ -555,7 +690,7 @@ def cmd_tag(env, major=False):
     elif action == "issue-failed":
         issue_once(api, repo, "Candidate gate failed for v%s on %s" % (detail, tip[:8]), "The candidate gate verdict is red for the tip of %s. Find the cause, fix it, merge." % branch, ["agent: go"])
     elif action == "issue-budget":
-        issue_once(api, repo, "Candidate budget used for v%s: %d candidates" % (detail, allowed), "v%s has used its %d release candidates and the tip needs another. The release owner writes why one more is needed and closes this issue; that allows one more candidate. Nothing is tagged until then." % (detail, allowed), ["agent: go"])
+        budget_issue(api, repo, detail, used, allowed, evidence, issues or [])
     elif action == "rc":
         n = 1 + max([int(m.group(1)) for t in tags for m in [re.match(r"^v%s-rc\.?(\d+)$" % re.escape(detail), t)] if m] or [0])
         c, j = api.call("POST", "/repos/%s/tags" % repo, {"tag_name": "v%s-rc%d" % (detail, n), "target": tip, "message": "release candidate v%s-rc%d" % (detail, n)})
