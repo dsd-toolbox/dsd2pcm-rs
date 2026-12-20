@@ -151,7 +151,7 @@ jobs:
       - name: Soak test, short
         if: needs.changes.outputs.code != 'false'
         env: {DSD2PCM_SOAK_ITERATIONS: "1000"}
-        run: cargo test --locked -p dsd2pcm --test soak -- --ignored --nocapture --test-threads=1
+        run: cargo test --locked -p dsd2pcm --features flac-encode --test soak -- --ignored --nocapture --test-threads=1
       - name: Tests in a consumer's release profile
         if: needs.changes.outputs.code != 'false'
         env:
