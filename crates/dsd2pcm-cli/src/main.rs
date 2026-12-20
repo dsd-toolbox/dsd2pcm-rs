@@ -1,6 +1,8 @@
-//! `dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav`
+//! `dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav|OUT.flac`
 
-use dsd2pcm::{convert_file_to, Cutoff, Filter, OutputOptions, PcmOptions, PcmRate, Threads};
+use dsd2pcm::{
+    convert_file_to, Cutoff, Filter, OutputFormat, OutputOptions, PcmOptions, PcmRate, Threads,
+};
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -13,11 +15,11 @@ use std::time::Instant;
 #[allow(unsafe_code)]
 mod windows;
 
-const USAGE: &str = "usage: dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav
-options: [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
+const USAGE: &str = "usage: dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav|OUT.flac
+options: [--format wav|flac] [--bits 24] [--compression 0-8] [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
        dsd2pcm -V|--version
 
-Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (48 kHz-family DSD, from 3.072 MHz, is not converted yet) to 24-bit PCM WAV (DSD128 and DSD256: --filter precise only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
+Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (48 kHz-family DSD, from 3.072 MHz, is not converted yet) to 24-bit PCM WAV or FLAC (DSD128 and DSD256: --filter precise only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
 Cutoffs: 30 (pass 30 kHz, stop 36 kHz), 40 (pass 40 kHz, stop 48 kHz),
 wide (pass 80 kHz; 176.4 and 352.8 kHz only).
 Filters (figures from docs/pcm-quality.md and docs/performance.md):
@@ -28,6 +30,11 @@ Filters (figures from docs/pcm-quality.md and docs/performance.md):
            0.55 times precise's CPU time on one core (0.44 to 0.67).
   pysacd   pysacd's filter and dithered quantiser, computed in f64 (pysacd computes
            in f32); 88200 and 176400 only, fixed response.
+--format wav|flac: the output file format (default: flac if OUT ends in .flac in any
+case, else wav). FLAC needs a build with the flac-encode feature (a release archive has it
+where noted in the docs); without it --format flac and a .flac name are refused.
+--bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
+--compression 0-8: FLAC compression level (default 5, as the flac tool); FLAC only.
 --single-thread: convert on the calling thread only (default: all cores).
 --threads N: convert on at most N threads, the calling one included; 1 to 256 (1 is
 --single-thread). The output bytes are the same with any count.
@@ -57,7 +64,16 @@ const BOTH_THREAD_OPTIONS: &str = "--single-thread and --threads cannot be used 
 
 /// The options that take a value. A value may start with '-' (`--gain -3`): it is checked here,
 /// not by clap, so every message is the one the tool has always given.
-const VALUE_OPTIONS: [&str; 5] = ["rate", "cutoff", "gain", "filter", "threads"];
+const VALUE_OPTIONS: [&str; 8] = [
+    "rate",
+    "cutoff",
+    "gain",
+    "filter",
+    "threads",
+    "format",
+    "bits",
+    "compression",
+];
 
 /// The command line's shape for clap, which only splits the arguments; the values are
 /// checked in [`parse`].
@@ -212,6 +228,37 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
     }
     let out = pos.pop().unwrap_or_default();
     let inp = pos.pop().unwrap_or_default();
+    let by_name = out
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("flac"));
+    let format = match value("format")?.as_deref() {
+        None if by_name => OutputFormat::Flac,
+        None | Some("wav") => OutputFormat::Wav,
+        Some("flac") => OutputFormat::Flac,
+        Some(v) => return Err(format!("format {v:?}: wav or flac")),
+    };
+    if format == OutputFormat::Flac && !cfg!(feature = "flac-encode") {
+        return Err("FLAC output needs a build with the flac-encode feature".into());
+    }
+    if let Some(v) = value("bits")? {
+        match v.as_str() {
+            "24" => {}
+            "16" => return Err("--bits 16: not supported, the converter writes 24 bits".into()),
+            v => return Err(format!("--bits {v:?}: 24")),
+        }
+    }
+    let mut out_opts = out_opts.with_format(format);
+    if let Some(v) = value("compression")? {
+        if format != OutputFormat::Flac {
+            return Err("--compression is for FLAC output only".into());
+        }
+        let level = v
+            .parse::<u8>()
+            .ok()
+            .filter(|l| *l <= 8)
+            .ok_or_else(|| format!("--compression {v:?}: a whole number from 0 to 8"))?;
+        out_opts = out_opts.with_flac_compression(level);
+    }
     Ok((inp, out, opts, out_opts))
 }
 

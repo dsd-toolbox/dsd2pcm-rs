@@ -123,6 +123,23 @@ samples, with K at most `ceil(context_bytes / k) + 1` (`k` input bytes per outpu
 | pysacd | 88.2 kHz | 40 | 55 |
 | pysacd | 176.4 kHz | 40 | 27 |
 
+## FLAC output
+
+A build with the `flac-encode` feature (off by default; it builds libFLAC and needs `cmake`
+and a C compiler: `cargo install dsd2pcm-cli --features flac-encode`) writes 24-bit FLAC:
+
+```sh
+dsd2pcm "01 - Track.dsf" "01 - Track.flac"                    # the name chooses FLAC
+dsd2pcm --format flac --compression 8 "01 - Track.dsf" out.flac # or say so
+```
+
+The samples are the same as the WAV's: `flac -d` of the result equals the WAV data. The
+channel mask is stored as the tag `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, as the `flac` tool does.
+`--compression 0` to `8` trades speed for size (default 5); it does not change the audio.
+`--bits 24` is accepted and the only size: 16 is refused. A build without the feature
+refuses `--format flac` and a name ending in `.flac` with exit status 2 and writes nothing.
+The interruption and no-clobber rules of [output files](#output-files-and-interruptions) hold.
+
 ## Salvage mode
 
 By default damaged DSF and DFF input is refused with a clear error. `--salvage` on the command

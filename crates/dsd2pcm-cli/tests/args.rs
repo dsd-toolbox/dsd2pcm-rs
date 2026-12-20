@@ -316,3 +316,110 @@ fn salvage() {
     assert!(d.join("two.wav").is_file());
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+#[cfg(not(feature = "flac-encode"))]
+#[test]
+fn flac_is_refused_without_the_feature() {
+    let d = dir("flac-off");
+    small_dsf(&d.join("a.dsf"));
+    for args in [
+        &["a.dsf", "a.flac"][..],
+        &["a.dsf", "a.FLAC"],
+        &["--format", "flac", "a.dsf", "a.out"],
+    ] {
+        let o = run(&d, &os(args));
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", stderr(&o));
+        assert!(stderr(&o).contains("flac-encode"), "{}", stderr(&o));
+    }
+    assert!(!d.join("a.flac").exists() && !d.join("a.out").exists());
+}
+
+#[test]
+fn format_bits_and_compression_values_are_checked() {
+    let d = dir("flac-values");
+    small_dsf(&d.join("a.dsf"));
+    for (args, word) in [
+        (&["--format", "ogg"][..], "wav or flac"),
+        (&["--bits", "16"], "not supported"),
+        (&["--bits", "32"], "24"),
+        (&["--compression", "5"], "FLAC output only"),
+        (
+            &["--format", "wav", "--compression", "5"],
+            "FLAC output only",
+        ),
+    ] {
+        let mut a = os(args);
+        a.extend(os(&["a.dsf", "a.wav"]));
+        let o = run(&d, &a);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", stderr(&o));
+        assert!(stderr(&o).contains(word), "{args:?}: {}", stderr(&o));
+    }
+    assert!(!d.join("a.wav").exists());
+    // 24 is accepted, and --format wav keeps a .flac name a WAV.
+    let o = run(
+        &d,
+        &os(&["--bits", "24", "--format", "wav", "a.dsf", "a.flac"]),
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert_eq!(&std::fs::read(d.join("a.flac")).unwrap()[..4], b"RIFF");
+}
+
+#[cfg(feature = "flac-encode")]
+#[test]
+fn flac_level_is_checked() {
+    let d = dir("flac-level");
+    small_dsf(&d.join("a.dsf"));
+    for v in ["9", "-1", "x", ""] {
+        let o = run(&d, &os(&["--compression", v, "a.dsf", "a.flac"]));
+        assert_eq!(o.status.code(), Some(2), "{v:?}: {}", stderr(&o));
+        assert!(stderr(&o).contains("0 to 8"), "{}", stderr(&o));
+    }
+}
+
+/// Converts to FLAC and to WAV; `flac -d` of the FLAC must equal the WAV (skipped when the
+/// reference `flac` tool is not installed).
+#[cfg(feature = "flac-encode")]
+#[test]
+fn flac_decodes_to_the_wav_with_flac_d() {
+    let have = Command::new("flac").arg("--version").output().is_ok();
+    let d = dir("flac-e2e");
+    small_dsf(&d.join("a.dsf"));
+    let wav = run(&d, &os(&["--single-thread", "a.dsf", "a.wav"]));
+    assert_eq!(wav.status.code(), Some(0), "{}", stderr(&wav));
+    for (name, extra) in [
+        ("a5.flac", &[][..]),
+        ("a0.flac", &["--compression", "0"]),
+        ("a8.flac", &["--compression", "8"]),
+    ] {
+        let mut a = os(extra);
+        a.extend(os(&["--single-thread", "a.dsf", name]));
+        let o = run(&d, &a);
+        assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+        assert_eq!(&std::fs::read(d.join(name)).unwrap()[..4], b"fLaC");
+        if !have {
+            continue;
+        }
+        let t = Command::new("flac")
+            .current_dir(&d)
+            .args(["-t", "-s", name])
+            .status()
+            .unwrap();
+        assert!(t.success(), "flac -t {name}");
+        let dec = Command::new("flac")
+            .current_dir(&d)
+            .args(["-d", "-s", "--force-rf64-if-needed", "-o", "dec.wav", name])
+            .status()
+            .unwrap();
+        assert!(dec.success(), "flac -d {name}");
+        // Same audio: the data of both files after their headers.
+        let tail = |p: &str, n: usize| {
+            let b = std::fs::read(d.join(p)).unwrap();
+            b[b.len() - n..].to_vec()
+        };
+        let n = 4096;
+        assert_eq!(tail("dec.wav", n), tail("a.wav", n), "{name}");
+    }
+    // No-clobber refuses an existing FLAC.
+    let o = run(&d, &os(&["-n", "a.dsf", "a5.flac"]));
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+}
