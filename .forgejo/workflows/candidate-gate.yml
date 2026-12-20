@@ -6,7 +6,8 @@
 # a time (needs: chain on its own board, so the board is never loaded with other work of this gate). The chain starts when
 # `tests` has passed, in step with fuzz, soak and the Miri shards, not after them: the gate takes as long as its longest chain.
 # ARM is ADVISORY (owner decision 19 Dec 2026: ARM testing is slow, so it does not hold up a release, but it still gets done): the verdict does not
-# wait for it and is posted when the x86 jobs finish. The ARM chain posts its own status `candidate-gate / arm` (job arm-report) for the
+# wait for it and is posted when the x86 jobs finish. The ARM chain runs only for release candidates (`v*-rc*` tags, or `workflow_dispatch` with an
+# RC tag `ref`), never on nightly dispatches of `main` (owner decision 20 Dec 2026). It posts its own status `candidate-gate / arm` (job arm-report) for the
 # same commit; a red result opens an issue (for the product's developer) and the nightly-gate arm-watch raises a lab anomaly when a candidate has no
 # ARM status after 48 h. Release notes say "ARM: tested on hardware" only when that status is green (docs/release.md, Linux aarch64 files).
 # Not run here: macOS and Windows legs (GitHub),
@@ -36,6 +37,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       sha: ${{ steps.r.outputs.sha }}
+      is_rc: ${{ steps.r.outputs.is_rc }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,10 +46,13 @@ jobs:
       - id: r
         env:
           REF: ${{ inputs.ref || github.sha }}
+          RC_REF: ${{ github.event_name == 'push' && github.ref || inputs.ref || github.ref }}
         run: |
           sha=$(git rev-parse --verify "origin/$REF^{commit}" 2>/dev/null || git rev-parse --verify "$REF^{commit}")
-          echo "tested commit: $sha (from $REF)"
+          if printf '%s\n' "$RC_REF" | grep -Eq '^(refs/tags/)?v[0-9]+\.[0-9]+\.[0-9]+-rc\.?[0-9]+$'; then is_rc=true; else is_rc=false; fi
+          echo "tested commit: $sha (from $REF; is_rc=$is_rc from $RC_REF)"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "is_rc=$is_rc" >> "$GITHUB_OUTPUT"
   tests:
     runs-on: lab-container
     needs: [resolve]
@@ -535,6 +540,7 @@ jobs:
           if-no-files-found: warn
   arm-test:
     runs-on: lab-arm64
+    if: ${{ needs.resolve.outputs.is_rc == 'true' }}
     needs: [resolve, tests]
     timeout-minutes: 120
     container:
@@ -588,7 +594,8 @@ jobs:
           secs=$(( $(date +%s) - $(cat /tmp/leg-start) )); echo "arm-test: $secs s"; echo "secs=$secs" >> "$GITHUB_OUTPUT"
   arm-capi:
     runs-on: lab-arm64
-    needs: [arm-test]
+    if: ${{ needs.resolve.outputs.is_rc == 'true' }}
+    needs: [resolve, arm-test]
     timeout-minutes: 60
     container:
       # Stock Fedora, pinned by digest: the x86-64 lab host has no arm64 build of the lab image lab/ci-dsd2pcm.
@@ -621,7 +628,8 @@ jobs:
           secs=$(( $(date +%s) - $(cat /tmp/leg-start) )); echo "arm-capi: $secs s"; echo "secs=$secs" >> "$GITHUB_OUTPUT"
   arm-musl:
     runs-on: lab-arm64
-    needs: [arm-capi]
+    if: ${{ needs.resolve.outputs.is_rc == 'true' }}
+    needs: [resolve, arm-capi]
     timeout-minutes: 60
     container:
       # Stock Fedora, pinned by digest: the x86-64 lab host has no arm64 build of the lab image lab/ci-dsd2pcm.
@@ -696,7 +704,7 @@ jobs:
   # Advisory ARM result (owner decision 19 Dec 2026): own commit status, never part of `candidate-gate / verdict`.
   arm-report:
     runs-on: lab-container
-    if: always()
+    if: ${{ !cancelled() && (needs.arm-test.result == 'success' || needs.arm-test.result == 'failure' || needs.arm-capi.result == 'success' || needs.arm-capi.result == 'failure' || needs.arm-musl.result == 'success' || needs.arm-musl.result == 'failure') }}
     needs: [resolve, arm-test, arm-capi, arm-musl]
     steps:
       - name: ARM status
