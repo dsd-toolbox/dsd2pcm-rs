@@ -2,7 +2,7 @@
 //! bits of the last byte as the idle pattern's, so they convert as silence whatever the
 //! file holds there.
 
-use dsd2pcm::convert::{check_options, dsd64_to_pcm};
+use dsd2pcm::convert::{check_options, dsd_to_pcm};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::io::{DsdRead, DsdWrite};
 use dsd2pcm::wav::{WavFormat, WavWriter};
@@ -31,7 +31,7 @@ fn dsf(ch0: &[u8], ch1: &[u8], samples: u64) -> Vec<u8> {
 fn convert(file: &[u8], opts: &PcmOptions) -> Vec<u8> {
     let r = DsfReader::new(Cursor::new(file.to_vec())).unwrap();
     let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, 2, opts.rate.hz()).unwrap();
-    dsd64_to_pcm(Box::new(r), &mut w, opts).unwrap();
+    dsd_to_pcm(Box::new(r), &mut w, opts).unwrap();
     w.finish().unwrap();
     let off = w.data_offset() as usize;
     w.into_inner().into_inner()[off..].to_vec()

@@ -250,7 +250,7 @@ fn source_ending_early_is_an_error() {
     )
     .unwrap();
     let opts = dsd2pcm::PcmOptions::new(dsd2pcm::PcmRate::Hz88200);
-    let r = dsd2pcm::convert::dsd64_to_pcm(Box::new(ShortSource(false)), &mut wav, &opts);
+    let r = dsd2pcm::convert::dsd_to_pcm(Box::new(ShortSource(false)), &mut wav, &opts);
     assert!(matches!(r, Err(dsd2pcm::Error::Format(_))), "{r:?}");
     assert!(wav.into_inner().into_inner().len() < 1 << 20);
 }
@@ -300,7 +300,7 @@ fn idle_convert(
         samples: IDLE_SAMPLES,
         sent: 0,
     };
-    let rep = dsd2pcm::convert::dsd64_to_pcm_with(
+    let rep = dsd2pcm::convert::dsd_to_pcm_with(
         Box::new(src),
         &mut wav,
         opts,
@@ -538,7 +538,7 @@ fn output_counts_past_32_bits_do_not_panic() {
         let mut wav = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, 1, 88_200).unwrap();
         let mut opts = dsd2pcm::PcmOptions::new(dsd2pcm::PcmRate::Hz88200);
         opts.filter = filter;
-        let r = dsd2pcm::convert::dsd64_to_pcm(Box::new(HugeShort(false)), &mut wav, &opts);
+        let r = dsd2pcm::convert::dsd_to_pcm(Box::new(HugeShort(false)), &mut wav, &opts);
         assert!(matches!(r, Err(Error::Format(_))), "{filter:?}: {r:?}");
     }
 }

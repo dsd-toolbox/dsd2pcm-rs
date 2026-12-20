@@ -12,7 +12,7 @@
 //! heap_flat`; `HEAP_FLAT_CONVERSIONS` sets the conversions per failure-path case (30 by
 //! default, for every pull request; the release gate sets 100, the standard's count).
 
-use dsd2pcm::convert::{dsd64_to_pcm, dsd64_to_pcm_with};
+use dsd2pcm::convert::{dsd_to_pcm, dsd_to_pcm_with};
 use dsd2pcm::dff::{DffReader, DffWriter};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::io::{DsdRead, DsdWrite};
@@ -188,13 +188,13 @@ fn convert_once(container: Container, good: &[u8], ch: u16, opts: &PcmOptions, p
                 limit: 100,
             };
             if let Ok(mut w) = WavWriter::new(out, WavFormat::I24, ch, opts.rate.hz()) {
-                let _ = dsd64_to_pcm(r, &mut w, opts);
+                let _ = dsd_to_pcm(r, &mut w, opts);
             }
         }
         Path::Cancelled => {
             let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, ch, opts.rate.hz())
                 .unwrap();
-            let _ = dsd64_to_pcm_with(
+            let _ = dsd_to_pcm_with(
                 r,
                 &mut w,
                 opts,
@@ -205,7 +205,7 @@ fn convert_once(container: Container, good: &[u8], ch: u16, opts: &PcmOptions, p
         _ => {
             let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, ch, opts.rate.hz())
                 .unwrap();
-            let res = dsd64_to_pcm(r, &mut w, opts);
+            let res = dsd_to_pcm(r, &mut w, opts);
             if matches!(path, Path::Success) {
                 res.unwrap();
             }

@@ -1,5 +1,6 @@
-# Fuzzing the readers (fuzz/, cargo-fuzz): 10 minutes per target every week, and 60 s per
-# target on workflow_dispatch and v* tags (.github/scripts/fuzz-smoke.sh). The lab's
+# Fuzzing the readers, the writers, the conversion and the C frame-run entry point (fuzz/,
+# cargo-fuzz): 10 minutes per target every week, and 60 s per target on workflow_dispatch and
+# v* tags (.github/scripts/fuzz-smoke.sh). The lab's
 # pre-merge smoke is 10 s per target. ClusterFuzzLite (clusterfuzzlite.yml) is the other
 # run: 3600 s nightly, and 300 s on workflow_dispatch and tags, with the corpus kept between
 # runs. Never runs on pull_request or push to main.
