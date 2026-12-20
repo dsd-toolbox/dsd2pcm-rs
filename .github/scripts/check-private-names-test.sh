@@ -126,6 +126,20 @@ repo
 git -C "$work/r" -c user.email=dummyhost3@noreply.home.arpa commit -q --allow-empty -m lab
 expect 1 "a private name in the local part of a lab address" PRIVATE_NAMES='dummyhost[0-9]+'
 
+# Commit messages: checked only for the commits after BASE_SHA.
+repo
+base=$(git -C "$work/r" rev-parse HEAD)
+dom=home; dom="$dom.arpa"  # built at run time: the file itself must hold no internal name
+commit "Merge branch 'x' of ssh://nas.$dom:22/o/r into x"
+expect 0 "a private host in a message, no BASE_SHA (old history)"
+expect 1 "a private host in a message, BASE_SHA before it" BASE_SHA="$base"
+expect 0 "the same, BASE_SHA at it" BASE_SHA="$(git -C "$work/r" rev-parse HEAD)"
+repo
+base=$(git -C "$work/r" rev-parse HEAD)
+git -C "$work/r" commit -q --allow-empty -m "fix" -m "body names dummyhost5"
+expect 1 "PRIVATE_NAMES in a message body" BASE_SHA="$base" PRIVATE_NAMES='dummyhost[0-9]+'
+expect 0 "a clean message" BASE_SHA="$base"
+
 if [[ $failures -gt 0 ]]; then
     echo "::error::$failures check-private-names test(s) failed"
     exit 1
