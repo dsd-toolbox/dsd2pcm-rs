@@ -123,8 +123,8 @@ impl<W: Write + Seek> Encoder<W> {
             Failure::Encoder(unsafe { sys::FLAC__stream_encoder_get_state(enc) })
         };
         let bad = |ok: sys::FLAC__bool| if ok != 0 { Ok(()) } else { Err(()) };
-        // SAFETY (this block): `enc` and the comment object are live and owned by `self`; the
-        // entries point into `cfg`, which outlives the calls and is copied (`copy = 1`).
+        // SAFETY: `enc` and the comment object are live and owned by `self`; the entries
+        // point into `cfg`, which outlives the calls and is copied (`copy = 1`).
         unsafe {
             let c = self.comment.as_ptr();
             let vendor = entry(cfg.vendor).ok_or(Failure::Encoder(u32::MAX))?;
@@ -214,9 +214,8 @@ impl<W: Write + Seek> Encoder<W> {
             return Ok(());
         }
         // SAFETY: the encoder is live.
-        Err(Failure::Encoder(unsafe {
-            sys::FLAC__stream_encoder_get_state(self.enc.as_ptr())
-        }))
+        let state = unsafe { sys::FLAC__stream_encoder_get_state(self.enc.as_ptr()) };
+        Err(Failure::Encoder(state))
     }
 
     fn take_error(&mut self) -> Option<io::Error> {

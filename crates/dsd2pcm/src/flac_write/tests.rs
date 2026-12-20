@@ -71,8 +71,8 @@ fn round_trip_every_depth_and_channel_count() {
             let (back, r) = decode(&f);
             assert_eq!(back, s, "{bits} bit, {ch} channels");
             assert_eq!(r.info().channels, ch);
-            assert_eq!(r.info().rate, 88_200);
-            assert_eq!(r.info().samples, 20_000);
+            assert_eq!(r.info().sample_rate, 88_200);
+            assert_eq!(r.info().frames, 20_000);
         }
     }
 }
