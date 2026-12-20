@@ -31,8 +31,10 @@
   returned by the library are static or owned by it.
 - Paths are NUL-terminated. On Unix they are raw bytes, passed to the file system as they
   are (any encoding); on Windows and other systems they must be UTF-8
-  (`DSD2PCM_E_INVALID_ARGUMENT` otherwise). A wide-character variant for Windows may come
-  later. An empty path is refused.
+  (`DSD2PCM_E_INVALID_ARGUMENT` otherwise). On Windows, `dsd2pcm_convert_file_w` (since
+  0.3.1) takes NUL-terminated UTF-16 paths (`const wchar_t *`), for paths with characters
+  outside the active code page; see [Wide-character paths](#wide-character-paths-windows).
+  An empty path is refused.
 - Every struct the library reads or writes starts with `uint32_t struct_size`, set to
   `sizeof` the struct as the caller compiled it; start from its `*_INIT` macro
   (`DSD2PCM_FILE_OPTIONS_INIT`, `DSD2PCM_FILE_REPORT_INIT`, `DSD2PCM_FRAMES_CONFIG_INIT`,
@@ -121,6 +123,23 @@ int rc = dsd2pcm_convert_file(argv[1], argv[2], &opts, &report);
 if (rc != DSD2PCM_OK)
     fprintf(stderr, "dsd2pcm: %s\n", dsd2pcm_last_error());
 ```
+
+### Wide-character paths (Windows)
+
+On Windows the header also declares `dsd2pcm_convert_file_w` (since 0.3.1), inside
+`#if defined(_WIN32)`. It is `dsd2pcm_convert_file` with `const wchar_t *` paths,
+NUL-terminated UTF-16 (an unpaired surrogate is kept, as Windows file names allow it), so a
+path with characters outside the active code page can be passed. Nothing else differs; the
+symbol is not built on other systems. The ABI version stays 1: the function is new.
+`examples/convert_w.c` is a complete program (`wmain`).
+
+<!-- docs-run: skip="Windows only" -->
+```c
+int rc = dsd2pcm_convert_file_w(L"C:\\музыка\\日本語.dsf", L"C:\\выход\\日本語.wav", &opts, &report);
+```
+
+The Windows leg of the tests (`convert_file_w_takes_paths_outside_the_code_page` in
+`crates/dsd2pcm-capi/src/tests.rs`) converts a file whose name has Cyrillic, CJK and an emoji.
 
 ## Frame runs
 

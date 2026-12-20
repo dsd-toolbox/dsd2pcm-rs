@@ -31,12 +31,11 @@ the toolbox ([changelog](../CHANGELOG.md)).
 
 Next (each has an issue):
 
-1. FLAC output (in five steps, the design note first).
+1. FLAC output (in five steps, the design note first: [flac-output-design.md](flac-output-design.md)).
 2. RF64 in the converter and the command-line tool: the library writer has it, but a
    conversion whose WAV would pass 4 GiB is still refused.
-3. A Windows wide-character path API in the C interface.
-4. The 48 kHz family, at integer ratios to 96, 192 and 384 kHz.
-5. DSD512 and DSD1024 to PCM, and published speed for DSD128 and up.
+3. The 48 kHz family, at integer ratios to 96, 192 and 384 kHz.
+4. DSD512 and DSD1024 to PCM, and published speed for DSD128 and up.
 
 ## See also
 

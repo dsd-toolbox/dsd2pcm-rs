@@ -1,4 +1,4 @@
-//! The progress and cancel arguments of `dsd64_to_pcm_with` and `convert_file_with`: the
+//! The progress and cancel arguments of `dsd_to_pcm_with` and `convert_file_with`: the
 //! progress is initialised with the total and set before the first block and after each block
 //! with the samples done, worker threads count through its shared counter, the output does
 //! not change, and the cancel flag stops the conversion with `Error::Cancelled`.
@@ -6,7 +6,7 @@
 mod common;
 use common::Probe;
 
-use dsd2pcm::convert::{dsd64_to_pcm, dsd64_to_pcm_with};
+use dsd2pcm::convert::{dsd_to_pcm, dsd_to_pcm_with};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::io::DsdWrite;
 use dsd2pcm::wav::{WavFormat, WavWriter};
@@ -44,8 +44,8 @@ fn run(
     let r = DsfReader::new(Cursor::new(file.to_vec())).unwrap();
     let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, 2, opts.rate.hz())?;
     match hook {
-        Some((p, c)) => dsd64_to_pcm_with(Box::new(r), &mut w, opts, p, c)?,
-        None => dsd64_to_pcm(Box::new(r), &mut w, opts)?,
+        Some((p, c)) => dsd_to_pcm_with(Box::new(r), &mut w, opts, p, c)?,
+        None => dsd_to_pcm(Box::new(r), &mut w, opts)?,
     };
     w.finish()?;
     Ok(w.into_inner().into_inner())

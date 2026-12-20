@@ -2,7 +2,7 @@
 # on workflow_dispatch and on v* tags (300 seconds in total); never on pull_request or push to main.
 # Both run every target (batch), not only the files the commit touched.
 # The corpus is this workflow's artifacts, which the action reads and writes, and the
-# runner cache of fuzz/corpus, restored into the checkout the build is pointed at.
+# runner cache of fuzz/corpus, restored into the checkout. The build uses the action's default source path (the checkout), which holds .clusterfuzzlite/.
 # The token below is the automatic workflow token. This file sets no repository secret.
 # security-events: write is only the SARIF upload of a finding.
 # actions: write is only so the action can store the corpus and a crash input as artifacts.
@@ -48,7 +48,6 @@ jobs:
         with:
           language: rust
           sanitizer: address
-          project-src-path: ${{ github.workspace }}
           keep-unaffected-fuzz-targets: true
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
@@ -86,7 +85,6 @@ jobs:
         with:
           language: rust
           sanitizer: address
-          project-src-path: ${{ github.workspace }}
           keep-unaffected-fuzz-targets: true
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1

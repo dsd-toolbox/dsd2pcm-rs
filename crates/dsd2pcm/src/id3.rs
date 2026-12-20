@@ -14,6 +14,7 @@ pub const MAX_TAG: usize = 64 << 20;
 
 /// A text-carrying frame read from a tag.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Frame {
     /// The four-letter (v2.3, v2.4) frame ID; three-letter v2.2 IDs are mapped to their
     /// v2.3 ones (`TT2` is `TIT2`, and so on), and kept as they are when there is none.
