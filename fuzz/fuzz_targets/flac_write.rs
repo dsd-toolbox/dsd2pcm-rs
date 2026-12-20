@@ -39,12 +39,12 @@ fuzz_target!(|c: Case| {
         FlacBits::B16
     };
     let has_tag = c.tag.is_some();
-    let opts = FlacOptions {
-        compression: c.compression,
-        verify: c.verify,
-        tags: c.tag.into_iter().collect(),
-        ..FlacOptions::default()
-    };
+    // `FlacOptions` is non-exhaustive: start from the default and set the fields.
+    let mut opts = FlacOptions::default();
+    opts.compression = c.compression;
+    opts.verify = c.verify;
+    opts.tags = c.tag.into_iter().collect();
+
     let ch = usize::from(c.channels);
     let w = FlacWriter::with_options(
         Cursor::new(Vec::new()),
