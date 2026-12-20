@@ -40,7 +40,7 @@ pub struct PcmOptions {
     /// refusing it, and report the damage in [`Report::gaps`]. Off by default (damaged input
     /// is refused). See [`crate::dsf::DsfReader::new_salvage`] and
     /// [`crate::dff::DffReader::new_salvage`] for what is salvaged. Only
-    /// [`convert_file`] and its variants read this; [`dsd64_to_pcm`] takes the reader you
+    /// [`convert_file`] and its variants read this; [`dsd_to_pcm`] takes the reader you
     /// opened.
     pub salvage: bool,
 }
@@ -211,6 +211,7 @@ impl<'a, P: prodash::Progress> Meter<'a, P> {
 }
 
 /// An opened input file.
+#[non_exhaustive]
 pub enum Input {
     /// DSD input (DSF or DFF).
     Dsd(Box<dyn DsdRead + Send>),
@@ -276,7 +277,7 @@ pub fn convert_file(input: &Path, output: &Path, opts: &PcmOptions) -> Result<Re
 }
 
 /// [`convert_file`] with progress and cancellation (see the `Meter` rules in
-/// [`dsd64_to_pcm_with`]): `progress` is counted in output samples per channel, and `cancel`
+/// [`dsd_to_pcm_with`]): `progress` is counted in output samples per channel, and `cancel`
 /// stops the conversion with [`Error::Cancelled`] when set.
 ///
 /// Before anything is written, the input, its rate and channels, the options and the output
@@ -364,7 +365,7 @@ pub fn convert_file_to(
         .unwrap_or_else(|| crate::wav::channel_mask(info.channels));
     let mut w =
         WavWriter::with_channel_mask(out, WavFormat::I24, info.channels, opts.rate.hz(), mask)?;
-    let rep = dsd64_to_pcm_with(r, &mut w, opts, progress, cancel)?;
+    let rep = dsd_to_pcm_with(r, &mut w, opts, progress, cancel)?;
     w.finish()?;
     let file = w.into_inner().into_inner().map_err(|e| e.into_error())?;
     if let Some(perms) = replaced {
@@ -578,12 +579,12 @@ pub fn check_options(opts: &PcmOptions) -> Result<()> {
 /// Every output sample depends only on a fixed window of input bytes, so each block of
 /// input is cut into pieces (per channel and per range of outputs) that run on all cores;
 /// the output does not depend on how the work is split.
-pub fn dsd64_to_pcm<W: Write + Seek>(
+pub fn dsd_to_pcm<W: Write + Seek>(
     r: Box<dyn DsdRead + Send>,
     w: &mut WavWriter<W>,
     opts: &PcmOptions,
 ) -> Result<Report> {
-    dsd64_to_pcm_with(
+    dsd_to_pcm_with(
         r,
         w,
         opts,
@@ -592,14 +593,14 @@ pub fn dsd64_to_pcm<W: Write + Seek>(
     )
 }
 
-/// [`dsd64_to_pcm`] with progress and cancellation: `progress` ([`prodash::Progress`]) is
+/// [`dsd_to_pcm`] with progress and cancellation: `progress` ([`prodash::Progress`]) is
 /// given the total in output samples per channel as its maximum before the first block and
 /// the samples written after each block, on the calling thread; worker threads add to its
 /// shared counter ([`prodash::Count::counter`]) while a block converts. `cancel` is read
 /// once before the first block and after each block written; set, it stops the conversion
 /// with [`Error::Cancelled`]. The output is the same; after a cancellation `w` holds the
 /// blocks written so far.
-pub fn dsd64_to_pcm_with<W: Write + Seek, P: prodash::Progress>(
+pub fn dsd_to_pcm_with<W: Write + Seek, P: prodash::Progress>(
     mut r: Box<dyn DsdRead + Send>,
     w: &mut WavWriter<W>,
     opts: &PcmOptions,
@@ -710,6 +711,28 @@ pub fn dsd64_to_pcm_with<W: Write + Seek, P: prodash::Progress>(
         clipped,
         gaps: r.gaps().to_vec(),
     })
+}
+
+/// The old name of [`dsd_to_pcm`], which converts DSD128 and DSD256 as well as DSD64.
+#[deprecated(since = "0.3.0", note = "renamed to `dsd_to_pcm`")]
+pub fn dsd64_to_pcm<W: Write + Seek>(
+    r: Box<dyn DsdRead + Send>,
+    w: &mut WavWriter<W>,
+    opts: &PcmOptions,
+) -> Result<Report> {
+    dsd_to_pcm(r, w, opts)
+}
+
+/// The old name of [`dsd_to_pcm_with`].
+#[deprecated(since = "0.3.0", note = "renamed to `dsd_to_pcm_with`")]
+pub fn dsd64_to_pcm_with<W: Write + Seek, P: prodash::Progress>(
+    r: Box<dyn DsdRead + Send>,
+    w: &mut WavWriter<W>,
+    opts: &PcmOptions,
+    progress: &mut P,
+    cancel: &AtomicBool,
+) -> Result<Report> {
+    dsd_to_pcm_with(r, w, opts, progress, cancel)
 }
 
 /// Outputs still to write, saturated to an even `usize` (on 32-bit targets a plain cast

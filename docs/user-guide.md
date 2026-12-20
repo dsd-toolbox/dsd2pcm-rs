@@ -218,7 +218,7 @@ neighbours gives the bytes of that run in a whole-area conversion. One converter
 thread; it sizes its buffers when it is made, so a call that succeeds allocates nothing,
 whatever the run.
 
-`convert_file_with` and `dsd64_to_pcm_with` take a progress hook: it gets the output
+`convert_file_with` and `dsd_to_pcm_with` take a progress hook: it gets the output
 samples done and the total at each block, on the calling thread, and stops the conversion
 with `Error::Cancelled` when it returns `ControlFlow::Break`.
 
