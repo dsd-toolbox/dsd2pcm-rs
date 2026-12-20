@@ -310,6 +310,21 @@ int dsd2pcm_convert_file(const char *input_path,
                          const struct dsd2pcm_file_options *options,
                          struct dsd2pcm_file_report *report);
 
+#if defined(_WIN32)
+// The wide-character variant of `dsd2pcm_convert_file`, Windows only: `input_path` and
+// `output_path` are NUL-terminated UTF-16 strings (`wchar_t` on Windows), so a path with
+// characters outside the active code page can be passed. Everything else is as for
+// `dsd2pcm_convert_file`. (Since 0.3.1.)
+//
+// # Safety
+// `input_path` and `output_path` are NULL or NUL-terminated UTF-16 strings; the rest as
+// for `dsd2pcm_convert_file`.
+int dsd2pcm_convert_file_w(const wchar_t *input_path,
+                           const wchar_t *output_path,
+                           const struct dsd2pcm_file_options *options,
+                           struct dsd2pcm_file_report *report);
+#endif
+
 // Creates a frame-run converter for `config` and stores it in `*out` (NULL on failure).
 // Free it with `dsd2pcm_frames_free`.
 //

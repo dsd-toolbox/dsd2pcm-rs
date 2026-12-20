@@ -1572,3 +1572,44 @@ fn salvage() {
         DSD2PCM_E_FORMAT
     );
 }
+
+/// The wide-character variant takes a path with characters outside the ANSI code page
+/// (Cyrillic, CJK, an emoji) and gives the same bytes as the narrow one.
+#[cfg(windows)]
+#[test]
+fn convert_file_w_takes_paths_outside_the_code_page() {
+    use std::os::windows::ffi::OsStrExt;
+    fn wide(p: &std::path::Path) -> Vec<u16> {
+        p.as_os_str().encode_wide().chain(Some(0)).collect()
+    }
+    let d = TempDir::new("wide");
+    let inp = d.path("музыка-日本語-🎵.dsf");
+    let (ours, plain) = (d.path("выход-日本語-🎵.wav"), d.path("plain.wav"));
+    write_dsf(&inp, 2, 10);
+    let o = file_opts(176_400);
+    let mut rep = report_init();
+    // SAFETY (test): valid NUL-terminated UTF-16 strings, options and report.
+    let rc =
+        unsafe { dsd2pcm_convert_file_w(wide(&inp).as_ptr(), wide(&ours).as_ptr(), &o, &mut rep) };
+    assert_eq!(rc, DSD2PCM_OK, "{}", last_error());
+    assert!(rep.out_samples > 0);
+    let (opts, _) = file_options(&o).ok().unwrap();
+    dsd::convert_file(&inp, &plain, &opts).unwrap();
+    assert_eq!(
+        std::fs::read(&ours).unwrap(),
+        std::fs::read(&plain).unwrap()
+    );
+    // NULL and empty paths are refused.
+    // SAFETY (test): NULL is checked by the library; the empty string is a lone NUL.
+    unsafe {
+        let nul = [0u16];
+        assert_eq!(
+            dsd2pcm_convert_file_w(null(), wide(&ours).as_ptr(), &o, null_mut()),
+            DSD2PCM_E_NULL
+        );
+        assert_eq!(
+            dsd2pcm_convert_file_w(nul.as_ptr(), wide(&ours).as_ptr(), &o, null_mut()),
+            DSD2PCM_E_INVALID_ARGUMENT
+        );
+    }
+}

@@ -7,6 +7,14 @@ same version, input and settings give the same bytes on every CPU and SIMD level
 releases it may change when measured quality improves, and every such change is listed here
 with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
+## Unreleased
+
+### Added
+
+- C interface, Windows only: `dsd2pcm_convert_file_w`, the wide-character (UTF-16) variant of
+  `dsd2pcm_convert_file`, for paths with characters outside the active code page. The ABI
+  version stays 1 (a new function); other systems do not export it.
+
 ## 0.3.0 - 2026-12-19
 
 This release also carries what was planned as 0.2.2 (DSD128 and DSD256 input, salvage mode, the fixes below): 0.2.2 was not released, its candidates were folded into 0.3.0. The C interface stays ABI version 1. Output bytes of the
