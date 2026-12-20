@@ -33,7 +33,11 @@ template <typename T> static inline T dsd2pcm_init_() {
 #define DSD2PCM_STATS_INIT DSD2PCM_INIT_(dsd2pcm_stats)"""
 
 [export]
-exclude = []
+# `wchar_t` is the C type (stddef.h); the Rust alias is only for the Windows-only function.
+exclude = ["wchar_t"]
+
+[defines]
+"windows" = "_WIN32"
 
 [enum]
 prefix_with_name = true
