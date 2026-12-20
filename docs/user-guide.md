@@ -309,7 +309,7 @@ MSVC (and, from 0.2.0, an archive for MinGW-w64 gcc): see
 ## Limits
 
 Limits of this version: DSD64, DSD128 and DSD256 input for PCM output (above DSD64 only with
-`--filter precise`); WAV output up to 4 GiB.
+`--filter precise`); WAV output up to 4 GiB (RF64 only through the library's WAV writer).
 [plan.md](plan.md) lists what comes next.
 
 ## Troubleshooting
@@ -326,7 +326,7 @@ Limits of this version: DSD64, DSD128 and DSD256 input for PCM output (above DSD
 | `unsupported: DST-compressed DSDIFF; decompress it first` | The DFF file is DST-compressed; decompress it to plain DFF or DSF first. |
 | `invalid argument: output is the input file` | The output path names the input file (also through a link). |
 | `invalid argument: output path names a directory, not a file` | Give a file name, not a folder. |
-| `unsupported: WAV output over 4 GiB (RF64 is not supported yet)` | Split the input, or use a lower rate. |
+| `unsupported: WAV output over 4 GiB (RF64 is not supported yet)` | The command-line tool and the converter write RIFF only: split the input, or use a lower rate. The library's `WavWriter` can write RF64 (`WavOptions::with_rf64`). |
 
 A non-zero clipped count means the filter's output exceeded full scale on those samples;
 a negative `--gain` (for example `--gain -3`) avoids it.
