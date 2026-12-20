@@ -1,0 +1,390 @@
+//! Tests of the FLAC writer: round trip through `FlacReader` (claxon), the stream header,
+//! determinism, argument errors, the file path, and the reference `flac` tool when present.
+
+use super::*;
+use crate::error::ArgumentKind;
+use crate::flac::FlacReader;
+use crate::io::PcmRead;
+use std::io::Cursor;
+
+/// Deterministic samples that exercise the full range of `bits`.
+fn samples(bits: u32, channels: usize, frames: usize) -> Vec<i32> {
+    let half = 1i64 << (bits - 1);
+    let mut x = 0x9E37_79B9_7F4A_7C15u64;
+    let mut v = Vec::with_capacity(frames * channels);
+    for i in 0..frames {
+        for c in 0..channels {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            let s = match i {
+                0 => -half,
+                1 => half - 1,
+                // A tone plus noise, so the predictors have something to do.
+                _ => {
+                    let t = ((i as f64) * 0.01 * (c as f64 + 1.0)).sin() * (half as f64) * 0.5;
+                    t as i64 + ((x >> 40) as i64 % 64)
+                }
+            };
+            v.push(s.clamp(-half, half - 1) as i32);
+        }
+    }
+    v
+}
+
+fn encode(bits: FlacBits, ch: u16, rate: u32, s: &[i32], o: &FlacOptions) -> Vec<u8> {
+    let mut w = FlacWriter::with_options(Cursor::new(Vec::new()), bits, ch, rate, o).unwrap();
+    // In uneven pieces, to cross the chunk boundary.
+    let step = 4099 * usize::from(ch);
+    for p in s.chunks(step) {
+        w.write_i32(p).unwrap();
+    }
+    w.finish().unwrap();
+    w.into_inner().into_inner()
+}
+
+fn decode(bytes: &[u8]) -> (Vec<i32>, FlacReader<Cursor<Vec<u8>>>) {
+    let mut r = FlacReader::new(Cursor::new(bytes.to_vec())).unwrap();
+    let info = r.info();
+    let ch = usize::from(info.channels);
+    let bits = r.bits_per_sample();
+    let scale = (1i64 << (bits - 1)) as f64;
+    let mut out: Vec<Vec<f64>> = vec![Vec::new(); ch];
+    while r.read_frames(8192, &mut out).unwrap() > 0 {}
+    let frames = out[0].len();
+    let mut v = Vec::with_capacity(frames * ch);
+    for i in 0..frames {
+        for c in out.iter() {
+            v.push((c[i] * scale).round() as i32);
+        }
+    }
+    (v, r)
+}
+
+#[test]
+fn round_trip_every_depth_and_channel_count() {
+    for (bits, b) in [(16, FlacBits::B16), (24, FlacBits::B24)] {
+        for ch in 1..=6u16 {
+            let s = samples(bits, usize::from(ch), 20_000);
+            let f = encode(b, ch, 88_200, &s, &FlacOptions::default());
+            assert_eq!(&f[..4], b"fLaC");
+            let (back, r) = decode(&f);
+            assert_eq!(back, s, "{bits} bit, {ch} channels");
+            assert_eq!(r.info().channels, ch);
+            assert_eq!(r.info().rate, 88_200);
+            assert_eq!(r.info().samples, 20_000);
+        }
+    }
+}
+
+#[test]
+fn streaminfo_has_total_and_md5() {
+    let s = samples(24, 2, 12_345);
+    let f = encode(FlacBits::B24, 2, 176_400, &s, &FlacOptions::default());
+    // "fLaC", block header (4), then STREAMINFO: rate/channels/depth/total at 18..26, MD5 at 26..42.
+    assert_eq!(f[4] & 0x7F, 0, "first block is STREAMINFO");
+    let total = (u64::from(f[21] & 0x0F) << 32)
+        | u64::from(u32::from_be_bytes([f[22], f[23], f[24], f[25]]));
+    assert_eq!(total, 12_345);
+    assert!(f[26..42].iter().any(|&b| b != 0), "MD5 is set");
+}
+
+#[test]
+fn eight_channels_are_written() {
+    let s = samples(24, 8, 5_000);
+    let o = FlacOptions {
+        mask: Some(0x63F),
+        ..FlacOptions::default()
+    };
+    let f = encode(FlacBits::B24, 8, 48_000, &s, &o);
+    assert_eq!(decode(&f).0, s);
+}
+
+#[test]
+fn channel_mask_round_trips_and_is_left_out_for_stereo() {
+    let s = samples(24, 6, 2_000);
+    let f = encode(FlacBits::B24, 6, 44_100, &s, &FlacOptions::default());
+    assert_eq!(
+        decode(&f).1.channel_mask(),
+        Some(crate::wav::channel_mask(6))
+    );
+    let o = FlacOptions {
+        mask: Some(0x3F),
+        ..FlacOptions::default()
+    };
+    let g = encode(FlacBits::B24, 6, 44_100, &s, &o);
+    assert_eq!(decode(&g).1.channel_mask(), Some(0x3F));
+    let st = samples(24, 2, 2_000);
+    let h = encode(FlacBits::B24, 2, 44_100, &st, &FlacOptions::default());
+    assert_eq!(decode(&h).1.channel_mask(), None);
+    assert!(!h.windows(8).any(|w| w == b"WAVEFORM"));
+}
+
+#[test]
+fn bytes_are_deterministic_and_named_by_this_crate() {
+    let s = samples(24, 2, 30_000);
+    let o = FlacOptions {
+        tags: vec![("TITLE".into(), "Gr\u{fc}n".into())],
+        ..FlacOptions::default()
+    };
+    let a = encode(FlacBits::B24, 2, 88_200, &s, &o);
+    let b = encode(FlacBits::B24, 2, 88_200, &s, &o);
+    assert_eq!(a, b);
+    let vendor = format!("dsd2pcm {}", env!("CARGO_PKG_VERSION"));
+    assert!(a.windows(vendor.len()).any(|w| w == vendor.as_bytes()));
+    assert!(a.windows(5).any(|w| w == b"TITLE"));
+    // Verify mode changes nothing in the output.
+    let v = FlacOptions {
+        verify: true,
+        ..o.clone()
+    };
+    assert_eq!(encode(FlacBits::B24, 2, 88_200, &s, &v), a);
+    // Compression levels all decode to the same samples.
+    for level in [0u8, 8] {
+        let o = FlacOptions {
+            compression: level,
+            ..FlacOptions::default()
+        };
+        assert_eq!(decode(&encode(FlacBits::B24, 2, 88_200, &s, &o)).0, s);
+    }
+}
+
+#[test]
+fn s24le_equals_i32() {
+    let s = samples(24, 3, 9_000);
+    let mut bytes = Vec::new();
+    for v in &s {
+        bytes.extend_from_slice(&v.to_le_bytes()[..3]);
+    }
+    let mut w = FlacWriter::new(Cursor::new(Vec::new()), FlacBits::B24, 3, 44_100).unwrap();
+    w.write_s24le(&bytes).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.frames(), 9_000);
+    let a = w.into_inner().into_inner();
+    assert_eq!(
+        a,
+        encode(FlacBits::B24, 3, 44_100, &s, &FlacOptions::default())
+    );
+}
+
+#[test]
+fn bad_arguments_are_errors_and_write_nothing() {
+    let new = |bits, ch, rate| FlacWriter::new(Cursor::new(Vec::new()), bits, ch, rate);
+    let kind = |e: Error| match e {
+        Error::InvalidArgument(a) => a.kind(),
+        e => panic!("{e}"),
+    };
+    assert_eq!(
+        kind(new(FlacBits::B24, 0, 44_100).unwrap_err()),
+        ArgumentKind::Channels
+    );
+    assert_eq!(
+        kind(new(FlacBits::B24, 9, 44_100).unwrap_err()),
+        ArgumentKind::Channels
+    );
+    assert_eq!(
+        kind(new(FlacBits::B24, 2, 0).unwrap_err()),
+        ArgumentKind::Rate
+    );
+    assert_eq!(
+        kind(new(FlacBits::B24, 2, 700_000).unwrap_err()),
+        ArgumentKind::Rate
+    );
+    let mask = FlacOptions {
+        mask: Some(0x7),
+        ..FlacOptions::default()
+    };
+    let e = FlacWriter::with_options(Cursor::new(Vec::new()), FlacBits::B24, 2, 44_100, &mask);
+    assert_eq!(kind(e.unwrap_err()), ArgumentKind::Channels);
+    let level = FlacOptions {
+        compression: 9,
+        ..FlacOptions::default()
+    };
+    assert!(
+        FlacWriter::with_options(Cursor::new(Vec::new()), FlacBits::B24, 2, 44_100, &level)
+            .is_err()
+    );
+    for (k, v) in [
+        ("", "x"),
+        ("A=B", "x"),
+        ("K\u{e9}y", "x"),
+        ("K", "a\0b"),
+        ("waveformatextensible_channel_mask", "1"),
+    ] {
+        let o = FlacOptions {
+            tags: vec![(k.into(), v.into())],
+            ..FlacOptions::default()
+        };
+        let e = FlacWriter::with_options(Cursor::new(Vec::new()), FlacBits::B24, 2, 44_100, &o);
+        assert_eq!(kind(e.unwrap_err()), ArgumentKind::Tag, "{k:?}");
+    }
+    let mut w = new(FlacBits::B16, 2, 44_100).unwrap();
+    assert!(w.write_i32(&[0, 0, 0]).is_err(), "not whole frames");
+    assert!(
+        w.write_i32(&[40_000, 0]).is_err(),
+        "out of range for 16 bits"
+    );
+    assert!(w.write_i32(&[-32_769, 0]).is_err());
+    assert!(w.write_s24le(&[0; 6]).is_err(), "16-bit writer");
+    assert_eq!(w.frames(), 0);
+    w.write_i32(&[-32_768, 32_767]).unwrap();
+    w.finish().unwrap();
+    w.finish().unwrap();
+    assert!(w.write_i32(&[0, 0]).is_err(), "after finish");
+    let mut w = new(FlacBits::B24, 2, 44_100).unwrap();
+    assert!(w.write_s24le(&[0; 5]).is_err());
+    assert!(w.write_i32(&[8_388_608, 0]).is_err());
+}
+
+/// A sink that fails after some bytes: the error comes back as `Io`, with no panic.
+#[test]
+fn a_failing_sink_is_an_io_error() {
+    struct Flaky {
+        inner: Cursor<Vec<u8>>,
+        left: usize,
+    }
+    impl Write for Flaky {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if self.left < b.len() {
+                return Err(std::io::Error::other("disk full"));
+            }
+            self.left -= b.len();
+            self.inner.write(b)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.inner.flush()
+        }
+    }
+    impl Seek for Flaky {
+        fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> {
+            self.inner.seek(p)
+        }
+    }
+    let sink = Flaky {
+        inner: Cursor::new(Vec::new()),
+        left: 6_000,
+    };
+    let s = samples(24, 2, 50_000);
+    let mut w = FlacWriter::new(sink, FlacBits::B24, 2, 44_100).unwrap();
+    let r = w.write_i32(&s).and_then(|()| w.finish());
+    assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
+    // Dropping a failed writer frees everything.
+    drop(w);
+    // And one that fails while the header is written.
+    let sink = Flaky {
+        inner: Cursor::new(Vec::new()),
+        left: 10,
+    };
+    assert!(matches!(
+        FlacWriter::new(sink, FlacBits::B24, 2, 44_100),
+        Err(Error::Io(_))
+    ));
+}
+
+#[test]
+fn dropped_unfinished_writer_does_not_leak_or_crash() {
+    let mut w = FlacWriter::new(Cursor::new(Vec::new()), FlacBits::B24, 2, 44_100).unwrap();
+    w.write_i32(&[1, 2, 3, 4]).unwrap();
+    drop(w);
+}
+
+#[test]
+fn create_flac_file_is_atomic_and_no_clobber() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("a.flac");
+    let s = samples(24, 2, 4_000);
+    let o = FlacOptions::default();
+    let fill = |w: &mut FlacWriter<BufWriter<File>>| w.write_i32(&s);
+    create_flac_file(&out, true, FlacBits::B24, 2, 44_100, &o, fill).unwrap();
+    assert_eq!(decode(&std::fs::read(&out).unwrap()).0, s);
+    // An existing output is refused, and left as it was.
+    let before = std::fs::read(&out).unwrap();
+    let e = create_flac_file(&out, true, FlacBits::B24, 2, 44_100, &o, |w| {
+        w.write_i32(&[0, 0])
+    })
+    .unwrap_err();
+    assert!(
+        matches!(&e, Error::Io(x) if x.kind() == std::io::ErrorKind::AlreadyExists),
+        "{e}"
+    );
+    assert_eq!(std::fs::read(&out).unwrap(), before);
+    // A failing fill leaves no partial file and no temporary file.
+    let other = d.path().join("b.flac");
+    let e = create_flac_file(&other, false, FlacBits::B24, 2, 44_100, &o, |_| {
+        Err(Error::Cancelled)
+    });
+    assert!(matches!(e, Err(Error::Cancelled)));
+    assert!(!other.exists());
+    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+    // Replacing is allowed without no_clobber.
+    create_flac_file(&out, false, FlacBits::B24, 2, 44_100, &o, |w| {
+        w.write_i32(&[5, 6])
+    })
+    .unwrap();
+    assert_eq!(decode(&std::fs::read(&out).unwrap()).0, vec![5, 6]);
+}
+
+/// The reference tool, where it is installed (the lab's CI image): `flac -t` checks the
+/// frames and the MD5, `flac -d` gives the raw samples back.
+#[test]
+fn reference_flac_tool_accepts_the_file() {
+    use std::process::Command;
+    if Command::new("flac").arg("--version").output().is_err() {
+        eprintln!("skipped: the `flac` tool is not installed");
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    for (bits, b) in [(16, FlacBits::B16), (24, FlacBits::B24)] {
+        for ch in [1u16, 2, 3, 6, 8] {
+            let s = samples(bits, usize::from(ch), 30_000);
+            let o = FlacOptions {
+                mask: if ch == 8 { Some(0x63F) } else { None },
+                ..FlacOptions::default()
+            };
+            let f = encode(b, ch, 88_200, &s, &o);
+            let p = d.path().join(format!("t{bits}-{ch}.flac"));
+            std::fs::write(&p, &f).unwrap();
+            let t = Command::new("flac")
+                .args(["-t", "-s"])
+                .arg(&p)
+                .output()
+                .unwrap();
+            assert!(
+                t.status.success(),
+                "flac -t {bits} {ch}: {}",
+                String::from_utf8_lossy(&t.stderr)
+            );
+            let raw = d.path().join("o.raw");
+            let t = Command::new("flac")
+                .args([
+                    "-d",
+                    "-s",
+                    "-f",
+                    "--force-raw-format",
+                    "--endian=little",
+                    "--sign=signed",
+                    "-o",
+                ])
+                .arg(&raw)
+                .arg(&p)
+                .output()
+                .unwrap();
+            assert!(
+                t.status.success(),
+                "flac -d: {}",
+                String::from_utf8_lossy(&t.stderr)
+            );
+            let bytes = std::fs::read(&raw).unwrap();
+            let w = (bits / 8) as usize;
+            let back: Vec<i32> = bytes
+                .chunks_exact(w)
+                .map(|c| {
+                    let mut b4 = [0u8; 4];
+                    b4[4 - w..].copy_from_slice(c);
+                    i32::from_le_bytes(b4) >> (32 - bits)
+                })
+                .collect();
+            assert_eq!(back, s, "flac -d {bits} {ch}");
+        }
+    }
+}

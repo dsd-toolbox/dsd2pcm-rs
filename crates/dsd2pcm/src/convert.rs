@@ -392,7 +392,10 @@ fn exists_error() -> Error {
 /// Checks the output path before converting. Returns the permissions of the regular file it
 /// would replace, or `None` when there is none (or it is a symbolic link, which is replaced).
 /// With `no_clobber`, anything at the path is refused.
-fn check_output(output: &Path, no_clobber: bool) -> Result<Option<std::fs::Permissions>> {
+pub(crate) fn check_output(
+    output: &Path,
+    no_clobber: bool,
+) -> Result<Option<std::fs::Permissions>> {
     let ends_in_separator = output
         .as_os_str()
         .as_encoded_bytes()
@@ -443,7 +446,7 @@ fn check_output(output: &Path, no_clobber: bool) -> Result<Option<std::fs::Permi
 /// by the `tempfile` crate, removed on drop unless persisted). With `private` it is
 /// readable and writable by the owner only (Unix) until it is given the permissions of the
 /// file it replaces; otherwise it gets the mode a new file gets (`0666` less the umask).
-fn temp_in(target: &Path, private: bool) -> Result<tempfile::NamedTempFile> {
+pub(crate) fn temp_in(target: &Path, private: bool) -> Result<tempfile::NamedTempFile> {
     let dir = match target.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),
@@ -476,7 +479,7 @@ fn sync_dir(path: &Path) {
 }
 
 /// Renames the temporary file over `target`, then syncs the directory.
-fn persist(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
+pub(crate) fn persist(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
     tmp.persist(target).map_err(|e| Error::Io(e.error))?;
     sync_dir(target);
     Ok(())
@@ -488,7 +491,7 @@ fn persist(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
 /// created empty and exclusively, failing the same way, and the file is renamed over it:
 /// best effort, a crash at that moment can leave an empty output, and a file another
 /// process puts there in that moment is replaced.
-fn persist_new(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
+pub(crate) fn persist_new(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
     match tmp.persist_noclobber(target) {
         Ok(_) => {}
         Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => return Err(exists_error()),
