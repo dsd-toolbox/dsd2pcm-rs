@@ -296,7 +296,7 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
-      - name: 5a. Miri shards: each test once
+      - name: "5a. Miri shards, each test once"
         run: |
           RUSTUP_TOOLCHAIN=nightly-2026-11-01 .github/scripts/miri-core.sh --check-shards
   capi:
