@@ -34,7 +34,7 @@ The lab runs fast checks before each merge and the full release candidate gate b
 | `docs-audit` (shared audit, command blocks, facts update) | GitHub (`docs-audit.yml`) | Monthly 4th (06:41 UTC), `workflow_dispatch` | Post-release audit |
 | `bench` (speed vs `scarletbook-pcm`) | GitHub (`bench.yml`) | `workflow_dispatch` only | Candidate gate `perf` |
 | `release` (cross-platform builds, byte identity, signing, crates.io, GitHub release) | GitHub (`release.yml`) | `v*` tags, `workflow_dispatch` (dry run) | Is the release gate for publishing |
-| `candidate-gate` (`tests`, `fuzz`, `soak`, `miri`, `capi`, `quickstart`, `docs`, `safety`, `quality`, `perf`, `arm-*`, `verdict`) | Lab (`candidate-gate.yml`) | `v*-rc*` tags, `workflow_dispatch`, nightly via `nightly-gate.yml` (04:07 UTC) | Required `candidate-gate / verdict` before any final tag |
+| `candidate-gate` (`tests`, `fuzz`, `soak`, `miri`, `miri-shards` (lists the Miri tests, runs none; checks each runs once in the shards and the matrix), `capi`, `quickstart`, `docs`, `safety`, `quality`, `perf`, `arm-*`, `verdict`) | Lab (`candidate-gate.yml`) | `v*-rc*` tags, `workflow_dispatch`, nightly via `nightly-gate.yml` (04:07 UTC) | Required `candidate-gate / verdict` before any final tag |
 | `security-approvals`, `published-text`, `try`, `tag`, `release-major` | Lab | PRs / reviews / `workflow_dispatch` / push to `main` and `v*-rc*` tags | Required `security-approvals` on `main` |
 
 `dependency-review.yml` was removed because GitHub never runs pull requests; dependency advisories, bans, licences and sources are checked by `cargo-deny` (lab pre-merge and GitHub nightly/tags), and GitHub Actions are SHA-pinned with Dependabot updates (`.github/dependabot.yml`).

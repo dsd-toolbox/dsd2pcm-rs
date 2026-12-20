@@ -27,6 +27,10 @@
 # MIRI_CORE_PARSE=1 prints the parsed part and exits before any build. `--self-test`
 # checks the parser and the shard split, and does not build.
 #
+# `--check-shards` lists each sharded part once (no test runs) and checks that its shards
+# together hold exactly the unsharded list, each test once, and that the shard counts equal
+# the ones in the candidate gate's matrix (.forgejo/workflows/candidate-gate.yml).
+#
 # Each part prints how long it took ("miri-core: PART took N s"), for sizing the jobs.
 set -euo pipefail
 
@@ -57,6 +61,64 @@ if [[ ${1:-} == --self-test ]]; then
     exit "$fail"
 fi
 
+# Unit tests of the library. Skipped, each 5 minutes or more under Miri, all arithmetic on
+# long inputs or every table with no unsafe code or I/O (skipped here rather than marked
+# in the sources, so the kernels' files stay as they are):
+# - decimator::tests::lanes_match_ordered: every lane layout against the ordered kernels;
+# - decimator::tests::s1_chunks_match_bytes: every stage-1 chunking of long inputs;
+# - decimator::tests::sums_are_exact: the exactness proofs over every table;
+# - decimator::tests::plans_match_reference and precise_plans_match_the_design: every
+#   plan against the integer reference, over an hour each;
+# - filters::pysacd::tests::floats_match_the_reference_at_every_simd_level and
+#   render_matches_the_stream: seconds of audio through pysacd's filter.
+lib_skips=(
+    decimator::tests::lanes_match_ordered
+    decimator::tests::s1_chunks_match_bytes
+    decimator::tests::sums_are_exact
+    decimator::tests::plans_match_reference
+    decimator::tests::precise_plans_match_the_design
+    filters::pysacd::tests::floats_match_the_reference_at_every_simd_level
+    filters::pysacd::tests::render_matches_the_stream
+)
+
+if [[ ${1:-} == --check-shards ]]; then
+    export DSD2PCM_SIMD=generic
+    export MIRIFLAGS="${MIRIFLAGS:--Zmiri-env-forward=DSD2PCM_SIMD}"
+    fail=0
+    # PART SHARDS SKIP-NAMES-OR-- CARGO-ARGS...
+    check_part() {
+        local name=$1 n=$2 skips=$3 all k got want gate
+        shift 3
+        if [[ $skips == -- ]]; then skips=""; fi
+        all=$(cargo miri test --locked "$@" -- --list --format terse 2>/dev/null | sed -n 's/: test$//p' | LC_ALL=C sort) \
+            || { echo "FAIL listing $name failed"; fail=1; return; }
+        if [[ -n $skips ]]; then
+            local sk
+            while IFS= read -r sk; do
+                if ! printf '%s\n' "$all" | grep -qxF "$sk"; then echo "FAIL $name: the skip name $sk is not in the listing"; fail=1; return; fi
+            done <<<"$skips"
+            all=$(printf '%s\n' "$all" | grep -vxF "$skips" || true)
+        fi
+        all=$(printf '%s\n' "$all" | sed '/^$/d')
+        if [[ -z $all ]]; then echo "FAIL $name: the listing has no tests"; fail=1; return; fi
+        if (($(printf '%s\n' "$all" | wc -l) < n)); then echo "FAIL $name: $(printf '%s\n' "$all" | wc -l) tests for $n shards, a shard would be empty"; fail=1; return; fi
+        got=$(for ((k = 1; k <= n; k++)); do printf '%s\n' "$all" | awk -v k="$k" -v n="$n" '(NR - 1) % n == k - 1'; done | LC_ALL=C sort)
+        want=$(printf '%s\n' "$all" | LC_ALL=C sort)
+        if [[ $got != "$want" ]]; then echo "FAIL $name: the $n shards are not the unsharded list"; fail=1; return; fi
+        if [[ -n $(printf '%s\n' "$got" | uniq -d) ]]; then echo "FAIL $name: a test is listed twice"; fail=1; return; fi
+        # The K of each "name:K/N" entry of the matrix must be exactly 1..N, each once.
+        gate=$(grep -o "part: \"$name:[0-9]*/[0-9]*\"" "$(dirname "$0")/../../.forgejo/workflows/candidate-gate.yml" | sed 's/.*:\([0-9]*\)\/\([0-9]*\)"/\1 \2/' | LC_ALL=C sort -k1,1n | tr '\n' ',' || true)
+        want=$(for ((k = 1; k <= n; k++)); do printf '%s %s,' "$k" "$n"; done)
+        if [[ $gate != "$want" ]]; then echo "FAIL $name: the gate matrix entries are [$gate], want 1..$n of $n each once"; fail=1; return; fi
+        echo "ok   $name: $n shards, $(printf '%s\n' "$all" | wc -l) tests, each once"
+    }
+    skips=$(printf '%s\n' "${lib_skips[@]}")
+    check_part lib 12 "$skips" -p dsd2pcm --lib
+    check_part containers 4 output_counts_past_32_bits_do_not_panic -p dsd2pcm --test containers
+    check_part capi 3 -- -p dsd2pcm-capi
+    exit "$fail"
+fi
+
 part=${1:-all}
 shard=""
 case "$part" in
@@ -82,26 +144,6 @@ pick() { awk -v k="${1%/*}" -v n="${1#*/}" '(NR - 1) % n == k - 1'; }
 export DSD2PCM_SIMD=generic
 # Miri isolates the program from the host environment; let the level through.
 export MIRIFLAGS="${MIRIFLAGS:--Zmiri-env-forward=DSD2PCM_SIMD}"
-
-# Unit tests of the library. Skipped, each 5 minutes or more under Miri, all arithmetic on
-# long inputs or every table with no unsafe code or I/O (skipped here rather than marked
-# in the sources, so the kernels' files stay as they are):
-# - decimator::tests::lanes_match_ordered: every lane layout against the ordered kernels;
-# - decimator::tests::s1_chunks_match_bytes: every stage-1 chunking of long inputs;
-# - decimator::tests::sums_are_exact: the exactness proofs over every table;
-# - decimator::tests::plans_match_reference and precise_plans_match_the_design: every
-#   plan against the integer reference, over an hour each;
-# - filters::pysacd::tests::floats_match_the_reference_at_every_simd_level and
-#   render_matches_the_stream: seconds of audio through pysacd's filter.
-lib_skips=(
-    decimator::tests::lanes_match_ordered
-    decimator::tests::s1_chunks_match_bytes
-    decimator::tests::sums_are_exact
-    decimator::tests::plans_match_reference
-    decimator::tests::precise_plans_match_the_design
-    filters::pysacd::tests::floats_match_the_reference_at_every_simd_level
-    filters::pysacd::tests::render_matches_the_stream
-)
 
 # $1 label; the rest is `cargo miri test` arguments before the filter. skip_names lists
 # tests to leave out (they are not #[ignore], so --list would still offer them).
