@@ -1,6 +1,6 @@
-# ClusterFuzzLite for the cargo-fuzz targets in fuzz/ (docs/ci.md). A push to the default
-# branch fuzzes for 300 seconds in total. The nightly run fuzzes for 3600 seconds. Both
-# run every target (batch), not only the files the commit touched.
+# ClusterFuzzLite for the cargo-fuzz targets in fuzz/ (docs/ci.md). Runs nightly (3600 seconds),
+# on workflow_dispatch and on v* tags (300 seconds in total); never on pull_request or push to main.
+# Both run every target (batch), not only the files the commit touched.
 # The corpus is this workflow's artifacts, which the action reads and writes, and the
 # runner cache of fuzz/corpus, restored into the checkout the build is pointed at.
 # The token below is the automatic workflow token. This file sets no repository secret.
@@ -10,9 +10,9 @@ name: ClusterFuzzLite
 
 on:
   push:
-    branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "11 7 * * *" # nightly, 07:11 UTC
+    - cron: "11 7 * * *" # nightly, 07:11 UTC (odd minute, staggered)
   workflow_dispatch:
 
 permissions:
@@ -20,7 +20,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   short:
@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - name: Corpus directory
         run: mkdir -p fuzz/corpus
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] -- fuzz corpus only, publishes no release artifact
         with:
           path: fuzz/corpus
           key: cfl-corpus-${{ runner.os }}-${{ github.sha }}
@@ -76,7 +76,7 @@ jobs:
           persist-credentials: false
       - name: Corpus directory
         run: mkdir -p fuzz/corpus
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] -- fuzz corpus only, publishes no release artifact
         with:
           path: fuzz/corpus
           key: cfl-corpus-${{ runner.os }}-${{ github.sha }}

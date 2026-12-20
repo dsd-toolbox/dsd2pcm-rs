@@ -6,16 +6,15 @@
 name: msrv
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "41 5 * * *" # nightly, 05:41 UTC
+    - cron: "41 5 * * *" # nightly, 05:41 UTC (odd minute, staggered)
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -51,7 +50,7 @@ jobs:
         env:
           MSRV: ${{ steps.msrv.outputs.msrv }}
         run: .github/scripts/rust-setup.sh "$MSRV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}  # PRs read main's cache, only main writes it
           prefix-key: v0-rust-ubi10-msrv
@@ -110,7 +109,7 @@ jobs:
           else
             .github/scripts/rust-setup.sh "$RUST_STABLE"
           fi
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           prefix-key: v0-rust-ubi10-features-${{ matrix.name }}

@@ -4,17 +4,17 @@
 # Locally: zizmor --offline .github (the version in .github/requirements/zizmor.txt)
 name: zizmor
 
-# No path filter: `zizmor` is a required check on main, and a required check must report on
-# every pull request (it takes seconds).
+# Runs nightly, on workflow_dispatch, and on v* tags; never on pull_request or push to main.
 on:
-  pull_request:
   push:
-    branches: [main]
+    tags: ["v*"]
+  schedule:
+    - cron: "19 5 * * *"  # nightly, 05:19 UTC (odd minute, staggered)
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

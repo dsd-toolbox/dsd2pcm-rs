@@ -499,9 +499,10 @@ libraries there are stripped). The Rust tests of the interface
 (`cargo test -p dsd2pcm-capi`) cover NULL pointers, bad lengths and values, `struct_size`,
 overlapping buffers, cancelling, busy and poisoned handles, allocation after warm-up, and
 byte identity with the Rust API. They also run under Miri
-(`cargo +nightly-2026-11-01 miri test -p dsd2pcm-capi`; CI: `sanitizers.yml`, weekly and on
-pull requests that touch the interface), apart from those that use files or convert many
-frames, which are marked as ignored under Miri, and under ThreadSanitizer (weekly).
+(`cargo +nightly-2026-11-01 miri test -p dsd2pcm-capi`; CI: `sanitizers.yml`, nightly, on
+`workflow_dispatch`, and on `v*` tags), apart from those that use files or convert many
+frames, which are marked as ignored under Miri, and under ThreadSanitizer (nightly,
+`workflow_dispatch`, and `v*` tags).
 [testing.md](testing.md) has the details and the latest results. The C library's source
 archive has its own checks ([Offline source build](#offline-source-build)).
 

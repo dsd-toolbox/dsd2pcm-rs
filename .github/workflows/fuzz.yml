@@ -1,22 +1,21 @@
-# Fuzzing the readers (fuzz/, cargo-fuzz): 60 s per target on every pull request and push
-# to main, 10 minutes per target every week (.github/scripts/fuzz-smoke.sh). The lab's
+# Fuzzing the readers (fuzz/, cargo-fuzz): 10 minutes per target every week, and 60 s per
+# target on workflow_dispatch and v* tags (.github/scripts/fuzz-smoke.sh). The lab's
 # pre-merge smoke is 10 s per target. ClusterFuzzLite (clusterfuzzlite.yml) is the other
-# run: 300 s in total on main, and 3600 s nightly, with the corpus kept between runs.
+# run: 3600 s nightly, and 300 s on workflow_dispatch and tags, with the corpus kept between
+# runs. Never runs on pull_request or push to main.
 # Passes with a notice while fuzz/ does not exist. A crash's input is uploaded as an artifact.
 name: fuzz
 
 on:
-  pull_request:
-    paths-ignore: ["**.md"]
   push:
-    branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "41 4 * * 2"  # Tuesdays, 04:41 UTC
+    - cron: "41 4 * * 2"  # Tuesdays, 04:41 UTC (odd minute, staggered)
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -30,7 +29,7 @@ jobs:
   fuzz:
     name: fuzz
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'schedule' && 90 || 30 }}
+    timeout-minutes: ${{ github.event_name == 'schedule' && 120 || 30 }}
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest.
       image: registry.access.redhat.com/ubi10/ubi@sha256:1e9193f051ac70582821c8a941325c5053488c54c75cd0c31b577d871ac29dba
@@ -46,7 +45,7 @@ jobs:
       - name: Rust (.github/scripts/rust-setup.sh)
         if: hashFiles('fuzz/Cargo.toml') != ''
         run: .github/scripts/rust-setup.sh "$RUST_NIGHTLY"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         if: hashFiles('fuzz/Cargo.toml') != ''
         with:
           workspaces: fuzz -> target

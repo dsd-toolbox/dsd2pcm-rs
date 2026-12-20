@@ -2,8 +2,9 @@
 # library, the minimum Rust version, cargo-deny and the docs. Full Miri is not here: a code pull
 # request that ran the eight Miri jobs took 47 to 131 minutes, so this workflow runs the short form
 # (the ID3 parser and the decimator dispatch, .github/scripts/miri-core.sh short) and a 10-second fuzz smoke per target.
-# Full Miri, ThreadSanitizer, Windows, macOS, Linux ARM and the long fuzz run on GitHub after the
-# commit is on the public default branch, and nightly. The release candidate gate still runs the full set.
+# Full Miri, ThreadSanitizer, Windows, macOS, Linux ARM and the long fuzz run on GitHub nightly,
+# on workflow_dispatch and on v* tags (push to main runs only lint and private-names). The release
+# candidate gate still runs the full set.
 # A pull request whose every file is Markdown (.github/scripts/doc-only.sh) does not compile. Those
 # jobs still succeed: their names are required to merge. Every job runs in the image of
 # .forgejo/dsd2pcm-gate.Containerfile.
@@ -294,8 +295,8 @@ jobs:
         with: {name: fuzz-artifacts, path: fuzz/artifacts/}
   miri-short:
     needs: [changes]
-    # The ID3 parser and the decimator dispatch. The full parts run on GitHub (sanitizers.yml)
-    # and in the candidate gate.
+    # Not a required check. The ID3 parser and the decimator dispatch. The full parts run on
+    # GitHub (sanitizers.yml) nightly, on workflow_dispatch and on v* tags, and in the candidate gate.
     if: "${{ !cancelled() && needs.changes.outputs.code != 'false' }}"
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}

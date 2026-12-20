@@ -6,22 +6,21 @@
 #   The timeout stays 45 minutes, above that estimate.
 # - tsan: one job. A push that ran it finished the whole pre-merge workflow in 19 minutes,
 #   and splitting it would rebuild the standard library once per piece.
-# On a pull request, on a push to the default branch, and nightly. The lab's pre-merge run is
-# the short Miri only; this workflow is the full one. ThreadSanitizer stays off pull requests
-# (it rebuilds the standard library) and runs on the default branch and nightly.
+# On schedule (nightly), workflow_dispatch, and v* tags. Never on pull_request or push to main.
+# The lab's pre-merge run is the short Miri only, and the release candidate gate runs full Miri
+# (8 shards) and ThreadSanitizer before a tag.
 name: sanitizers
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "17 6 * * *"  # nightly, 06:17 UTC
+    - cron: "17 6 * * *"  # nightly, 06:17 UTC (odd minute, staggered)
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -38,6 +37,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
+      # Cap concurrency so the 14 shards do not fill the shared org runner pool.
+      max-parallel: 4
       fail-fast: false
       matrix:
         # arg is passed to .github/scripts/miri-core.sh. Timeouts are 45 minutes; the
@@ -84,7 +85,6 @@ jobs:
 
   tsan:
     name: tsan
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:

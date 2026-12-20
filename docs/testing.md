@@ -10,8 +10,8 @@ and no undefined behaviour or data races. These checks cover that, on Linux.
 |---|---|---|
 | Soak test, short (1000 iterations), and its leak self-test | `crates/dsd2pcm/tests/soak.rs`, `ci.yml` (x86_64, aarch64) | every pull request and push |
 | C leak loop under AddressSanitizer, LeakSanitizer and UBSan | `crates/dsd2pcm-capi/tests/leakloop.c`, `ci.yml` (C library) | every pull request and push |
-| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml`, 14 shards ([CI](ci.md)) | every pull request on GitHub, on a push to the default branch, and nightly. The lab runs the short form before a merge ([Lab CI](lab-ci.md)) |
-| ThreadSanitizer: threaded whole-file path, frame runs, soak, C interface | `sanitizers.yml` (tsan), one job | on a push to the default branch, nightly, and by hand |
+| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml`, 14 shards, `max-parallel: 4` ([CI](ci.md)) | GitHub nightly, `workflow_dispatch`, and `v*` tags. The lab runs the short form before a merge ([Lab CI](lab-ci.md)) and 8 shards in the candidate gate |
+| ThreadSanitizer: threaded whole-file path, frame runs, soak, C interface | `sanitizers.yml` (tsan), one job | GitHub nightly, `workflow_dispatch`, and `v*` tags; candidate gate `capi` |
 | Heap-flat, exact, with its positive control (a leak must fail it) | `crates/dsd2pcm/tests/heap_flat.rs`, `cargo test` | every pull request and push; by hand with `HEAP_FLAT_CONVERSIONS=100` before a release |
 | Soak test, one hour | by hand, before a release | results below |
 | Valgrind memcheck of the command-line tool | by hand, before a release | results below |
@@ -187,9 +187,10 @@ are left out, each with its reason: `#[cfg_attr(miri, ignore = "...")]` in the t
 `--skip` in `.github/scripts/miri-core.sh` for the library's kernel proofs and one
 integration test.
 
-`sanitizers.yml` runs the full set on every pull request of the public repository, on a push
-to the default branch and nightly, in 14 shards of about 15 minutes ([CI](ci.md)). The lab's
-pre-merge run is `miri-core.sh short` (the ID3 parser and the decimator dispatch). The release
+`sanitizers.yml` runs the full set on GitHub nightly, on `workflow_dispatch`, and on `v*` tags, in
+14 shards (`max-parallel: 4`) of about 15 minutes ([CI](ci.md)). Never on pull requests or on a
+push to `main`. The lab's pre-merge run is `miri-core.sh short` (the ID3 parser and the decimator
+dispatch). The release
 candidate gate runs the full set too. `.github/scripts/miri-core.sh PART` (`lib`, `lib:K/N`,
 `containers`, `containers:K/N`, `flac`, `frames`, `flac-frames`, `capi`, `capi:K/N`, or no
 argument for the core parts) runs one part and prints how long each step took. The whole core

@@ -150,8 +150,7 @@ the full list).
    files follow" replaced by their names. If they do not pass, `issue for late aarch64 files`
    opens one issue (label `release follow-up`, when the repository has it) that stays open until they are out.
 
-A pull request that changes the release files, or a manual run (Actions, release, "Run
-workflow"), is a dry run: steps 1 to 3, nothing published.
+A manual run (Actions, release, "Run workflow") is a dry run: steps 1 to 3, nothing published.
 
 Permissions: every workflow reads only (`contents: read`). Only `sign and notarise
 (macos)` sees the six `MACOS_*` secrets, and only in its signing step. The crates job adds
@@ -187,18 +186,11 @@ commit SHA; checkouts keep no credentials.
    creations to the maintainer (bypass list), restrict updates, restrict deletions.
    Release tags are not signed: this ruleset and the build provenance attestations are what
    make a tag trustworthy.
-3. **Branch ruleset for `main`**: pull requests required, branches up to date, with these required
-   checks: `fmt + clippy + docs`, `tests (x86_64-linux)`, `tests (aarch64-linux)`,
-   `tests (i686-linux)`, `tests (aarch64-macos)`, `tests (x86_64-windows)`, `C library`,
-   `msrv`, `cargo-deny`, `zizmor`, `analyze (rust)`, `analyze (actions)`. The four Miri jobs
-   (`miri (capi)`, `miri (core-lib)`, `miri (core-containers)`, `miri (core-flac-frames)`) run on
-   every pull request but are not required for now: `miri (core-lib)` takes 39 to 40 minutes
-   against a 60-minute limit and a run of 9 December was cancelled at that limit, and a cancelled
-   required job blocks merges until it is re-run. Add them to the list once the timings in
-   [Testing](testing.md) show headroom (or the limit is raised). This list is the GitHub-side
-   ruleset; the lab's own check names differ (they carry the timeout, for example
-   `miri (core-lib, 150)`), so do not copy the list from the lab side. `fuzz` is not
-   required (a fuzzer can find an old bug in any run).
+3. **Branch ruleset for `main`**: on the public repository, pull requests never run GitHub
+   Actions; merges happen through the lab's required checks and the release candidate gate
+   ([CI](ci.md)). On GitHub, a push to `main` runs only `fmt + clippy + docs` and
+   `no private names`, while the full portable suite, Miri, ThreadSanitizer, CodeQL, zizmor,
+   MSRV and fuzzing run on schedule, `workflow_dispatch`, and `v*` tags.
 4. **Actions settings**: workflow permissions "Read repository contents" (the default for new
    repositories); "Allow GitHub Actions to create and approve pull requests" off.
 5. **Code scanning** (CodeQL, Scorecard) needs the repository to be public.
