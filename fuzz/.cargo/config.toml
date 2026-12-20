@@ -1,0 +1,7 @@
+# libFLAC (feature flac-encode, target flac_write) is C built with the sanitizer flags that
+# cargo-fuzz sets. The compiler-rt of clang carries the address sanitizer on every image that
+# fuzzes; gcc's libasan is a separate package that the lab image does not have. An
+# environment CC still wins (force is off).
+[env]
+CC = { value = "clang", force = false }
+CXX = { value = "clang++", force = false }
