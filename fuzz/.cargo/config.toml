@@ -1,0 +1,10 @@
+# libFLAC (feature flac-encode, target flac_write) is C, and cc-rs builds it with the
+# `-fsanitize=address` that cargo-fuzz asks of rustc. The lab image has no sanitizer runtime
+# for the C compiler (gcc's libasan and clang's compiler-rt asan are both absent), so the C
+# library is built plain: CRATE_CC_NO_DEFAULTS drops cc-rs's default flags, the sanitizer
+# among them, and -fPIC is given by hand. The Rust code, the wrapper under test, stays
+# instrumented. An environment value wins (force is off).
+[env]
+CRATE_CC_NO_DEFAULTS = { value = "1", force = false }
+CFLAGS = { value = "-fPIC -O2", force = false }
+CXXFLAGS = { value = "-fPIC -O2", force = false }

@@ -395,6 +395,67 @@ fn kept_call<R>(st: &mut Stats, leak: Leak, held: &mut Vec<Vec<u8>>, f: impl FnO
     r
 }
 
+/// One FLAC writer round trip of iteration `i`: a depth, channel count (1 to 6, which the
+/// reader takes), write size and compression level taken from `i` and the generator.
+#[cfg(all(feature = "flac", feature = "flac-encode"))]
+fn flac_write_round(i: usize, rng: &mut Rng, tmp: &std::path::Path) {
+    use dsd2pcm::flac::FlacReader;
+    use dsd2pcm::flac_write::{create_flac_file, FlacBits, FlacOptions, FlacWriter};
+    let (bits, b) = if i % 2 == 0 {
+        (24u32, FlacBits::B24)
+    } else {
+        (16, FlacBits::B16)
+    };
+    let ch = 1 + (i / 2) % 6;
+    let frames = 1 + rng.below(20_000);
+    let half = 1i64 << (bits - 1);
+    let samples: Vec<i32> = (0..frames * ch)
+        .map(|k| match (k / ch / 1500) % 4 {
+            3 => 0,
+            _ => ((rng.next() >> 20) as i64 % (2 * half) - half) as i32,
+        })
+        .collect();
+    // `FlacOptions` is non-exhaustive: an integration test sets the fields on the default.
+    let mut opts = FlacOptions::default();
+    opts.compression = (i % 9) as u8;
+    let piece = (1 + rng.below(5000)) * ch;
+    fn put<W: std::io::Write + std::io::Seek>(
+        w: &mut FlacWriter<W>,
+        samples: &[i32],
+        piece: usize,
+    ) -> dsd2pcm::Result<()> {
+        for p in samples.chunks(piece) {
+            w.write_i32(p)?;
+        }
+        Ok(())
+    }
+    let bytes = if i % 10 == 3 {
+        let out = tmp.join("out.flac");
+        create_flac_file(&out, false, b, ch as u16, 48_000, &opts, |w| {
+            put(w, &samples, piece)
+        })
+        .unwrap();
+        std::fs::read(&out).unwrap()
+    } else {
+        let mut w =
+            FlacWriter::with_options(Cursor::new(Vec::new()), b, ch as u16, 48_000, &opts).unwrap();
+        put(&mut w, &samples, piece).unwrap();
+        w.finish().unwrap();
+        w.into_inner().into_inner()
+    };
+    let mut r = FlacReader::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(r.info().frames, frames as u64);
+    let back = read_pcm(&mut r, 1 + rng.below(9000)).unwrap();
+    let scale = half as f64;
+    for (c, plane) in back.iter().enumerate() {
+        assert_eq!(plane.len(), frames);
+        assert!(plane
+            .iter()
+            .enumerate()
+            .all(|(f, &x)| (x * scale).round() as i32 == samples[f * ch + c]));
+    }
+}
+
 /// One iteration of the cycle.
 #[allow(clippy::too_many_arguments)]
 fn iteration(
@@ -571,6 +632,13 @@ fn iteration(
             assert!(read_pcm(&mut r, 4096).is_err());
         }
     }
+
+    // The FLAC writer (feature `flac-encode`): random PCM of a random size through
+    // `FlacWriter` and back through `FlacReader`; every tenth iteration through
+    // `create_flac_file` on disk. libFLAC allocates with C `malloc`, which the live-heap
+    // count does not see: the resident-set check judges it.
+    #[cfg(all(feature = "flac", feature = "flac-encode"))]
+    flac_write_round(i, rng, tmp);
 
     // A file on disk now and then, with a progress hook.
     if i % 10 == 7 {
