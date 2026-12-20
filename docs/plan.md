@@ -26,7 +26,7 @@ improves, with every change in the changelog ([design.md](design.md#the-contract
 Next:
 
 1. PCM output from DSD128 and DSD256; the 48 kHz family; RF64 for WAV over 4 GiB; FLAC
-   output.
+   output (design: [flac-output-design.md](flac-output-design.md)).
 2. A Windows wide-character path API in the C interface.
 
 ## See also

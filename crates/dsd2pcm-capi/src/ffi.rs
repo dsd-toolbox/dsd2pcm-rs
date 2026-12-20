@@ -9,6 +9,11 @@ use dsd::frames::{Frames, PcmOut, Run};
 use std::ffi::CStr;
 use std::mem::size_of;
 use std::path::Path;
+
+/// C's `wchar_t` on Windows (UTF-16).
+#[cfg(windows)]
+#[allow(non_camel_case_types)]
+pub type wchar_t = u16;
 use std::sync::atomic::AtomicBool;
 
 /// The library version, for example "0.1.0": a static NUL-terminated string.
@@ -230,6 +235,72 @@ pub unsafe extern "C" fn dsd2pcm_convert_file(
         let input = unsafe { path(input_path, "input_path") }?;
         // SAFETY: as above.
         let output = unsafe { path(output_path, "output_path") }?;
+        // SAFETY: the contract of this function, passed on.
+        unsafe { convert_paths(input, output, options, report) }
+    })
+}
+
+/// The wide-character variant of `dsd2pcm_convert_file`, Windows only: `input_path` and
+/// `output_path` are NUL-terminated UTF-16 strings (`wchar_t` on Windows), so a path with
+/// characters outside the active code page can be passed. Everything else is as for
+/// `dsd2pcm_convert_file`. (Since 0.3.1.)
+///
+/// # Safety
+/// `input_path` and `output_path` are NULL or NUL-terminated UTF-16 strings; the rest as
+/// for `dsd2pcm_convert_file`.
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "C" fn dsd2pcm_convert_file_w(
+    input_path: *const wchar_t,
+    output_path: *const wchar_t,
+    options: *const dsd2pcm_file_options,
+    report: *mut dsd2pcm_file_report,
+) -> c_int {
+    guard(|| {
+        // SAFETY: NUL-terminated or NULL by the contract; NULL is checked.
+        let input = unsafe { wide_path(input_path, "input_path") }?;
+        // SAFETY: as above.
+        let output = unsafe { wide_path(output_path, "output_path") }?;
+        // SAFETY: the contract of this function, passed on.
+        unsafe { convert_paths(&input, &output, options, report) }
+    })
+}
+
+/// A path from a NUL-terminated UTF-16 string. Unpaired surrogates are kept, as Windows
+/// file names allow them.
+///
+/// # Safety
+/// `p` is NULL or points to a NUL-terminated `wchar_t` string.
+#[cfg(windows)]
+unsafe fn wide_path(p: *const wchar_t, name: &str) -> Result<std::path::PathBuf, Fail> {
+    use std::os::windows::ffi::OsStringExt;
+    if p.is_null() {
+        return Err(null(name));
+    }
+    let mut len = 0usize;
+    // SAFETY: reads up to and including the NUL the caller guarantees.
+    while unsafe { p.add(len).read_unaligned() } != 0 {
+        len += 1;
+    }
+    if len == 0 {
+        return Err(invalid(format!("{name} is empty")));
+    }
+    // SAFETY: `len` units were just read from `p`.
+    let units = unsafe { std::slice::from_raw_parts(p, len) };
+    Ok(std::ffi::OsString::from_wide(units).into())
+}
+
+/// The conversion behind both path variants, with the paths already read.
+///
+/// # Safety
+/// `options` and `report` as for `dsd2pcm_convert_file`.
+unsafe fn convert_paths(
+    input: &Path,
+    output: &Path,
+    options: *const dsd2pcm_file_options,
+    report: *mut dsd2pcm_file_report,
+) -> Result<(), Fail> {
+    {
         // SAFETY: NULL or a `dsd2pcm_file_options` of `struct_size` bytes (contract). It is
         // copied, so later changes by the caller do not matter.
         let o = unsafe { read_struct(options, "options") }?;
@@ -264,7 +335,7 @@ pub unsafe extern "C" fn dsd2pcm_convert_file(
         } else {
             Err(Fail(DSD2PCM_SALVAGED, gaps_text(&rep.gaps)))
         }
-    })
+    }
 }
 
 /// Creates a frame-run converter for `config` and stores it in `*out` (NULL on failure).
