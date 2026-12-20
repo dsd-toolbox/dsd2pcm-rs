@@ -21,6 +21,8 @@ Two places run the checks. The lab runs the fast checks before a merge. GitHub A
 
 A pull request whose every changed file is Markdown does not compile. The code jobs still report success, because those check names are required to merge. The docs jobs and the private-names scan still do their work. Anything that is not Markdown, an empty diff, or a diff the job cannot read, compiles and tests. `cancel-in-progress` is on for a pull request, so a new push replaces the run it made obsolete.
 
+ClusterFuzzLite builds from `.clusterfuzzlite/` (a Dockerfile, `build.sh`, and `project.yaml`). It fuzzes the cargo-fuzz targets. The seed helper is not a target.
+
 The feature matrix, beside the existing minimum-Rust job, is four jobs: check and release-build on the minimum Rust with default features off and with every feature on, and the library tests of those two sets on the pinned stable compiler. The only feature is `flac`.
 
 ## Why the split
