@@ -103,3 +103,24 @@ path = "fuzz_targets/range_read.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "frames_convert"
+path = "fuzz_targets/frames_convert.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "convert_stream"
+path = "fuzz_targets/convert_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "capi_frames"
+path = "fuzz_targets/capi_frames.rs"
+test = false
+doc = false
+bench = false

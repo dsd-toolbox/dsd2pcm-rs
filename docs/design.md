@@ -495,7 +495,7 @@ that do not decode as a frame (an ID3v1 tag, padding) are not audio and end the 
 
 ## Progress and cancel
 
-`dsd64_to_pcm_with` calls its hook on the calling thread before the first block and after
+`dsd_to_pcm_with` calls its hook on the calling thread before the first block and after
 each block is written (never from the worker threads), with the output samples per channel
 done and the total; `Break` returns `Error::Cancelled` at once. Both file drivers (the
 exact filters' and pysacd's) call it through `convert::report` at their block

@@ -2,7 +2,7 @@
 //! cutoff and gain. Golden hashes pin the output of every filter, and of the default filter
 //! (precise) as `PcmOptions::new` sets it, at every SIMD level.
 
-use dsd2pcm::convert::dsd64_to_pcm;
+use dsd2pcm::convert::dsd_to_pcm;
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::io::DsdWrite;
 use dsd2pcm::wav::{WavFormat, WavWriter};
@@ -55,7 +55,7 @@ fn ours(chans: &[Vec<u8>], opts: &PcmOptions) -> (Vec<u8>, Vec<u64>) {
         opts.rate.hz(),
     )
     .unwrap();
-    let rep = dsd64_to_pcm(Box::new(r), &mut wav, opts).unwrap();
+    let rep = dsd_to_pcm(Box::new(r), &mut wav, opts).unwrap();
     wav.finish().unwrap();
     let off = wav.data_offset() as usize;
     let bytes = wav.into_inner().into_inner();

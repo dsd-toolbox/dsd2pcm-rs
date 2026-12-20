@@ -6,6 +6,13 @@
 
 #![allow(unsafe_code)]
 
+/// The C interface's source, as a module, for the target `capi_frames`: the crate is built
+/// only as a `cdylib` and a `staticlib`, which a Rust target cannot depend on. Its
+/// `extern "C"` functions are called as Rust functions.
+#[path = "../../crates/dsd2pcm-capi/src/lib.rs"]
+#[allow(unsafe_code, dead_code, clippy::all)]
+pub mod capi;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

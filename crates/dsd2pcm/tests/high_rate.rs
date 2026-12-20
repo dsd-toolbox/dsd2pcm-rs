@@ -7,7 +7,7 @@
 //! and golden hashes of whole conversions (so a later change that moves a byte is noticed).
 //! Exact silence for idle input and the refusals are in `containers.rs`.
 
-use dsd2pcm::convert::dsd64_to_pcm_with;
+use dsd2pcm::convert::dsd_to_pcm_with;
 use dsd2pcm::decimator::{with_simd_level, SimdLevel};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::io::DsdWrite;
@@ -42,7 +42,7 @@ fn convert(file: &[u8], channels: u16, opts: &PcmOptions) -> Vec<u8> {
         opts.rate.hz(),
     )
     .unwrap();
-    dsd64_to_pcm_with(
+    dsd_to_pcm_with(
         Box::new(r),
         &mut w,
         opts,

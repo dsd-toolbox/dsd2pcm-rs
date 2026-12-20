@@ -3,7 +3,7 @@
 //! checks its pointers for NULL and its lengths, then runs inside `guard`, which catches
 //! panics.
 
-use crate::*;
+use super::*;
 use dsd::frames::{Frames, PcmOut, Run};
 use std::ffi::CStr;
 use std::mem::size_of;

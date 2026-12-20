@@ -95,10 +95,10 @@ impl SimdLevel {
     }
 }
 
-/// The SIMD level the kernels use now, by name: `"generic"`, `"sse2"`, `"avx2"` or
-/// `"avx2fma"`, the words `DSD2PCM_SIMD` takes. It is the best level this CPU has, capped by
-/// `DSD2PCM_SIMD` if that is set to a level this target knows. Every level gives the same
-/// output bytes; the name is for logs and bug reports. Later versions may add names, so do not
+/// The SIMD level the kernels use now, by name: `"generic"`, `"sse2"`, `"avx2"`,
+/// `"avx2fma"` or (on aarch64) `"neon"`, the words `DSD2PCM_SIMD` takes. It is the best level
+/// this CPU has, capped by `DSD2PCM_SIMD` if that is set to a level this target knows. Every
+/// level gives the same output bytes; the name is for logs and bug reports. Later versions may add names, so do not
 /// match on the set. (Since 0.2.1.)
 pub fn simd_level() -> &'static str {
     Isa::current().0.name()

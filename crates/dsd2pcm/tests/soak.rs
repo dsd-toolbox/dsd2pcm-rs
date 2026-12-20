@@ -12,7 +12,7 @@
 //! Each iteration converts one pseudo-random area with one setting of the cycle below (every rate, cutoff, filter and
 //! channel count, invalid combinations included as error paths): with a reused and a fresh
 //! `frames::Converter` (contiguous and per-frame buffers, a whole run and frame by frame),
-//! as an in-memory DSF or DFF file through `dsd64_to_pcm` (threaded and on one thread, now
+//! as an in-memory DSF or DFF file through `dsd_to_pcm` (threaded and on one thread, now
 //! and then cancelled from the progress hook), reads the WAV back, reads a FLAC file, feeds
 //! the readers truncated files, and every tenth iteration converts a file on disk with
 //! `convert_file_with`. The outputs of the paths are compared with each other.
@@ -43,7 +43,7 @@
 
 #![allow(unsafe_code)]
 
-use dsd2pcm::convert::{dsd64_to_pcm, dsd64_to_pcm_with};
+use dsd2pcm::convert::{dsd_to_pcm, dsd_to_pcm_with};
 use dsd2pcm::dff::{DffReader, DffWriter};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::frames::{
@@ -333,7 +333,7 @@ fn read_pcm(r: &mut dyn PcmRead, max: usize) -> dsd2pcm::Result<Vec<Vec<f64>>> {
     Ok(out)
 }
 
-/// One whole-file conversion through `dsd64_to_pcm`: the WAV file's bytes.
+/// One whole-file conversion through `dsd_to_pcm`: the WAV file's bytes.
 fn whole_file(
     reader: Box<dyn DsdRead + Send>,
     ch: u16,
@@ -342,11 +342,11 @@ fn whole_file(
 ) -> dsd2pcm::Result<Vec<u8>> {
     let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, ch, opts.rate.hz())?;
     match cancel_after {
-        None => dsd64_to_pcm(reader, &mut w, opts)?,
+        None => dsd_to_pcm(reader, &mut w, opts)?,
         Some(n) => {
             let mut probe = Probe::cancelling(n);
             let flag = probe.flag();
-            dsd64_to_pcm_with(reader, &mut w, opts, &mut probe, &flag)?
+            dsd_to_pcm_with(reader, &mut w, opts, &mut probe, &flag)?
         }
     };
     w.finish()?;

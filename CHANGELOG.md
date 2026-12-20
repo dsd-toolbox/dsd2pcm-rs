@@ -45,7 +45,8 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 
 #### Breaking changes (Rust API)
 
-- Progress and cancellation take a `prodash::Progress` and a `&AtomicBool` instead of the hook closure. `convert_file_with`, `convert_file_to` and `dsd64_to_pcm_with` have two arguments, `progress: &mut impl prodash::Progress` and `cancel: &AtomicBool`, in place of `ProgressHook`; `Progress` (the struct) and `ProgressHook` are gone. The progress is initialised with the total output samples per channel and set to the samples written before the first block and after each block, on the calling thread; worker threads add to its shared counter (`Count::counter`) while a block converts. The flag is read at the same block boundaries as the hook was, so cancel latency is unchanged. Migration: pass `&mut dsd2pcm::prodash::progress::Discard` and `&AtomicBool::new(false)` for none; a hook that returned `Break` sets the flag instead. The C interface keeps its callback (an adapter inside `dsd2pcm-capi`).
+- `convert::dsd64_to_pcm` and `dsd64_to_pcm_with` are renamed `dsd_to_pcm` and `dsd_to_pcm_with`, since they convert DSD128 and DSD256 as well; the old names stay as `#[deprecated]` aliases. `id3::Frame` and `convert::Input` are `#[non_exhaustive]`: build a `Frame` only by reading a tag, and add a wildcard arm when matching `Input`.
+- Progress and cancellation take a `prodash::Progress` and a `&AtomicBool` instead of the hook closure. `convert_file_with`, `convert_file_to` and `dsd_to_pcm_with` have two arguments, `progress: &mut impl prodash::Progress` and `cancel: &AtomicBool`, in place of `ProgressHook`; `Progress` (the struct) and `ProgressHook` are gone. The progress is initialised with the total output samples per channel and set to the samples written before the first block and after each block, on the calling thread; worker threads add to its shared counter (`Count::counter`) while a block converts. The flag is read at the same block boundaries as the hook was, so cancel latency is unchanged. Migration: pass `&mut dsd2pcm::prodash::progress::Discard` and `&AtomicBool::new(false)` for none; a hook that returned `Break` sets the flag instead. The C interface keeps its callback (an adapter inside `dsd2pcm-capi`).
 
 #### Other
 
@@ -129,7 +130,7 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
 - `io::DsdWrite` and `io::PcmRead` are sealed (implemented by the crate's writers and
   readers only), so methods can be added to them. Migration: none for callers; a type
   outside the crate can no longer implement them. `io::DsdRead` stays open, since
-  `dsd64_to_pcm` converts callers' own sources.
+  `dsd_to_pcm` converts callers' own sources.
 
 #### Output
 
@@ -444,7 +445,7 @@ yanked from crates.io.
 - Docs: C interface rules (C99, alignment of zero-length buffers, 32-bit struct sizes, error
   messages); identical output on x86 assumes SSE2 floating point.
 - 32-bit targets: an output count past 2^32 samples per channel no longer panics in
-  `dsd64_to_pcm_with`.
+  `dsd_to_pcm_with`.
 - Testing: the sanitizer soak run no longer fails on its short warm-up.
 - Release checks: a pipeline check could pass or fail wrongly when its reader stopped early.
 

@@ -1,10 +1,10 @@
 //! `frames::Converter` gives the bytes and clip counts of scarletbook-pcm 0.7.0's
 //! `Converter::convert` for runs of every length, with and without neighbours, in both
 //! buffer layouts and both sample layouts, at every rate, cutoff, gain, channel count and
-//! SIMD level; and frame by frame equals the whole area equals `dsd64_to_pcm`, with the
+//! SIMD level; and frame by frame equals the whole area equals `dsd_to_pcm`, with the
 //! default and the precise filter.
 
-use dsd2pcm::convert::dsd64_to_pcm;
+use dsd2pcm::convert::dsd_to_pcm;
 use dsd2pcm::decimator::{with_simd_level, SimdLevel};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::frames::{self, Converter, FrameRun, Gain, PcmConfig, PcmOut, Run};
@@ -289,7 +289,7 @@ fn whole_file(
         .with_gain_db(gain_db)
         .with_threads(Threads::Single)
         .with_filter(filter);
-    dsd64_to_pcm(Box::new(r), &mut wav, &opts).unwrap();
+    dsd_to_pcm(Box::new(r), &mut wav, &opts).unwrap();
     wav.finish().unwrap();
     let off = wav.data_offset() as usize;
     wav.into_inner().into_inner()[off..].to_vec()
@@ -297,7 +297,7 @@ fn whole_file(
 
 /// Frame by frame with neighbours (`None` at the edges), runs of 4 with neighbours, and the
 /// whole area as one run all give the same bytes and per-frame clip counts, and equal
-/// `dsd64_to_pcm`.
+/// `dsd_to_pcm`.
 #[test]
 #[cfg_attr(
     miri,
@@ -367,7 +367,7 @@ fn frame_by_frame_equals_whole_area() {
             assert!(b == whole[7 * fb..9 * fb], "{filter:?} {rate:?} {cutoff:?}");
             assert!(
                 whole_file(filter, &a, ch, rate, cutoff, gain) == whole,
-                "{filter:?} {ch} ch {rate:?} {cutoff:?}: dsd64_to_pcm"
+                "{filter:?} {ch} ch {rate:?} {cutoff:?}: dsd_to_pcm"
             );
         }
     }

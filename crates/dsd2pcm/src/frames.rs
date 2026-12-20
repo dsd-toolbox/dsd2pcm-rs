@@ -18,7 +18,7 @@
 //! conversion of the whole area, and so does any run of frames with its two neighbours,
 //! whatever the run length or buffer layout. A neighbour of `None` marks the edge of the
 //! area: the input beyond it is the idle pattern (0x69). The samples are those of
-//! [`crate::convert::dsd64_to_pcm`] with the same filter, and with [`crate::Filter::Fast`]
+//! [`crate::convert::dsd_to_pcm`] with the same filter, and with [`crate::Filter::Fast`]
 //! those of scarletbook-pcm 0.7.0.
 //!
 //! ```

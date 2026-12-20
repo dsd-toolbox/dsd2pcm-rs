@@ -422,7 +422,7 @@ impl Pysacd {
     }
 }
 
-/// [`crate::convert::dsd64_to_pcm`] with this filter; the options are checked.
+/// [`crate::convert::dsd_to_pcm`] with this filter; the options are checked.
 pub(crate) fn dsd64_to_pcm<W: Write + Seek, P: prodash::Progress>(
     mut r: Box<dyn DsdRead + Send>,
     w: &mut WavWriter<W>,

@@ -6,7 +6,7 @@
 #[path = "pysacd-ref/inputs.rs"]
 mod inputs;
 
-use dsd2pcm::convert::{check_options, dsd64_to_pcm};
+use dsd2pcm::convert::{check_options, dsd_to_pcm};
 use dsd2pcm::decimator::{with_simd_level, SimdLevel};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::frames::{Converter, Gain, PcmConfig, PcmOut, Run};
@@ -114,7 +114,7 @@ fn file(area: &[u8], ch: usize, rate: PcmRate, gain: f64, threads: bool) -> (Vec
         Threads::Single
     };
     opts.filter = Filter::Pysacd;
-    let rep = dsd64_to_pcm(Box::new(r), &mut wav, &opts).unwrap();
+    let rep = dsd_to_pcm(Box::new(r), &mut wav, &opts).unwrap();
     wav.finish().unwrap();
     let off = wav.data_offset() as usize;
     (
