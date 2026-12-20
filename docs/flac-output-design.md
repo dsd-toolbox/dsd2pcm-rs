@@ -31,6 +31,27 @@ byte comparison with the reference would be lost and its compression ratio at `-
 to be measured; that is the measured cost to state if libFLAC fails on a target, and it is
 not measured yet (nothing fails yet).
 
+### Vetting: `libflac-sys` issue tracker and activity (STANDARDS rule 11)
+
+Read on 20 Dec 2026 from the crate's public pages (`crate-vet` was not on the agent's
+host, so the numbers come from crates.io and the repository's issue and pull request lists).
+
+- **Tracker health:** no open issue and no open pull request that concern build or memory
+  safety. The older threads (issues 1, 12, 18, 25 and threads 38 and 42) are all closed or
+  merged; the newest of them, "Doesn't build with CMake 4.0" (April 2025) and
+  "Wait for new OGG release" (June 2025), were fixed in the crate within weeks
+  (`CMAKE_POLICY_VERSION_MINIMUM=3.5` for libogg, then libogg 1.3.6). No security
+  advisory is listed for the crate.
+- **Activity:** releases 0.3.2 and 0.3.3 (April 2025) and 0.3.4 (October 2025), so three in
+  12 months; the last real fix is the libFLAC 1.5.0 update (pull request 39). Later pull
+  requests are dependabot bumps of CI actions.
+- **Size and fit:** ~127k downloads (~70k recent), 8 reverse dependencies, BSD-3-Clause.
+  One maintainer: the main risk is a slow reaction to a libFLAC security fix. Mitigation: the
+  `=0.3.4` pin, `cargo deny` advisories on the lock file, and `flacenc` as the fallback
+  (table above).
+- **New build-time crates** (`cmake`, `cc`, `shlex`, `find-msvc-tools`) are only built with
+  the `flac-encode` feature; the default build gets none of them.
+
 ### Licence
 
 - Compiled code: libFLAC and libogg are BSD-3-Clause. Both are permissive; the licence
