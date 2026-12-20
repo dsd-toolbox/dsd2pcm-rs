@@ -173,8 +173,17 @@ fn temporary_name_is_short_and_fixed() {
     let d = dir("names");
     let inp = d.join("in.dsf");
     std::fs::write(&inp, dsf(20_000, 2_822_400)).unwrap();
-    let long = format!("{}.wav", "x".repeat(251));
-    assert_eq!(long.len(), 255);
+    // 255 bytes is the longest name on Unix; Windows also limits the whole path to 259
+    // characters without the `\\?\` prefix, so there the name is as long as the path allows.
+    let width = if cfg!(windows) {
+        250usize.saturating_sub(d.as_os_str().len()).min(251)
+    } else {
+        251
+    };
+    let long = format!("{}.wav", "x".repeat(width));
+    if !cfg!(windows) {
+        assert_eq!(long.len(), 255);
+    }
     let out = d.join(&long);
     let opts = PcmOptions::new(PcmRate::Hz176400);
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
