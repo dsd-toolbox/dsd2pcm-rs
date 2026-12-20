@@ -43,8 +43,6 @@ use crate::decimator::{self, Cutoff, Isa, PcmRate, IDLE};
 use crate::error::{ArgumentKind, Error, FormatErrorKind, Result, UnsupportedKind};
 use crate::frames::{self, ConvertStats, PcmOut, Run, FRAME_BYTES_PER_CHANNEL};
 use crate::io::DsdRead;
-use crate::wav::WavWriter;
-use std::io::{Seek, Write};
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
@@ -423,9 +421,9 @@ impl Pysacd {
 }
 
 /// [`crate::convert::dsd_to_pcm`] with this filter; the options are checked.
-pub(crate) fn dsd64_to_pcm<W: Write + Seek, P: prodash::Progress>(
+pub(crate) fn dsd64_to_pcm<S: crate::convert::RawSink, P: prodash::Progress>(
     mut r: Box<dyn DsdRead + Send>,
-    w: &mut WavWriter<W>,
+    w: &mut S,
     opts: &PcmOptions,
     progress: &mut P,
     cancel: &AtomicBool,

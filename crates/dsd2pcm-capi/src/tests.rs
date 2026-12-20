@@ -112,6 +112,7 @@ fn file_opts(rate_hz: u32) -> dsd2pcm_file_options {
         no_clobber: 0,
         reserved: 0,
         salvage: 0,
+        output_format: 0,
     }
 }
 
@@ -120,7 +121,7 @@ fn version_and_status_strings() {
     // SAFETY: static NUL-terminated strings.
     let v = unsafe { CStr::from_ptr(dsd2pcm_version()) };
     assert_eq!(v.to_str().unwrap(), env!("CARGO_PKG_VERSION"));
-    for code in 0..=9 {
+    for code in 0..=11 {
         // SAFETY: as above.
         let s = unsafe { CStr::from_ptr(dsd2pcm_status_str(code)) };
         assert!(!s.to_bytes().is_empty());
@@ -1571,6 +1572,45 @@ fn salvage() {
         call(p.cast::<dsd2pcm_file_options>(), null_mut()),
         DSD2PCM_E_FORMAT
     );
+}
+
+/// `output_format`: 0 is WAV, 1 is FLAC (a FLAC stream, or `DSD2PCM_E_NOT_BUILT` and no
+/// file in a build without `flac-encode`), anything else is refused.
+#[test]
+#[cfg_attr(miri, ignore = "file I/O")]
+fn output_format() {
+    let d = TempDir::new("outfmt");
+    let (inp, out) = (d.path("in.dsf"), d.path("out.bin"));
+    write_dsf(&inp, 2, 4);
+    let call = |o: &dsd2pcm_file_options| {
+        // SAFETY: valid strings and options; no report.
+        unsafe { dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), o, null_mut()) }
+    };
+    let wav = dsd2pcm_file_options {
+        output_format: DSD2PCM_OUTPUT_WAV,
+        ..file_opts(88_200)
+    };
+    assert_eq!(call(&wav), DSD2PCM_OK, "{}", last_error());
+    assert_eq!(&std::fs::read(&out).unwrap()[..4], b"RIFF");
+    std::fs::remove_file(&out).unwrap();
+    let flac = dsd2pcm_file_options {
+        output_format: DSD2PCM_OUTPUT_FLAC,
+        ..wav
+    };
+    if cfg!(feature = "flac-encode") {
+        assert_eq!(call(&flac), DSD2PCM_OK, "{}", last_error());
+        assert_eq!(&std::fs::read(&out).unwrap()[..4], b"fLaC");
+    } else {
+        assert_eq!(call(&flac), DSD2PCM_E_NOT_BUILT);
+        assert!(last_error().contains("FLAC"), "{}", last_error());
+        assert!(!out.exists());
+    }
+    let bad = dsd2pcm_file_options {
+        output_format: 2,
+        ..wav
+    };
+    assert_eq!(call(&bad), DSD2PCM_E_INVALID_ARGUMENT);
+    assert!(last_error().contains("output_format 2"), "{}", last_error());
 }
 
 /// The wide-character variant takes a path with characters outside the ANSI code page

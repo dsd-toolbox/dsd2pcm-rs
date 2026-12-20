@@ -64,12 +64,12 @@ int dsd2pcm_convert_file(const char *input_path, const char *output_path,
                          dsd2pcm_file_report *report /* may be NULL */);
 ```
 
-Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a 24-bit WAV file. `options` holds the rate (88200,
+Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a 24-bit WAV file, or with `output_format` set to `DSD2PCM_OUTPUT_FLAC` to a 24-bit FLAC file (see [FLAC output](#flac-output)). `options` holds the rate (88200,
 176400, 352800), cutoff, filter, gain (-120 to +24 dB), `threads` (0: all cores, 1: the
 calling thread only, n: at most n threads, up to 256; values above 1 since 0.2.0; the
 output is the same with any value), `no_clobber` (0: replace an existing output, 1: refuse
 it; since 0.2.0), `salvage` (0: damaged input is refused; 1: salvage mode, see
-[Salvage mode](#salvage-mode); since 0.3.0) and an optional progress callback:
+[Salvage mode](#salvage-mode); since 0.3.0), `output_format` (`DSD2PCM_OUTPUT_WAV`, 0, the default, or `DSD2PCM_OUTPUT_FLAC`, 1; since 0.3.1) and an optional progress callback:
 
 ```c
 typedef int (*dsd2pcm_progress_fn)(uint64_t done, uint64_t total, void *user_data);
@@ -243,11 +243,35 @@ Both run without arguments.
   which make the report 104 bytes. The status code `DSD2PCM_SALVAGED` (10) is new; the library
   returns it only when `salvage` is set. A caller built against an older header never sets
   `salvage` and gets the old behaviour.
+- Appended in 0.3.1: `dsd2pcm_file_options.output_format` (`uint32_t`; `DSD2PCM_OUTPUT_WAV` 0,
+  `DSD2PCM_OUTPUT_FLAC` 1), which leaves the struct at 64 bytes on 64-bit targets (it fills the
+  padding) and at 56 on other 32-bit targets, and makes it 52 on i686 Linux. The status code
+  `DSD2PCM_E_NOT_BUILT` (11) is new; the library returns it only for
+  `DSD2PCM_OUTPUT_FLAC` in a build without FLAC output. A caller built against an older header
+  never sets `output_format` and gets WAV. The ABI version stays 1.
 - `tests/struct_size.c` checks this from C, under AddressSanitizer and
   UndefinedBehaviorSanitizer too: a `dsd2pcm_file_options` of the 0.1.0 size (a heap block
   of exactly that size, and one followed by a set `no_clobber` that must not be read), of
   the current size, larger with the extra bytes 0 and larger with one of them set, and
   the same for the other structs.
+
+## FLAC output
+
+With `dsd2pcm_file_options.output_format` set to `DSD2PCM_OUTPUT_FLAC`, `dsd2pcm_convert_file`
+writes a 24-bit FLAC file instead of a WAV: the same samples, the channel mask as the Vorbis
+comment `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` (as the `flac` tool writes it), libFLAC's default
+compression level (5), and the STREAMINFO total and MD5. The temporary file, the rename into
+place, `no_clobber`, progress and cancellation work as for WAV; FLAC has no 4 GiB limit.
+`flac -d` of the result gives the WAV's sample data exactly.
+
+FLAC output is a build option of the C library, off by default (it builds libFLAC from
+source, which needs `cmake` and a C compiler): build with
+`cargo build --release -p dsd2pcm-capi --features flac-encode`. A library built without it
+returns `DSD2PCM_E_NOT_BUILT` (11) for `DSD2PCM_OUTPUT_FLAC`, before anything is read or
+written; any other value of `output_format` is `DSD2PCM_E_INVALID_ARGUMENT`. The example
+[`examples/convert_flac.c`](../crates/dsd2pcm-capi/examples/convert_flac.c) converts a file and
+reports the missing feature; `check.sh` runs it against both builds and verifies the FLAC with
+`flac -t` when `flac` and `cmake` are installed.
 
 ## Salvage mode
 

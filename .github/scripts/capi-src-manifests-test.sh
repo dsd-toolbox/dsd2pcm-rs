@@ -62,7 +62,8 @@ assert lib_out["package"] == lib["package"]
 assert set(lib_out) == {"package", "features", "dependencies", "lints"}, set(lib_out)
 capi, capi_out = load(src / "crates/dsd2pcm-capi/Cargo.toml"), load(out / "crates/dsd2pcm-capi/Cargo.toml")
 assert "flac" in capi["features"] and "flac" not in capi_out["features"]
-del capi["features"]["flac"]
+assert "flac-encode" in capi["features"] and "flac-encode" not in capi_out["features"]
+del capi["features"]["flac"], capi["features"]["flac-encode"]
 assert capi_out == capi, (capi_out, capi)
 assert not (out / "Cargo.lock").exists()
 EOF
