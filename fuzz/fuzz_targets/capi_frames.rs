@@ -4,6 +4,7 @@
 //! internal error or a crash, under ASan); a call that fails writes nothing; and frames
 //! given as one pointer each convert like the same frames in one buffer.
 #![no_main]
+#![allow(unsafe_code)]
 
 use arbitrary::Arbitrary;
 use dsd2pcm_fuzz::capi::ffi::{
