@@ -8,7 +8,7 @@ Before a merge the lab runs format, clippy, the tests, the C library, the minimu
 
 A pull request whose every file is Markdown runs the docs checks and the private-names scan. The code jobs report success without compiling, because those check names are required to merge. Any other change compiles and tests.
 
-Full Miri, ThreadSanitizer, Windows, macOS, Linux ARM and the long fuzz runs happen on GitHub once the commit is on the public default branch, and nightly. The release candidate gate on the lab runs the full set before a tag, so a commit is not released on the short Miri run alone.
+Full Miri, ThreadSanitizer, Windows, macOS, Linux ARM, CodeQL, zizmor and the long fuzz runs happen on GitHub on schedule, by hand and on `v*` tags (a push to `main` runs only `lint` and `private-names`; pull requests never run on GitHub). The release candidate gate on the lab runs the full set before a tag, so a commit is not released on the short Miri run alone.
 
 ## See also
 

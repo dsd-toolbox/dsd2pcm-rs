@@ -7,9 +7,14 @@ name: scorecard
 
 on:
   push:
-    branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "29 6 * * 1"  # weekly
+    - cron: "29 6 * * 1"  # weekly, Monday 06:29 UTC (odd minute, staggered)
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

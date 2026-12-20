@@ -1,25 +1,26 @@
-# CI: formatting, clippy, the docs, and the tests on Linux (x86_64, aarch64, i686), macOS
-# (arm64) and Windows (x86_64), each test run once per SIMD level the CPU has
-# (.github/scripts/test-simd-levels.sh), a short soak test on Linux (tests/soak.rs), the
-# C library's header and C tests, also under AddressSanitizer and LeakSanitizer, the C
-# library's source archive built with no network (.github/scripts/check-capi-src.sh), the speed
-# in a consumer's release profile against ours (.github/scripts/profile-ab.sh), and a scan
-# for private names in the files and commit identities. MSRV,
-# cargo-deny, fuzzing, zizmor, Miri and ThreadSanitizer (sanitizers.yml) have their own
-# workflows.
+# CI: on a push to main, only two short checks run (`lint` and `no private names`). The full
+# matrix — filter tables, Linux (x86_64, aarch64, i686), macOS (arm64), Windows (x86_64),
+# each test run once per SIMD level the CPU has (.github/scripts/test-simd-levels.sh), the
+# short soak test on Linux (tests/soak.rs), the C library's header and C tests (also under
+# AddressSanitizer and LeakSanitizer), and the C library's offline source archive
+# (.github/scripts/check-capi-src.sh) — runs nightly, on workflow_dispatch, and on v* tags.
+# `profile-ab` (speed in a consumer's release profile) is workflow_dispatch only; the release
+# candidate gate runs the authoritative performance check. Never runs on pull_request.
+# MSRV, cargo-deny, fuzzing, zizmor, CodeQL, Miri and ThreadSanitizer (sanitizers.yml) have
+# their own workflows.
 name: ci
 
 on:
-  pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "23 5 * * *" # nightly, 05:23 UTC: the same jobs as a push of the default branch
+    - cron: "23 5 * * *" # nightly, 05:23 UTC (odd minute, staggered)
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -61,7 +62,7 @@ jobs:
           PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
           # The pipeline files (.forgejo/) are published by design; the lab's own CI applies the list to them.
           PRIVATE_NAMES_SKIP_DIRS: .forgejo/
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.before }}
         run: .github/scripts/check-private-names.sh
 
   lint:
@@ -81,7 +82,7 @@ jobs:
           persist-credentials: false
       - name: Rust (.github/scripts/rust-setup.sh)
         run: .github/scripts/rust-setup.sh "$RUST_STABLE" rustfmt,clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}  # PRs read main's cache, only main writes it
           prefix-key: v0-rust-ubi10
@@ -92,6 +93,7 @@ jobs:
   # hash-pinned NumPy (x86-64 only: the committed tables were made there).
   filter-tables:
     name: precise filter tables
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest.
@@ -115,6 +117,7 @@ jobs:
   # Linux x86_64 and aarch64 (native arm64 runner), in UBI 10.
   test-linux:
     name: tests (${{ matrix.name }})
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -136,7 +139,7 @@ jobs:
           persist-credentials: false
       - name: Rust (.github/scripts/rust-setup.sh)
         run: .github/scripts/rust-setup.sh "$RUST_STABLE"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           prefix-key: v0-rust-ubi10
@@ -164,9 +167,9 @@ jobs:
   # interleaved rounds on one runner (.github/scripts/profile-ab.sh).
   profile-ab:
     name: speed in a consumer's release profile
-    # The nightly run repeats the portable build and tests. The timed comparison stays on
-    # a push and a pull request; the release candidate gate is the one that blocks a tag.
-    if: github.event_name != 'schedule'
+    # Shared runners are noisy; run on demand only. The release candidate gate runs the
+    # authoritative performance check before a tag.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest, as the test jobs.
@@ -182,7 +185,7 @@ jobs:
           persist-credentials: false
       - name: Rust (.github/scripts/rust-setup.sh)
         run: .github/scripts/rust-setup.sh "$RUST_STABLE"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           prefix-key: v0-rust-ubi10-profile-ab
@@ -193,6 +196,7 @@ jobs:
   # runner. Fedora, pinned by digest: UBI has no 32-bit C libraries.
   test-i686:
     name: tests (i686-linux)
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     container:
       image: registry.fedoraproject.org/fedora@sha256:b414c09be79dd1f32529b55b096b6bb30435d82ee16fbdbbabf8985eb5f86db0
@@ -209,7 +213,7 @@ jobs:
           persist-credentials: false
       - name: Rust (.github/scripts/rust-setup.sh)
         run: .github/scripts/rust-setup.sh "$RUST_STABLE" "" "$TARGET"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           prefix-key: v0-rust-fedora-i686
@@ -228,6 +232,7 @@ jobs:
   # macOS arm64 and Windows x86_64, on the runners' own rustup.
   test-other:
     name: tests (${{ matrix.name }})
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -247,7 +252,7 @@ jobs:
           rustup toolchain install "$RUST_STABLE" --profile minimal
           rustup default "$RUST_STABLE"
           rustc -vV
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests at every SIMD level
@@ -260,6 +265,7 @@ jobs:
   # Passes with a notice while the crate does not exist.
   capi:
     name: C library
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest.
@@ -276,7 +282,7 @@ jobs:
       - name: Rust (.github/scripts/rust-setup.sh)
         if: hashFiles('crates/dsd2pcm-capi/Cargo.toml') != ''
         run: .github/scripts/rust-setup.sh "$RUST_STABLE"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         if: hashFiles('crates/dsd2pcm-capi/Cargo.toml') != ''
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -322,6 +328,7 @@ jobs:
   # AppArmor's restriction is lifted.
   capi-src:
     name: C library source archive (offline build)
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

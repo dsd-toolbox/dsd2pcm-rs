@@ -17,7 +17,7 @@
 #      with git archive, and the C library's source, libdsd2pcm-<v>-src made by
 #      .github/scripts/make-capi-src.sh), a .sha256 file for each,
 #      SHA256SUMS and a build provenance attestation (Sigstore) for each archive.
-# Any other run (a pull request that changes the release files, or a manual run) is a dry run:
+# Any other run (a manual run) is a dry run:
 # the same builds and checks, and `cargo publish --dry-run`, with nothing published.
 # The steps that need a person are in docs/release.md.
 name: release
@@ -36,22 +36,12 @@ on:
         description: "Dry run on a branch only: make the Linux aarch64 jobs fail on purpose, to show that the rest does not wait for them"
         type: boolean
         default: false
-  pull_request:
-    paths:
-      - ".github/workflows/release.yml"
-      - ".github/scripts/**"
-      - ".github/actions/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "crates/*/Cargo.toml"
-      - "crates/dsd2pcm-capi/build.rs"
-
 permissions:
   contents: read
 
 # One release per tag at a time; a second run for the same ref waits instead of racing it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:

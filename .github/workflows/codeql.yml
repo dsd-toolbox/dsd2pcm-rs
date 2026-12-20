@@ -4,15 +4,15 @@
 name: codeql
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "23 4 * * 1"  # weekly, picks up new queries without a code change
+    - cron: "23 4 * * *"  # nightly, 04:23 UTC (odd minute, staggered), picks up new queries too
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
