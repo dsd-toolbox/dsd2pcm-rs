@@ -198,22 +198,37 @@ jobs:
     runs-on: lab-container
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    # Eight shards of one check, so they run on as many runners as the lab has free (the one job took 214 minutes on
-    # gate run 1543): the C interface, the library's tests in five shards (miri-core.sh lib:K/5), and the two integration
-    # parts. Together they run what `release-test.sh miri` runs with no part, each test once; `verdict` needs all eight.
+    # Twenty-one shards of one check, so they run on as many runners as the lab has free (the one job took 214 minutes on
+    # gate run 1543; the slowest of eight shards still took 74 minutes, 79% of the gate's critical path, aclater/dsd2pcm-work#334):
+    # the C interface in three shards (miri-core.sh capi:K/3), the library's tests in twelve (lib:K/12), the containers test in
+    # four, and the flac and frames tests, one job each. Together they run what `release-test.sh miri` runs with no part, each
+    # test once, with the same timeouts; `verdict` needs all twenty-one. The aim is no shard above about 25 minutes.
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {part: capi, tag: capi, timeout: 120}
-          - {part: "lib:1/5", tag: lib1, timeout: 120}
-          - {part: "lib:2/5", tag: lib2, timeout: 120}
-          - {part: "lib:3/5", tag: lib3, timeout: 120}
-          - {part: "lib:4/5", tag: lib4, timeout: 120}
-          - {part: "lib:5/5", tag: lib5, timeout: 120}
-          - {part: containers, tag: containers, timeout: 120}
-          - {part: flac-frames, tag: flac-frames, timeout: 120}
+          - {part: "capi:1/3", tag: capi1, timeout: 120}
+          - {part: "capi:2/3", tag: capi2, timeout: 120}
+          - {part: "capi:3/3", tag: capi3, timeout: 120}
+          - {part: "lib:1/12", tag: lib1, timeout: 120}
+          - {part: "lib:2/12", tag: lib2, timeout: 120}
+          - {part: "lib:3/12", tag: lib3, timeout: 120}
+          - {part: "lib:4/12", tag: lib4, timeout: 120}
+          - {part: "lib:5/12", tag: lib5, timeout: 120}
+          - {part: "lib:6/12", tag: lib6, timeout: 120}
+          - {part: "lib:7/12", tag: lib7, timeout: 120}
+          - {part: "lib:8/12", tag: lib8, timeout: 120}
+          - {part: "lib:9/12", tag: lib9, timeout: 120}
+          - {part: "lib:10/12", tag: lib10, timeout: 120}
+          - {part: "lib:11/12", tag: lib11, timeout: 120}
+          - {part: "lib:12/12", tag: lib12, timeout: 120}
+          - {part: "containers:1/4", tag: containers1, timeout: 120}
+          - {part: "containers:2/4", tag: containers2, timeout: 120}
+          - {part: "containers:3/4", tag: containers3, timeout: 120}
+          - {part: "containers:4/4", tag: containers4, timeout: 120}
+          - {part: flac, tag: flac, timeout: 120}
+          - {part: frames, tag: frames, timeout: 120}
     outputs:
       stopped: ${{ steps.early.outputs.stopped }}
     steps:
