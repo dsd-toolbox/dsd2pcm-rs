@@ -166,7 +166,7 @@ fn cancelled_conversion_leaves_no_partial_output() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
-/// The temporary file is `.dsd2pcm-<pid>-<n>.tmp` in the output's directory, whatever the
+/// The temporary file is `.dsd2pcm-XXXXXX.tmp` in the output's directory, whatever the
 /// output's name, so a 255-byte output name works.
 #[test]
 fn temporary_name_is_short_and_fixed() {

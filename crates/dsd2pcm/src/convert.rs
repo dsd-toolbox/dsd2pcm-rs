@@ -314,7 +314,7 @@ pub fn convert_file(input: &Path, output: &Path, opts: &PcmOptions) -> Result<Re
 /// size are checked, and so is `output`: a directory (or a path ending in a separator), a
 /// device, FIFO or socket, an existing file that is not writable, and the input file itself
 /// (by path, symbolic link or hard link) are refused. The WAV is then written to a new
-/// temporary file `.dsd2pcm-<pid>-<n>.tmp` in `output`'s directory (created exclusively;
+/// temporary file `.dsd2pcm-XXXXXX.tmp` in `output`'s directory (created exclusively;
 /// creating it also checks that the directory is writable), synced, given the permissions
 /// of the file it replaces, and renamed over `output` only when the conversion succeeds; the
 /// directory is then synced too (Unix, best effort). On any error, including
