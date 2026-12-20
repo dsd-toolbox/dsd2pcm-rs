@@ -15,7 +15,7 @@ use dsd2pcm::wav::{header_len, WavFormat, WavWriter};
 use dsd2pcm::{Cutoff, PcmOptions, PcmRate, Threads};
 use sha2::{Digest, Sha256};
 use std::io::Cursor;
-use std::ops::ControlFlow;
+use std::sync::atomic::AtomicBool;
 
 /// A DSF file of `channels` channels at `2822400 * mult` Hz from per-channel bit streams
 /// (one byte per eight samples, the first sample in bit 7).
@@ -46,7 +46,8 @@ fn convert(file: &[u8], channels: u16, opts: &PcmOptions) -> Vec<u8> {
         Box::new(r),
         &mut w,
         opts,
-        &mut |_| ControlFlow::Continue(()),
+        &mut prodash::progress::Discard,
+        &AtomicBool::new(false),
     )
     .unwrap();
     w.finish().unwrap();

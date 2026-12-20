@@ -3,10 +3,9 @@
 use dsd2pcm::{convert_file_to, Cutoff, Filter, OutputOptions, PcmOptions, PcmRate, Threads};
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
-use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -55,102 +54,158 @@ fn version_text() -> String {
 
 const BOTH_THREAD_OPTIONS: &str = "--single-thread and --threads cannot be used together";
 
+/// The options that take a value. A value may start with '-' (`--gain -3`): it is checked here,
+/// not by clap, so every message is the one the tool has always given.
+const VALUE_OPTIONS: [&str; 5] = ["rate", "cutoff", "gain", "filter", "threads"];
+
+/// The command line's shape for clap, which only splits the arguments; the values are
+/// checked in [`parse`].
+fn command() -> clap::Command {
+    use clap::{Arg, ArgAction, Command};
+    let mut c = Command::new("dsd2pcm")
+        .disable_help_flag(true)
+        .disable_version_flag(true)
+        .disable_help_subcommand(true)
+        .args_override_self(true)
+        .arg(
+            Arg::new("files")
+                .num_args(0..)
+                .value_parser(clap::value_parser!(OsString)),
+        );
+    for name in VALUE_OPTIONS {
+        c = c.arg(
+            Arg::new(name)
+                .long(name)
+                .num_args(1)
+                .allow_hyphen_values(true)
+                .value_parser(clap::value_parser!(OsString)),
+        );
+    }
+    for (name, short) in [
+        ("single-thread", None),
+        ("no-clobber", Some('n')),
+        ("salvage", None),
+        ("help", Some('h')),
+        ("version", Some('V')),
+    ] {
+        let mut a = Arg::new(name).long(name).action(ArgAction::SetTrue);
+        if let Some(c) = short {
+            a = a.short(c);
+        }
+        c = c.arg(a);
+    }
+    c
+}
+
+/// The message for an argument error of clap, in the tool's words.
+fn clap_message(e: &clap::Error, args: &[OsString]) -> String {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    let arg = match e.get(ContextKind::InvalidArg) {
+        Some(ContextValue::String(s)) => s.as_str(),
+        _ => "",
+    };
+    match e.kind() {
+        ErrorKind::UnknownArgument => {
+            // clap names the short flag it stopped at (`-x` for `-x.dsf`); show the whole argument.
+            let whole = args
+                .iter()
+                .filter_map(|a| a.to_str())
+                .take_while(|a| *a != "--")
+                .find(|a| a.starts_with(arg.split(' ').next().unwrap_or("")))
+                .unwrap_or(arg);
+            format!("unknown option {whole:?} (put -- before file names that start with '-')")
+        }
+        ErrorKind::InvalidValue | ErrorKind::WrongNumberOfValues | ErrorKind::TooFewValues => {
+            let name = arg.split(' ').next().unwrap_or(arg);
+            format!("{name} needs a value")
+        }
+        _ => format!("bad arguments: {:?}", e.kind()),
+    }
+}
+
 /// Parses the arguments (without the program name). File names stay `OsString`s, so any
 /// name the operating system allows works; option values must be UTF-8. Messages quote
 /// argument text with `{:?}`, so control characters in it reach the terminal escaped.
 /// `Err("")` asks for the usage on standard output.
 fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOptions), String> {
-    let mut pos = Vec::new();
-    let mut opts = PcmOptions::new(PcmRate::Hz176400);
-    let mut out_opts = OutputOptions::default();
-    // `--single-thread` and `--threads N` are alternatives: giving both is a usage error.
-    let (mut single_thread, mut threads_option) = (false, false);
-    let mut it = args.into_iter();
-    while let Some(a) = it.next() {
-        // A name that is not UTF-8 is never an option.
-        let Some(s) = a.to_str() else {
-            pos.push(PathBuf::from(a));
-            continue;
-        };
-        let mut val = |name: &str| -> Result<String, String> {
-            let v = it.next().ok_or_else(|| format!("{name} needs a value"))?;
-            v.into_string().map_err(|v| {
+    let m = command()
+        .try_get_matches_from(
+            std::iter::once(OsString::from("dsd2pcm")).chain(args.iter().cloned()),
+        )
+        .map_err(|e| clap_message(&e, &args))?;
+    // The first of --help and --version on the command line wins.
+    let at = |id: &str| m.get_flag(id).then(|| m.index_of(id)).flatten();
+    match (at("help"), at("version")) {
+        (Some(h), Some(v)) if v < h => return Err(VERSION_REQUEST.into()),
+        (Some(_), _) => return Err(String::new()),
+        (None, Some(_)) => return Err(VERSION_REQUEST.into()),
+        (None, None) => {}
+    }
+    let value = |name: &str| -> Result<Option<String>, String> {
+        match m.get_one::<OsString>(name) {
+            None => Ok(None),
+            Some(v) => v.to_str().map(|s| Some(s.to_owned())).ok_or_else(|| {
                 format!(
-                    "{name}: the value {:?} is not valid UTF-8",
+                    "--{name}: the value {:?} is not valid UTF-8",
                     v.to_string_lossy()
                 )
-            })
-        };
-        match s {
-            "--rate" => {
-                let v = val("--rate")?;
-                let hz: u32 = v.parse().map_err(|_| format!("bad rate {v:?}"))?;
-                opts.rate = PcmRate::from_hz(hz)
-                    .ok_or_else(|| format!("rate {hz}: 88200, 176400 or 352800"))?;
-            }
-            "--cutoff" => {
-                opts.cutoff = match val("--cutoff")?.as_str() {
-                    "30" => Cutoff::Low,
-                    "40" => Cutoff::Standard,
-                    "wide" | "80" => Cutoff::Wide,
-                    v => return Err(format!("cutoff {v:?}: 30, 40 or wide")),
-                }
-            }
-            "--gain" => {
-                let v = val("--gain")?;
-                opts.gain_db = v.parse().map_err(|_| format!("bad gain {v:?}"))?;
-            }
-            "--filter" => {
-                opts.filter = match val("--filter")?.as_str() {
-                    // `default` is kept for scripts written for 0.1.x; like the C library's
-                    // DSD2PCM_FILTER_DEFAULT it names the current default, precise.
-                    "precise" | "default" => Filter::default(),
-                    "fast" => Filter::Fast,
-                    "pysacd" => Filter::Pysacd,
-                    v => return Err(format!("filter {v:?}: precise, fast or pysacd")),
-                }
-            }
-            "--single-thread" => {
-                if threads_option {
-                    return Err(BOTH_THREAD_OPTIONS.into());
-                }
-                single_thread = true;
-                opts.threads = Threads::Single;
-            }
-            "--threads" => {
-                if single_thread {
-                    return Err(BOTH_THREAD_OPTIONS.into());
-                }
-                threads_option = true;
-                let v = val("--threads")?;
-                let bad = || format!("--threads {v:?}: a whole number from 1 to {}", Threads::MAX);
-                let n = v
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(NonZeroUsize::new)
-                    .ok_or_else(bad)?;
-                opts.threads = match n.get() {
-                    1 => Threads::Single,
-                    c if c > Threads::MAX => return Err(bad()),
-                    _ => Threads::Count(n),
-                };
-            }
-            "-n" | "--no-clobber" => out_opts.no_clobber = true,
-            "--salvage" => opts.salvage = true,
-            "-h" | "--help" => return Err(String::new()),
-            "-V" | "--version" => return Err(VERSION_REQUEST.into()),
-            "--" => {
-                pos.extend(it.by_ref().map(PathBuf::from));
-                break;
-            }
-            s if s.starts_with('-') && s.len() > 1 => {
-                return Err(format!(
-                    "unknown option {s:?} (put -- before file names that start with '-')"
-                ))
-            }
-            _ => pos.push(PathBuf::from(a)),
+            }),
         }
+    };
+    let mut opts = PcmOptions::new(PcmRate::Hz176400);
+    let out_opts = OutputOptions::default().with_no_clobber(m.get_flag("no-clobber"));
+    opts.salvage = m.get_flag("salvage");
+    if let Some(v) = value("rate")? {
+        let hz: u32 = v.parse().map_err(|_| format!("bad rate {v:?}"))?;
+        opts.rate =
+            PcmRate::from_hz(hz).ok_or_else(|| format!("rate {hz}: 88200, 176400 or 352800"))?;
     }
+    if let Some(v) = value("cutoff")? {
+        opts.cutoff = match v.as_str() {
+            "30" => Cutoff::Low,
+            "40" => Cutoff::Standard,
+            "wide" | "80" => Cutoff::Wide,
+            v => return Err(format!("cutoff {v:?}: 30, 40 or wide")),
+        };
+    }
+    if let Some(v) = value("gain")? {
+        opts.gain_db = v.parse().map_err(|_| format!("bad gain {v:?}"))?;
+    }
+    if let Some(v) = value("filter")? {
+        opts.filter = match v.as_str() {
+            // `default` is kept for scripts written for 0.1.x; like the C library's
+            // DSD2PCM_FILTER_DEFAULT it names the current default, precise.
+            "precise" | "default" => Filter::default(),
+            "fast" => Filter::Fast,
+            "pysacd" => Filter::Pysacd,
+            v => return Err(format!("filter {v:?}: precise, fast or pysacd")),
+        };
+    }
+    // `--single-thread` and `--threads N` are alternatives: giving both is a usage error.
+    let threads = value("threads")?;
+    if m.get_flag("single-thread") {
+        if threads.is_some() {
+            return Err(BOTH_THREAD_OPTIONS.into());
+        }
+        opts.threads = Threads::Single;
+    }
+    if let Some(v) = threads {
+        let bad = || format!("--threads {v:?}: a whole number from 1 to {}", Threads::MAX);
+        let n = v
+            .parse::<usize>()
+            .ok()
+            .and_then(NonZeroUsize::new)
+            .ok_or_else(bad)?;
+        opts.threads = match n.get() {
+            1 => Threads::Single,
+            c if c > Threads::MAX => return Err(bad()),
+            _ => Threads::Count(n),
+        };
+    }
+    let mut pos: Vec<PathBuf> = m
+        .get_many::<OsString>("files")
+        .map(|f| f.map(PathBuf::from).collect())
+        .unwrap_or_default();
     if pos.len() != 2 {
         return Err("need IN and OUT".into());
     }
@@ -181,16 +236,16 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let signal = watch_signals();
+    let (signal, cancel) = watch_signals();
     let t = Instant::now();
-    let mut hook = |_| {
-        if signal.load(Ordering::Relaxed) == 0 {
-            ControlFlow::Continue(())
-        } else {
-            ControlFlow::Break(())
-        }
-    };
-    match convert_file_to(&inp, &out, &opts, &out_opts, &mut hook) {
+    match convert_file_to(
+        &inp,
+        &out,
+        &opts,
+        &out_opts,
+        &mut dsd2pcm::prodash::progress::Discard,
+        &cancel,
+    ) {
         Ok(rep) => {
             let secs = t.elapsed().as_secs_f64();
             let total: u64 = rep.clipped.iter().sum();
@@ -247,14 +302,14 @@ fn gap_report(gaps: &[dsd2pcm::io::Gap], rate: u32) -> String {
 }
 
 /// The signals that stop a conversion cleanly: SIGINT and SIGTERM (on Windows also Ctrl-Break,
-/// as SIGBREAK). The first one sets the returned value to the signal number, and the progress
-/// hook then cancels the conversion, which removes the temporary output file. A second one
+/// as SIGBREAK). The first one sets the returned value to the signal number, and the cancel flag
+/// (which the conversion reads at block boundaries) then cancels the conversion, which removes the temporary output file. A second one
 /// ends the process at once with the same exit status. Registration failures are ignored:
 /// the default action (ending the process) then applies.
-fn watch_signals() -> Arc<AtomicUsize> {
+fn watch_signals() -> (Arc<AtomicUsize>, Arc<AtomicBool>) {
     use signal_hook::consts::{SIGINT, SIGTERM};
     let got = Arc::new(AtomicUsize::new(0));
-    let first = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let first = Arc::new(AtomicBool::new(false));
     #[cfg(windows)]
     let signals = [SIGINT, SIGTERM, signal_hook::consts::SIGBREAK];
     #[cfg(not(windows))]
@@ -267,7 +322,7 @@ fn watch_signals() -> Arc<AtomicUsize> {
         let _ = signal_hook::flag::register(sig, first.clone());
         let _ = signal_hook::flag::register_usize(sig, got.clone(), sig as usize);
     }
-    got
+    (got, first)
 }
 
 /// The shell's status for a process ended by a signal: 128 + the signal number (130 for

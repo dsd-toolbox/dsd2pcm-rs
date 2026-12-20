@@ -1,0 +1,5 @@
+language: rust
+homepage: "https://github.com/dsd-toolbox/dsd2pcm-rs"
+main_repo: "https://github.com/dsd-toolbox/dsd2pcm-rs.git"
+sanitizers:
+  - address

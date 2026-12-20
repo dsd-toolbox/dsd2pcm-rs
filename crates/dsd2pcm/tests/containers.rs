@@ -300,9 +300,13 @@ fn idle_convert(
         samples: IDLE_SAMPLES,
         sent: 0,
     };
-    let rep = dsd2pcm::convert::dsd64_to_pcm_with(Box::new(src), &mut wav, opts, &mut |_| {
-        std::ops::ControlFlow::Continue(())
-    })?;
+    let rep = dsd2pcm::convert::dsd64_to_pcm_with(
+        Box::new(src),
+        &mut wav,
+        opts,
+        &mut prodash::progress::Discard,
+        &std::sync::atomic::AtomicBool::new(false),
+    )?;
     wav.finish().unwrap();
     Ok((rep, wav.into_inner().into_inner()))
 }

@@ -19,7 +19,11 @@ flac = ["dep:claxon"]
 
 [dependencies]
 claxon = { version = "=0.4.3", optional = true }
+prodash.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
+prodash.workspace = true
 scarletbook-pcm = "=0.7.0"
 sha2 = "0.10"

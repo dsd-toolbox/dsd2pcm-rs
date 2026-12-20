@@ -43,6 +43,8 @@ On the lab, a pull request whose every changed file is Markdown does not compile
 
 No `.packit.yaml` exists in this repository, so Fedora/EPEL and `aarch64` builds stay in the workflows above.
 
+ClusterFuzzLite builds from `.clusterfuzzlite/` (a Dockerfile, `build.sh`, and `project.yaml`). It fuzzes the cargo-fuzz targets. The seed helper is not a target.
+
 ## Why the split
 
 On the lab, a completed code pull request that ran full Miri took 47 to 131 minutes of wall time (median 86 minutes, 7 runs). One that did not took 4 to 11 minutes (median 8 minutes, 13 runs). Full Miri was eight jobs with limits of 60 and 120 minutes, so pre-merge CI keeps only the fast checks, a short Miri job and a 10-second fuzz smoke.

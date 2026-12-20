@@ -20,7 +20,7 @@ use dsd2pcm::wav::{WavFormat, WavWriter};
 use dsd2pcm::{Cutoff, Filter, PcmOptions, PcmRate, Threads};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{Cursor, Seek, SeekFrom, Write};
-use std::ops::ControlFlow;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The system allocator, counting the live bytes.
@@ -194,7 +194,13 @@ fn convert_once(container: Container, good: &[u8], ch: u16, opts: &PcmOptions, p
         Path::Cancelled => {
             let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, ch, opts.rate.hz())
                 .unwrap();
-            let _ = dsd64_to_pcm_with(r, &mut w, opts, &mut |_| ControlFlow::Break(()));
+            let _ = dsd64_to_pcm_with(
+                r,
+                &mut w,
+                opts,
+                &mut prodash::progress::Discard,
+                &AtomicBool::new(true),
+            );
         }
         _ => {
             let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, ch, opts.rate.hz())
@@ -237,7 +243,9 @@ fn run_case(
         .map(|_| {
             convert_once(container, &good, ch, opts, path);
             if let Leak::Bytes(b) = leak {
-                std::mem::forget(vec![0u8; b]); // the deliberate leak
+                // The deliberate leak. black_box makes the allocation observable: without it the optimiser
+                // may remove an allocation that is only forgotten (seen at one byte on the hosted runner).
+                std::mem::forget(std::hint::black_box(vec![0u8; b]));
             }
             LIVE.load(Ordering::SeqCst)
         })

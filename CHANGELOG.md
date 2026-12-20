@@ -7,14 +7,22 @@ same version, input and settings give the same bytes on every CPU and SIMD level
 releases it may change when measured quality improves, and every such change is listed here
 with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
-## Unreleased
+## 0.3.0 - 2026-12-19
 
-Planned as 0.3.0 (Rust API changes below). The C interface stays ABI version 1. Output bytes of the
+This release also carries what was planned as 0.2.2 (DSD128 and DSD256 input, salvage mode, the fixes below): 0.2.2 was not released, its candidates were folded into 0.3.0. The C interface stays ABI version 1. Output bytes of the
 conversions and of the existing writers are unchanged: the baseline hashes of 0.2.1 in
 `tests/baseline_published.rs` and the golden hashes pass as before.
 
 ### Added
 
+- DSD128 and DSD256 input converts to PCM (DSF and DFF, the command-line tool, the library and the
+  C interface): with the precise filter at the standard and 30 kHz cutoffs, at 88.2, 176.4 and
+  352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
+  its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
+  only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
+  a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
+
+- Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
 - Shared container code that the rest of the toolbox wrote its own copies of (the toolbox de-duplication, library side):
   - `file::DsdFile`: random-access reading of any byte range or bit range of one channel of a DSF or DSDIFF file, with the same acceptance rules as the sequential readers.
   - `wav`: RF64 output (`WavOptions::with_rf64`: a `JUNK` chunk reserved after the header becomes `ds64` when the data passes 4 GiB; smaller files stay RIFF), RF64 input, and `HeaderStyle::Plain` (a 16-byte `fmt ` for every integer format, an 18-byte one plus `fact` for floats, no channel mask).
@@ -29,12 +37,31 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 
 ### Fixed
 
+- The command-line tool refuses `--threads N` together with `--single-thread` (usage error, exit status 2); until now the later one won silently.
+- The C interface smoke test accepts the `neon` SIMD level that `dsd2pcm_simd_level()` returns on aarch64 (test expectation only, the library was right).
 - Soak test: the resident-set check reads the resident set after `malloc_trim(0)` on glibc, so freed memory held in per-thread arenas no longer fails it while the live heap is flat. Documented in [Testing](docs/testing.md#soak-test).
 
 ### Changed
 
+#### Breaking changes (Rust API)
+
+- Progress and cancellation take a `prodash::Progress` and a `&AtomicBool` instead of the hook closure. `convert_file_with`, `convert_file_to` and `dsd64_to_pcm_with` have two arguments, `progress: &mut impl prodash::Progress` and `cancel: &AtomicBool`, in place of `ProgressHook`; `Progress` (the struct) and `ProgressHook` are gone. The progress is initialised with the total output samples per channel and set to the samples written before the first block and after each block, on the calling thread; worker threads add to its shared counter (`Count::counter`) while a block converts. The flag is read at the same block boundaries as the hook was, so cancel latency is unchanged. Migration: pass `&mut dsd2pcm::prodash::progress::Discard` and `&AtomicBool::new(false)` for none; a hook that returned `Break` sets the flag instead. The C interface keeps its callback (an adapter inside `dsd2pcm-capi`).
+
+#### Other
+
+- The temporary output file is made by the `tempfile` crate (`.dsd2pcm-XXXXXX.tmp` in the output's directory; the old name had the process id and a counter). The output, its permissions and the no-clobber guarantees are as before; where the file system supports neither hard links nor no-replace renames, no-clobber falls back as before to creating the output exclusively and renaming over it.
+- `progress::FnProgress`: a `prodash::Progress` that calls `f(done, total)` and sets the cancel flag when it returns `false`, for callers that have a callback and no progress tree (the C interface and the toolbox's command-line tools use it).
+- `Error::format`, `Error::unsupported` and `Error::invalid` are public: a reader, writer or source of your own (the traits of `io` are open) builds the same errors the crate's own do.
+- `dsd2pcm-cli` reads its arguments with `clap` (no derive). Every option, short flag, message and exit status is as before (the tests in `crates/dsd2pcm-cli/tests` pass unchanged). Differences: `--option=value` is now accepted, an option given twice takes the last value as before, and an argument that is not UTF-8 and starts with `-` is an unknown option. The crate declares `rust-version = "1.85"` (clap 4.6); the libraries stay at 1.83.
+- `Error` is derived with `thiserror`; the messages and `source()` are as before.
+- `dsd2pcm-cli` hands its signal flag to the library as the cancel flag (it already used signal-hook).
+
 - Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).
-- Dependencies: none added by this part. `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
+- The candidate gate treats the Linux aarch64 checks as advisory: the verdict does not wait for them; they post their own status and a red result opens an issue.
+
+### Dependencies
+
+`prodash` 31 (default features off), `tempfile` 3, `thiserror` 2 and (command-line tool only) `clap` 4.6 (no default features) are added; the shared versions are in the workspace's `[workspace.dependencies]`. cargo-deny now denies duplicate versions (one skip: `windows-sys` 0.59, from `tempfile` 3.20.0, which is held for the 1.83 MSRV). `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
 
 ## 0.2.2 - 2026-12-09
 
