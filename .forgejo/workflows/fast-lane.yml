@@ -1,5 +1,6 @@
 name: fast-lane
 # Fails a pull request that puts a long job (or a job without a 10 minute limit) on the `lab-fast` runner label; devsys fast lane, 19 Dec 2026.
+# Also fails a push-triggered macOS job in `.github/workflows` that has no concurrency cancel-in-progress (GitHub Actions budget, devsys#2276).
 # The program is read from the BASE branch, so a change cannot loosen its own check; the workflow files are the ones of the pull request's head.
 on:
   pull_request:
@@ -124,3 +125,29 @@ jobs:
             py="$d/v/bin/python3"
           fi
           "$py" -I -B "$d/lint_fast_lane.py" "$d"/wf/*.yml
+          # GitHub Actions budget. The program comes from the base branch. Missing means the pull request that brings it: nothing to enforce yet.
+          gcode=$(curl -sS -H "Authorization: token $TOKEN" -o "$d/lint_actions_budget.py" -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/lint_actions_budget.py?ref=$BASE")
+          if [ "$gcode" = 404 ]; then echo "actions-budget: the base branch has no check program yet; nothing to enforce"; exit 0; fi
+          [ "$gcode" = 200 ] || { echo "actions-budget: program fetch failed (HTTP $gcode)"; exit 1; }
+          hcode=$(curl -sS -H "Authorization: token $TOKEN" -o "$d/gh.json" -w '%{http_code}' "$API/repos/$REPO/contents/.github/workflows?ref=$HEAD")
+          if [ "$hcode" = 404 ]; then echo "actions-budget: no .github/workflows"; exit 0; fi
+          [ "$hcode" = 200 ] || { echo "actions-budget: workflow list failed (HTTP $hcode)"; exit 1; }
+          python3 -I -B - "$d" <<'PY' > "$d/ghnames"
+          import json, sys
+          raw = json.load(open(sys.argv[1] + "/gh.json"))
+          if not isinstance(raw, list):
+              sys.exit(0)
+          for e in raw:
+              if e.get("type") == "file" and str(e.get("name", "")).endswith((".yml", ".yaml")):
+                  print(e["name"])
+          PY
+          mkdir -p "$d/gh"
+          while read -r n; do
+            [ -n "$n" ] || continue
+            curl -fsS -H "Authorization: token $TOKEN" -o "$d/gh/$n" "$API/repos/$REPO/raw/.github/workflows/$n?ref=$HEAD"
+          done < "$d/ghnames"
+          find "$d/gh" -type f \( -name '*.yml' -o -name '*.yaml' \) -print > "$d/ghlist"
+          if [ -s "$d/ghlist" ]; then
+            # names have no spaces (workflow files). xargs keeps a missing match from becoming a literal.
+            xargs "$py" -I -B "$d/lint_actions_budget.py" < "$d/ghlist"
+          fi
