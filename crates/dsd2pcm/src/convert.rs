@@ -9,7 +9,7 @@ use crate::dsf::DsfReader;
 use crate::error::{ArgumentKind, Error, FormatErrorKind, Result, UnsupportedKind};
 use crate::filters::{pysacd, Filter};
 use crate::io::{DsdRead, Gap, PcmRead};
-use crate::wav::{WavFormat, WavReader, WavWriter};
+use crate::wav::{WavFormat, WavOptions, WavReader, WavWriter};
 use prodash::Count;
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -346,14 +346,10 @@ pub fn convert_file_to(
     }
     let data =
         decimator::output_len_in(info.samples, opts.rate, mult) * u64::from(info.channels) * 3;
-    // The RIFF size: everything after its own 8 bytes.
+    // The RIFF size: everything after its own 8 bytes. A file that would pass the 32-bit
+    // limit is written as RF64; smaller files stay plain RIFF, byte for byte as before.
     let header = crate::wav::header_len(WavFormat::I24, info.channels);
-    if header - 8 + data + (data & 1) > u64::from(u32::MAX) {
-        return Err(Error::unsupported(
-            UnsupportedKind::OutputSize,
-            "WAV output over 4 GiB (RF64 is not supported yet)",
-        ));
-    }
+    let rf64 = header - 8 + data + (data & 1) > u64::from(u32::MAX);
     let tmp = temp_in(output, replaced.is_some())?;
     let file = tmp.as_file().try_clone()?;
     let out = BufWriter::with_capacity(1 << 20, file);
@@ -362,8 +358,13 @@ pub fn convert_file_to(
     let mask = r
         .channel_mask()
         .unwrap_or_else(|| crate::wav::channel_mask(info.channels));
-    let mut w =
-        WavWriter::with_channel_mask(out, WavFormat::I24, info.channels, opts.rate.hz(), mask)?;
+    let mut w = WavWriter::with_options(
+        out,
+        WavFormat::I24,
+        info.channels,
+        opts.rate.hz(),
+        &WavOptions::new().with_mask(mask).with_rf64(rf64),
+    )?;
     let rep = dsd_to_pcm_with(r, &mut w, opts, progress, cancel)?;
     w.finish()?;
     let file = w.into_inner().into_inner().map_err(|e| e.into_error())?;

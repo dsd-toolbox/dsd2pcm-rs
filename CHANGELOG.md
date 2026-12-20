@@ -15,6 +15,10 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
   `dsd2pcm_convert_file`, for paths with characters outside the active code page. The ABI
   version stays 1 (a new function); other systems do not export it.
 
+### Changed
+
+- The converter (`convert_file`, the command-line tool and the C interface) writes RF64 when the WAV would pass 4 GiB, instead of refusing it with "WAV output over 4 GiB". Files under 4 GiB are unchanged, byte for byte.
+
 ## 0.3.0 - 2026-12-19
 
 This release also carries what was planned as 0.2.2 (DSD128 and DSD256 input, salvage mode, the fixes below): 0.2.2 was not released, its candidates were folded into 0.3.0. The C interface stays ABI version 1. Output bytes of the
