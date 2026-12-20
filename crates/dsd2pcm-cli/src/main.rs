@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 #[cfg_attr(not(windows), allow(dead_code))]
+#[allow(unsafe_code)]
 mod windows;
 
 const USAGE: &str = "usage: dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav

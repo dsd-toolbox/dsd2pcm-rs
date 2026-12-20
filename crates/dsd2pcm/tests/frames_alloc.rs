@@ -5,6 +5,8 @@
 //! before, a short run after a long one (buffers that trade places with the carry), a run at
 //! the edge of an area.
 
+#![allow(unsafe_code)]
+
 use dsd2pcm::frames::{Converter, PcmConfig, PcmOut, Run, FRAME_BYTES_PER_CHANNEL};
 use dsd2pcm::{Cutoff, Filter, PcmRate};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -25,6 +27,7 @@ fn allocs() -> usize {
     ALLOCS.with(Cell::get)
 }
 
+// SAFETY: every method forwards to the system allocator with the caller's arguments.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         count();

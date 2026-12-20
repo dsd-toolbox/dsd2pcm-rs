@@ -12,6 +12,8 @@
 //! heap_flat`; `HEAP_FLAT_CONVERSIONS` sets the conversions per failure-path case (30 by
 //! default, for every pull request; the release gate sets 100, the standard's count).
 
+#![allow(unsafe_code)]
+
 use dsd2pcm::convert::{dsd64_to_pcm, dsd64_to_pcm_with};
 use dsd2pcm::dff::{DffReader, DffWriter};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
@@ -28,6 +30,7 @@ struct Counting;
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 
+// SAFETY: every method forwards to the system allocator with the caller's arguments.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         // SAFETY: the caller's contract for `alloc`, passed on unchanged.

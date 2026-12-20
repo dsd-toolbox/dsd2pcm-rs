@@ -2,7 +2,6 @@
 //! reads and writes, each with its `SAFETY` reasoning, and `#[no_mangle]`. Each entry point
 //! checks its pointers for NULL and its lengths, then runs inside `guard`, which catches
 //! panics.
-#![deny(clippy::undocumented_unsafe_blocks)]
 
 use crate::*;
 use dsd::frames::{Frames, PcmOut, Run};

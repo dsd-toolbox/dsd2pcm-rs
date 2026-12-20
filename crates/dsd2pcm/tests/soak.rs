@@ -41,6 +41,8 @@
 //! checking. `soak_catches_a_leak` puts leaks in on purpose and checks that each check
 //! catches its own.
 
+#![allow(unsafe_code)]
+
 use dsd2pcm::convert::{dsd64_to_pcm, dsd64_to_pcm_with};
 use dsd2pcm::dff::{DffReader, DffWriter};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
@@ -81,6 +83,7 @@ fn sub(n: usize) {
     MINE.with(|m| m.set(m.get() - n as isize));
 }
 
+// SAFETY: every method forwards to the system allocator with the caller's arguments.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         // SAFETY: the caller's contract for `alloc`, passed on unchanged.
