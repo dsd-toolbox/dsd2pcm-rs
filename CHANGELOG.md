@@ -8,7 +8,6 @@ releases it may change when measured quality improves, and every such change is 
 with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
-## Unreleased
 
 ### Added
 
