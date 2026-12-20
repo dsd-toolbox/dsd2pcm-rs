@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fails if tracked files or commit identities carry private details:
+# Fails if tracked files, commit identities or commit messages carry private details:
 #
 #     .github/scripts/check-private-names.sh
 #
@@ -84,8 +84,8 @@ fi
 lab_identities='s/@noreply\.home\.arpa>/@lab>/g; s/<(labops|pipeline)@home\.arpa>/<lab>/g'
 
 range=HEAD
-if [[ -n "${BASE_SHA:-}" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]] \
-        && git cat-file -e "$BASE_SHA^{commit}" 2> /dev/null; then
+if [[ -n "${BASE_SHA:-}" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+    git cat-file -e "$BASE_SHA^{commit}" 2> /dev/null || fail "BASE_SHA is not in the clone"
     range="$BASE_SHA..HEAD"
 fi
 if git rev-parse --verify -q HEAD > /dev/null; then
