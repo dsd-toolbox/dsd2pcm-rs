@@ -395,8 +395,6 @@ fn kept_call<R>(st: &mut Stats, leak: Leak, held: &mut Vec<Vec<u8>>, f: impl FnO
     r
 }
 
-/// One iteration of the cycle.
-#[allow(clippy::too_many_arguments)]
 /// One FLAC writer round trip of iteration `i`: a depth, channel count (1 to 6, which the
 /// reader takes), write size and compression level taken from `i` and the generator.
 #[cfg(all(feature = "flac", feature = "flac-encode"))]
@@ -459,6 +457,8 @@ fn flac_write_round(i: usize, rng: &mut Rng, tmp: &std::path::Path) {
     }
 }
 
+/// One iteration of the cycle.
+#[allow(clippy::too_many_arguments)]
 fn iteration(
     i: usize,
     rng: &mut Rng,
