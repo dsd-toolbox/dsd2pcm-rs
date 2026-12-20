@@ -13,7 +13,8 @@ rules every change follows are in [AGENTS.md](AGENTS.md).
 ## Changes
 
 - Every change goes through a pull request against `main`; the required CI checks must pass
-  on a branch that is up to date with `main`.
+  on a branch that is up to date with `main`. [docs/ci.md](docs/ci.md) says which checks run
+  before the merge and which run after it.
 - Output is deterministic within a release: the same version, input and settings give the
   same bytes on every CPU and SIMD level, and the tests hold golden hashes at every level.
   Between releases output may change when measured quality improves; every such change is

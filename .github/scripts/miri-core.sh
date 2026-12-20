@@ -11,26 +11,65 @@
 # one integration test below with --skip. All of them run natively on every pull request,
 # at every SIMD level.
 #
-# With an argument, only that part runs, so CI can run the parts as separate jobs (a whole
-# run took 47 minutes on one core at 0.2.0; the CI limit for a job is 45):
+# With an argument, only that part runs, so CI can run the parts as separate jobs:
 #
-#     .github/scripts/miri-core.sh [all | lib | lib:K/N | containers | flac-frames]
+#     .github/scripts/miri-core.sh [all | short | lib | lib:K/N | containers | containers:K/N
+#         | flac | flac:K/N | frames | frames:K/N | flac-frames | capi | capi:K/N]
 #
-# lib:K/N runs shard K of N (1 <= K <= N) of the library's unit tests: the sorted list of the
-# tests that are not skipped, every Nth one from the Kth. The N shards together run exactly
-# the tests of `lib`, each once (`lib:list` prints the list, for checking that).
+# PART:K/N runs shard K of N (1 <= K <= N): the sorted list of the tests that part would
+# run, every Nth one from the Kth. The N shards together run exactly that part, each test
+# once (`lib:list` prints the library list and runs nothing). `short` is the pre-merge
+# subset: the ID3 parser and the decimator dispatch, in one library build. `flac-frames`
+# is flac and frames together, which the release candidate gate still runs as one part.
+# `all` does not include `capi`: the gate
+# runs the C interface itself and then this script.
+#
+# MIRI_CORE_PARSE=1 prints the parsed part and exits before any build. `--self-test`
+# checks the parser and the shard split, and does not build.
 #
 # Each part prints how long it took ("miri-core: PART took N s"), for sizing the jobs.
 set -euo pipefail
 
+if [[ ${1:-} == --self-test ]]; then
+    fail=0
+    check() { # WANT ARGS...
+        local want=$1 got
+        shift
+        got=$(MIRI_CORE_PARSE=1 "$0" "$@" 2>&1) || { echo "FAIL $* (exit $?)"; fail=1; return; }
+        if [[ $got == "$want" ]]; then echo "ok   $*"; else echo "FAIL $*: got [$got] want [$want]"; fail=1; fi
+    }
+    check 'part=all shard='
+    check 'part=lib shard=' lib
+    check 'part=lib shard=2/5' 'lib:2/5'
+    check 'part=containers shard=4/4' 'containers:4/4'
+    check 'part=flac shard=1/2' 'flac:1/2'
+    check 'part=frames shard=' frames
+    check 'part=flac-frames shard=' flac-frames
+    check 'part=capi shard=3/3' 'capi:3/3'
+    check 'part=short shard=' short
+    check 'part=lib:list shard=' 'lib:list'
+    for bad in 'lib:0/5' 'lib:6/5' 'no-such' 'flac-frames:1/2'; do
+        if MIRI_CORE_PARSE=1 "$0" "$bad" >/dev/null 2>&1; then echo "FAIL $bad was accepted"; fail=1; else echo "ok   reject $bad"; fi
+    done
+    s1=$(printf '%s\n' a b c d e | awk '(NR - 1) % 2 == 0')
+    s2=$(printf '%s\n' a b c d e | awk '(NR - 1) % 2 == 1')
+    [[ $s1 == $'a\nc\ne' && $s2 == $'b\nd' ]] && echo "ok   shard split" || { echo "FAIL shard split [$s1] [$s2]"; fail=1; }
+    exit "$fail"
+fi
+
 part=${1:-all}
 shard=""
 case "$part" in
-    all | lib | lib:list | containers | flac-frames) ;;
-    lib:[1-9]*/[1-9]*) shard=${part#lib:}; part=lib ;;
-    *) echo "usage: $0 [all | lib | lib:K/N | containers | flac-frames]" >&2; exit 2 ;;
+    all | short | lib | lib:list | containers | flac | frames | flac-frames | capi) ;;
+    lib:[1-9]*/[1-9]* | containers:[1-9]*/[1-9]* | flac:[1-9]*/[1-9]* | frames:[1-9]*/[1-9]* | capi:[1-9]*/[1-9]*)
+        shard=${part#*:}
+        part=${part%%:*}
+        ;;
+    *) echo "usage: $0 [all | short | lib | lib:K/N | containers | containers:K/N | flac | flac:K/N | frames | frames:K/N | flac-frames | capi | capi:K/N]" >&2; exit 2 ;;
 esac
-if [[ -n $shard ]] && (( ${shard%/*} > ${shard#*/} )); then echo "$0: shard $shard: K is above N" >&2; exit 2; fi
+if [[ -n $shard && ${shard%/*} -gt ${shard#*/} ]]; then echo "$0: shard $shard: K is above N" >&2; exit 2; fi
+if [[ ${MIRI_CORE_PARSE:-} == 1 ]]; then printf 'part=%s shard=%s\n' "$part" "$shard"; exit 0; fi
+
 want() { [[ $part == all || $part == "$1" ]]; }
 timed() {
     local name=$1 t0=$SECONDS
@@ -38,6 +77,7 @@ timed() {
     "$@"
     echo "miri-core: $name took $((SECONDS - t0)) s"
 }
+pick() { awk -v k="${1%/*}" -v n="${1#*/}" '(NR - 1) % n == k - 1'; }
 
 export DSD2PCM_SIMD=generic
 # Miri isolates the program from the host environment; let the level through.
@@ -62,40 +102,68 @@ lib_skips=(
     filters::pysacd::tests::floats_match_the_reference_at_every_simd_level
     filters::pysacd::tests::render_matches_the_stream
 )
-# The library's tests that are not skipped, one name per line, sorted (listing runs no test).
-lib_list() {
-    cargo miri test --locked -p dsd2pcm --lib -- --list --format terse 2> /dev/null |
-        sed -n 's/: test$//p' | grep -vF -f <(printf '%s\n' "${lib_skips[@]}") | LC_ALL=C sort
+
+# $1 label; the rest is `cargo miri test` arguments before the filter. skip_names lists
+# tests to leave out (they are not #[ignore], so --list would still offer them).
+run_tests() {
+    local name=$1
+    shift
+    if [[ -z $shard ]]; then
+        local args=() s
+        for s in "${skip_names[@]+"${skip_names[@]}"}"; do args+=(--skip "$s"); done
+        timed "$name" cargo miri test --locked "$@" -- "${args[@]}"
+        return
+    fi
+    local listed
+    listed=$(cargo miri test --locked "$@" -- --list --format terse 2>/dev/null | sed -n 's/: test$//p' | LC_ALL=C sort) \
+        || { echo "$0: listing $name failed" >&2; exit 1; }
+    if [[ ${#skip_names[@]} -gt 0 ]]; then
+        listed=$(printf '%s\n' "$listed" | grep -vxF -f <(printf '%s\n' "${skip_names[@]}") || true)
+    fi
+    local names=()
+    mapfile -t names < <(printf '%s\n' "$listed" | sed '/^$/d' | pick "$shard")
+    [[ ${#names[@]} -gt 0 ]] || { echo "$0: shard $shard of $name has no tests" >&2; exit 1; }
+    echo "miri-core: $name shard $shard: ${#names[@]} tests"
+    timed "$name $shard" cargo miri test --locked "$@" -- --exact "${names[@]}"
 }
-if [[ $part == lib:list ]]; then
-    lib_list
+
+# The pre-merge subset. One library build: the ID3 parser and the decimator dispatch.
+# The full parts, including the C interface, run on GitHub and in the release candidate gate.
+if [[ $part == short ]]; then
+    # One filter belongs to cargo. Further filters go to the test harness, after `--`.
+    timed short cargo miri test --locked -p dsd2pcm --lib -- id3:: decimator::dispatch::
     exit 0
 fi
-if want lib; then
-    if [[ -z $shard ]]; then
-        skips=()
-        for s in "${lib_skips[@]}"; do skips+=(--skip "$s"); done
-        timed lib cargo miri test --locked -p dsd2pcm --lib -- "${skips[@]}"
-    else
-        k=${shard%/*} n=${shard#*/}
-        mapfile -t names < <(lib_list | awk -v k="$k" -v n="$n" '(NR - 1) % n == k - 1')
-        [[ ${#names[@]} -gt 0 ]] || { echo "$0: shard $shard has no tests" >&2; exit 1; }
-        echo "miri-core: lib shard $shard: ${#names[@]} tests"
-        timed "lib $shard" cargo miri test --locked -p dsd2pcm --lib -- --exact "${names[@]}"
-    fi
+
+# The library's tests that are not skipped, one name per line, sorted (listing runs no test).
+if [[ $part == lib:list ]]; then
+    cargo miri test --locked -p dsd2pcm --lib -- --list --format terse 2>/dev/null |
+        sed -n 's/: test$//p' | grep -vxF -f <(printf '%s\n' "${lib_skips[@]}") | LC_ALL=C sort
+    exit 0
 fi
 
-# Integration tests: the containers' parsers and writers, FLAC, the frames API's argument
-# checks. Not run: identity, pysacd, progress and frames_alloc, which convert seconds of
-# audio in every test, and soak. Skipped: output_counts_past_32_bits_do_not_panic, which
-# converts a whole 1 MiB block (3 seconds of DSD64) with two filters before the error it
-# checks for, over 50 minutes.
-if want containers; then
-    timed containers cargo miri test --locked -p dsd2pcm --test containers -- \
-        --skip output_counts_past_32_bits_do_not_panic
+skip_names=()
+if want lib || [[ -n $shard && $part == lib ]]; then
+    skip_names=("${lib_skips[@]}")
+    run_tests lib -p dsd2pcm --lib
 fi
-if want flac-frames; then
-    for t in flac frames; do
-        timed "$t" cargo miri test --locked -p dsd2pcm --test "$t"
-    done
+if want containers; then
+    # Converts a whole 1 MiB block (3 seconds of DSD64) with two filters, over 50 minutes.
+    skip_names=(output_counts_past_32_bits_do_not_panic)
+    run_tests containers -p dsd2pcm --test containers
+fi
+# Not run with these: identity, pysacd, progress and frames_alloc, which convert seconds of
+# audio in every test, and soak. flac-frames is the two integration tests as one gate part.
+if [[ $part == all || $part == flac || $part == flac-frames ]]; then
+    skip_names=()
+    run_tests flac -p dsd2pcm --test flac
+fi
+if [[ $part == all || $part == frames || $part == flac-frames ]]; then
+    skip_names=()
+    run_tests frames -p dsd2pcm --test frames
+fi
+# Not part of `all`: the release candidate gate runs the C interface on its own, then `all`.
+if [[ $part == capi ]]; then
+    skip_names=()
+    run_tests capi -p dsd2pcm-capi
 fi

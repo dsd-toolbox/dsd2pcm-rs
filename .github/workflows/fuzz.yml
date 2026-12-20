@@ -1,5 +1,7 @@
-# Fuzzing the DSF, DFF and WAV readers (fuzz/, cargo-fuzz): 60 s per target on every pull
-# request and push to main, 10 minutes per target every week (.github/scripts/fuzz-smoke.sh).
+# Fuzzing the readers (fuzz/, cargo-fuzz): 60 s per target on every pull request and push
+# to main, 10 minutes per target every week (.github/scripts/fuzz-smoke.sh). The lab's
+# pre-merge smoke is 10 s per target. ClusterFuzzLite (clusterfuzzlite.yml) is the other
+# run: 300 s in total on main, and 3600 s nightly, with the corpus kept between runs.
 # Passes with a notice while fuzz/ does not exist. A crash's input is uploaded as an artifact.
 name: fuzz
 

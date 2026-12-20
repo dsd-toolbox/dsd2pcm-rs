@@ -10,8 +10,8 @@ and no undefined behaviour or data races. These checks cover that, on Linux.
 |---|---|---|
 | Soak test, short (1000 iterations), and its leak self-test | `crates/dsd2pcm/tests/soak.rs`, `ci.yml` (x86_64, aarch64) | every pull request and push |
 | C leak loop under AddressSanitizer, LeakSanitizer and UBSan | `crates/dsd2pcm-capi/tests/leakloop.c`, `ci.yml` (C library) | every pull request and push |
-| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml` (miri (capi), miri (core-lib), miri (core-containers), miri (core-flac-frames)) | every pull request on GitHub (the lab runs them as described in [Lab CI](lab-ci.md)), nightly on `main`, weekly, by hand |
-| ThreadSanitizer: threaded whole-file path, frame runs, soak, C interface | `sanitizers.yml` (tsan) | weekly, by hand |
+| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml`, 14 shards ([CI](ci.md)) | every pull request on GitHub, on a push to the default branch, and nightly. The lab runs the short form before a merge ([Lab CI](lab-ci.md)) |
+| ThreadSanitizer: threaded whole-file path, frame runs, soak, C interface | `sanitizers.yml` (tsan), one job | on a push to the default branch, nightly, and by hand |
 | Heap-flat, exact, with its positive control (a leak must fail it) | `crates/dsd2pcm/tests/heap_flat.rs`, `cargo test` | every pull request and push; by hand with `HEAP_FLAT_CONVERSIONS=100` before a release |
 | Soak test, one hour | by hand, before a release | results below |
 | Valgrind memcheck of the command-line tool | by hand, before a release | results below |
@@ -172,7 +172,7 @@ ASAN_CC=clang .github/scripts/capi-check.sh crates/dsd2pcm-capi
 
 ## Miri
 
-<!-- docs-run: skip="Miri ran over 11 minutes at 1.5 CPUs without finishing; the sanitizers workflow runs Miri weekly" -->
+<!-- docs-run: skip="Miri ran over 11 minutes at 1.5 CPUs without finishing; the sanitizers workflow runs Miri on a push and nightly" -->
 ```sh
 rustup toolchain install nightly-2026-11-01 --component miri,rust-src
 DSD2PCM_SIMD=generic MIRIFLAGS=-Zmiri-env-forward=DSD2PCM_SIMD cargo +nightly-2026-11-01 miri test -p dsd2pcm-capi
@@ -187,10 +187,12 @@ are left out, each with its reason: `#[cfg_attr(miri, ignore = "...")]` in the t
 `--skip` in `.github/scripts/miri-core.sh` for the library's kernel proofs and one
 integration test.
 
-`sanitizers.yml` runs them on every pull request (the lab's selection is in [Lab CI](lab-ci.md)), nightly on `main`, in the release candidate gate and every
-week, as the jobs `miri (capi)`, `miri
-(core-lib)`, `miri (core-containers)` and `miri (core-flac-frames)`, side by side. `.github/scripts/miri-core.sh PART` (`lib`, `containers`, `flac-frames`, or no
-argument for all three) runs one part and prints how long each step took. The whole core
+`sanitizers.yml` runs the full set on every pull request of the public repository, on a push
+to the default branch and nightly, in 14 shards of about 15 minutes ([CI](ci.md)). The lab's
+pre-merge run is `miri-core.sh short` (the ID3 parser and the decimator dispatch). The release
+candidate gate runs the full set too. `.github/scripts/miri-core.sh PART` (`lib`, `lib:K/N`,
+`containers`, `containers:K/N`, `flac`, `frames`, `flac-frames`, `capi`, `capi:K/N`, or no
+argument for the core parts) runs one part and prints how long each step took. The whole core
 run is too long for one job (66 minutes on one core of an Intel Core i9-13900H at 0.2.1, over
 the 45-minute limit), so it is split: `lib` took 35 minutes (its job has a 60-minute limit,
 for a slower runner), `containers` 18, `flac` 10 and `frames` 4 (the last two in one job).
@@ -233,7 +235,7 @@ has no such operation ([design](design.md#arithmetic-rounding-and-dither)).
 
 ## ThreadSanitizer
 
-<!-- docs-run: skip="ThreadSanitizer ran over 9 minutes at 1.5 CPUs without finishing; the sanitizers workflow runs it weekly" -->
+<!-- docs-run: skip="ThreadSanitizer ran over 9 minutes at 1.5 CPUs without finishing; the sanitizers workflow runs it on a push and nightly" -->
 ```sh
 export CARGO_PROFILE_DEV_OPT_LEVEL=2
 RUSTFLAGS=-Zsanitizer=thread DSD2PCM_SOAK_ITERATIONS=100 \
