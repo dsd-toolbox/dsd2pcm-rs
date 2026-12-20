@@ -28,5 +28,6 @@ jobs:
           code=$(curl -sS -H "Authorization: token $TOKEN" -o /tmp/internal-text.txt -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/internal-text.txt?ref=$BASE")
           if [ "$code" = 404 ]; then echo "published-text: the base branch has no pattern list yet; nothing to enforce"; exit 0; fi
           [ "$code" = 200 ] || { echo "published-text: list fetch failed (HTTP $code)"; exit 1; }
-          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pr.diff "$API/repos/$REPO/pulls/$PR.diff"
+          # The mirror reads every commit it publishes, so a line a later commit removes still refuses (devsys issue 2479): read the patch of EVERY commit of the pull request, not only its net diff.
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pr.diff "$API/repos/$REPO/pulls/$PR.patch"
           python3 -I -B /tmp/published_text.py /tmp/internal-text.txt < /tmp/pr.diff
