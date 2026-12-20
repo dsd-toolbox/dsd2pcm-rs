@@ -20,7 +20,7 @@ them on, and fails offline without a registry index, so the manifests lose them.
   archive has no tests), the optional claxon and libflac-sys and the `flac` and
   `flac-encode` features that turn them on (the C library is built without them:
   docs/c-api.md), and declares cfg(feature = "flac") and cfg(feature = "flac-encode") as known, so the sources compile without a warning;
-- dsd2pcm-capi loses its `flac` feature, which only forwarded dsd2pcm's.
+- dsd2pcm-capi loses its `flac` and `flac-encode` features, which only forward dsd2pcm's.
 
 Every other key is kept as it is. Anything this script does not know (a new dependency, a
 new top-level table, a feature that needs `flac`) stops it, so a change to the manifests is

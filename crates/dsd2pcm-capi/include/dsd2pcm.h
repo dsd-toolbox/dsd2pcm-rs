@@ -66,6 +66,19 @@ template <typename T> static inline T dsd2pcm_init_() {
 // `salvage` set. (Since 0.3.0.)
 #define DSD2PCM_SALVAGED 10
 
+// The setting asks for a feature this build of the library does not have: today
+// `DSD2PCM_OUTPUT_FLAC` in a library built without the `flac-encode` feature. Nothing was
+// written. (Since 0.3.1.)
+#define DSD2PCM_E_NOT_BUILT 11
+
+// Output file format: 24-bit WAV (the default, and the value of a zero field).
+#define DSD2PCM_OUTPUT_WAV 0
+
+// Output file format: 24-bit FLAC, with the channel mask. Needs a library built with the
+// `flac-encode` feature; without it `dsd2pcm_convert_file` returns `DSD2PCM_E_NOT_BUILT`.
+// (Since 0.3.1.)
+#define DSD2PCM_OUTPUT_FLAC 1
+
 // Output layout: packed 3-byte little-endian samples (24-bit WAV and FLAC).
 #define DSD2PCM_FORMAT_S24LE 0
 
@@ -160,6 +173,10 @@ typedef struct dsd2pcm_file_options {
   // as silence of the same length) and return `DSD2PCM_SALVAGED` instead of
   // `DSD2PCM_OK` when there was damage. Other values are reserved. Appended in 0.3.0.
   uint32_t salvage;
+  // `DSD2PCM_OUTPUT_*`: the file format of the output, 0 (WAV) by default. Other values
+  // are refused with `DSD2PCM_E_INVALID_ARGUMENT`. Appended in 0.3.1: a caller built
+  // against an older header does not set it and gets WAV.
+  uint32_t output_format;
 } dsd2pcm_file_options;
 
 // What `dsd2pcm_convert_file` did; written on success only. Start from

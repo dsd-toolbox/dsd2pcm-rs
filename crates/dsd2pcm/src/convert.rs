@@ -135,9 +135,30 @@ pub struct OutputOptions {
     /// place never replaces a file that appeared during the conversion (see
     /// [`convert_file_to`]).
     pub no_clobber: bool,
+    /// The file format of the output (default: WAV).
+    pub format: OutputFormat,
+}
+
+/// The file format [`convert_file_to`] writes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OutputFormat {
+    /// 24-bit WAV (RF64 above 4 GiB).
+    #[default]
+    Wav,
+    /// 24-bit FLAC, written with libFLAC at its default compression level and with the
+    /// channel mask. Needs the `flac-encode` feature: without it [`convert_file_to`] fails
+    /// with [`Error::Unsupported`] before anything is written.
+    Flac,
 }
 
 impl OutputOptions {
+    /// [`OutputOptions::format`] set to `format`.
+    pub fn with_format(mut self, format: OutputFormat) -> OutputOptions {
+        self.format = format;
+        self
+    }
+
     /// [`OutputOptions::no_clobber`] set to `on`.
     pub fn with_no_clobber(mut self, on: bool) -> OutputOptions {
         self.no_clobber = on;
@@ -343,6 +364,40 @@ pub fn convert_file_to(
             ArgumentKind::Output,
             "output is the input file",
         ));
+    }
+    if out_opts.format == OutputFormat::Flac {
+        #[cfg(not(feature = "flac-encode"))]
+        return Err(Error::unsupported(
+            UnsupportedKind::Encoding,
+            "FLAC output (built without the `flac-encode` feature)",
+        ));
+        #[cfg(feature = "flac-encode")]
+        {
+            use crate::flac_write::{create_flac_file, FlacBits, FlacOptions};
+            let mask = r
+                .channel_mask()
+                .unwrap_or_else(|| crate::wav::channel_mask(info.channels));
+            let options = FlacOptions {
+                mask: Some(mask),
+                ..FlacOptions::default()
+            };
+            let mut report = None;
+            create_flac_file(
+                output,
+                out_opts.no_clobber,
+                FlacBits::B24,
+                info.channels,
+                opts.rate.hz(),
+                &options,
+                |w| {
+                    report = Some(convert_into(r, w, opts, progress, cancel)?);
+                    Ok(())
+                },
+            )?;
+            return report.ok_or_else(|| {
+                Error::invalid(ArgumentKind::Output, "FLAC conversion made no report")
+            });
+        }
     }
     let data =
         decimator::output_len_in(info.samples, opts.rate, mult) * u64::from(info.channels) * 3;
@@ -604,8 +659,37 @@ pub fn dsd_to_pcm<W: Write + Seek>(
 /// with [`Error::Cancelled`]. The output is the same; after a cancellation `w` holds the
 /// blocks written so far.
 pub fn dsd_to_pcm_with<W: Write + Seek, P: prodash::Progress>(
-    mut r: Box<dyn DsdRead + Send>,
+    r: Box<dyn DsdRead + Send>,
     w: &mut WavWriter<W>,
+    opts: &PcmOptions,
+    progress: &mut P,
+    cancel: &AtomicBool,
+) -> Result<Report> {
+    convert_into(r, w, opts, progress, cancel)
+}
+
+/// Where the converter puts its packed 24-bit little-endian samples: a WAV or a FLAC writer.
+pub(crate) trait RawSink {
+    fn write_raw(&mut self, bytes: &[u8]) -> Result<()>;
+}
+
+impl<W: Write + Seek> RawSink for WavWriter<W> {
+    fn write_raw(&mut self, bytes: &[u8]) -> Result<()> {
+        WavWriter::write_raw(self, bytes)
+    }
+}
+
+#[cfg(feature = "flac-encode")]
+impl<W: Write + Seek> RawSink for crate::flac_write::FlacWriter<W> {
+    fn write_raw(&mut self, bytes: &[u8]) -> Result<()> {
+        self.write_s24le(bytes)
+    }
+}
+
+/// The conversion behind [`dsd_to_pcm_with`], for any [`RawSink`].
+pub(crate) fn convert_into<S: RawSink, P: prodash::Progress>(
+    mut r: Box<dyn DsdRead + Send>,
+    w: &mut S,
     opts: &PcmOptions,
     progress: &mut P,
     cancel: &AtomicBool,
