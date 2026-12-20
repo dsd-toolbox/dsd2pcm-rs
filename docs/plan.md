@@ -29,6 +29,10 @@ cutoffs, and `wide` at 176.4 and 352.8 kHz; [design](design.md#dsd128-and-dsd256
 reader (`WavOptions::with_rf64`), AIFF, ID3 and channel-layout code shared with the rest of
 the toolbox ([changelog](../CHANGELOG.md)).
 
+Since 0.3.0 (unreleased): `convert_file`, the CLI and the C interface write RF64
+automatically when a WAV output passes 4 GiB; on Windows, the C interface adds
+`dsd2pcm_convert_file_w` for UTF-16 paths ([changelog](../CHANGELOG.md#unreleased)).
+
 Next (each has an issue):
 
 1. FLAC output (in five steps, the design note first: [flac-output-design.md](flac-output-design.md)).

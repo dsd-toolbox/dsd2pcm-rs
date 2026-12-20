@@ -10,7 +10,7 @@ and no undefined behaviour or data races. These checks cover that, on Linux.
 |---|---|---|
 | Soak test, short (1000 iterations), and its leak self-test | `crates/dsd2pcm/tests/soak.rs`, `ci.yml` (x86_64, aarch64) | every pull request and push |
 | C leak loop under AddressSanitizer, LeakSanitizer and UBSan | `crates/dsd2pcm-capi/tests/leakloop.c`, `ci.yml` (C library) | every pull request and push |
-| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml`, 14 shards, `max-parallel: 4` ([CI](ci.md)) | GitHub nightly, `workflow_dispatch`, and `v*` tags. The lab runs the short form before a merge ([Lab CI](lab-ci.md)) and 8 shards in the candidate gate |
+| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml`, 14 shards, `max-parallel: 4` ([CI](ci.md)) | GitHub nightly, `workflow_dispatch`, and `v*` tags. The lab runs the short form before a merge ([Lab CI](lab-ci.md)) and 21 shards in the candidate gate |
 | ThreadSanitizer: threaded whole-file path, frame runs, soak, C interface | `sanitizers.yml` (tsan), one job | GitHub nightly, `workflow_dispatch`, and `v*` tags; candidate gate `capi` |
 | Heap-flat, exact, with its positive control (a leak must fail it) | `crates/dsd2pcm/tests/heap_flat.rs`, `cargo test` | every pull request and push; by hand with `HEAP_FLAT_CONVERSIONS=100` before a release |
 | Soak test, one hour | by hand, before a release | results below |

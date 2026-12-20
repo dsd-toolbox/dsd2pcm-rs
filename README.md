@@ -11,7 +11,9 @@
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence-and-credits)
 
 dsd2pcm converts 44.1 kHz-family DSD64, DSD128 and DSD256 (DSF and DFF files; SACD frames are DSD64; the 48 kHz family is not converted yet) to 24-bit PCM, as a Rust
-crate, a C library and a command-line tool.
+crate, a C library and a command-line tool. It writes RF64 automatically when a WAV output passes
+4 GiB, offers an opt-in `--salvage` mode for damaged DSF and DFF files, and uses a `neon` SIMD
+level on aarch64.
 
 ## Platforms
 
@@ -22,8 +24,9 @@ crate, a C library and a command-line tool.
 | Windows 10 and 11, x64 | Release builds (tool and C library, C runtime linked in); from 0.2.0 also the C library for MinGW-w64 gcc. Not code-signed | [user guide](docs/user-guide.md) · [C interface](docs/c-api.md) |
 | Any Rust target | The `dsd2pcm` crate | [docs.rs](https://docs.rs/dsd2pcm) |
 
-Every release is tested in CI on all its release platforms (nine from 0.2.0 on); the speed figures come from an
-Intel Core i9-13900H (P- and E-cores) and an AMD Ryzen 9 3950X.
+Every release is tested in CI on all its release platforms (nine from 0.2.0 on); the x86-64 speed figures come from an
+Intel Core i9-13900H (P- and E-cores) and an AMD Ryzen 9 3950X, with indicative `neon` figures from
+GitHub-hosted ARM runners ([performance](docs/performance.md)).
 Linux aarch64 builds are tested in CI on GitHub's hosted ARM runners, and release candidates are tested on real ARM hardware. One long-running memory test showed growing memory use on ARM and is being investigated.
 
 ## Quick start

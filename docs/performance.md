@@ -191,7 +191,7 @@ One frame per call (`run 1`): 1.03x to 1.14x on the P-core, 1.06x to 1.12x on th
 1.09x to 1.27x on Zen 2. Whole file: 1.10x to 1.16x (P-core), 1.10x to 1.20x (E-core),
 1.20x to 1.34x (Zen 2).
 
-## aarch64 (GitHub-hosted runners, indicative)
+## aarch64 before `neon` (0.1.1, GitHub-hosted runners, indicative)
 
 From `.github/workflows/bench.yml` on dsd2pcm 0.1.1, with generated 60 s test files (not SACD
 rips), one thread, median ratio of dsd2pcm's speed to scarletbook-pcm 0.7.0's over the
@@ -210,9 +210,10 @@ and noisy, spreads up to about ±0.2).
 | 352.8 kHz | Standard | 1.04x / 1.04x | 1.02x / 1.01x | 1.11x / 1.12x | 1.12x / 1.09x |
 | 352.8 kHz | Wide | 0.98x / 0.98x | 0.97x / 0.97x | 0.98x / 1.01x | 1.04x / 0.94x |
 
-On aarch64 dsd2pcm is level with scarletbook-pcm 0.7.0 (0.97x to 1.04x on Linux, every mode,
-`run 1` included); the x86-64 lead comes from the AVX2 kernels. Every run checked that both
-crates give the same bytes on both platforms.
+Before the `neon` level, aarch64 was level with scarletbook-pcm 0.7.0 (0.97x to 1.04x on Linux,
+every mode, `run 1` included); see [aarch64, `neon` level](#aarch64-neon-level-github-hosted-runners-indicative)
+above for the current figures (1.77x to 2.29x on Linux, 1.46x to 2.03x on macOS). Every run
+checked that both crates give the same bytes on both platforms.
 
 ## precise against fast, by rate and cutoff
 
@@ -250,8 +251,9 @@ same at every SIMD level, as for `fast`.
   The same filter is ahead converting frame runs (1.04x to 1.10x) and on the 6-channel file
   (1.05x), so the gap is likely in the whole-file path around the filter (DSF reading, WAV
   writing), not in the filter.
-- aarch64 (above): level with scarletbook-pcm 0.7.0, 2 to 3 % behind at 352.8 kHz `wide`
-  and in whole-file conversion at 176.4 kHz.
+- aarch64: before `neon` it was level with scarletbook-pcm 0.7.0 (and 2 to 3 % behind at
+  352.8 kHz `wide` and whole-file 176.4 kHz). With `neon`, the indicative GitHub-hosted
+  runner figures above are 1.77x to 2.29x on Linux and 1.46x to 2.03x on macOS.
 
 ## See also
 
