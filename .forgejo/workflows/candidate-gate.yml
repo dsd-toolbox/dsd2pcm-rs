@@ -444,13 +444,13 @@ jobs:
           prev=$(.gate-src/.forgejo/gate/previous-release.sh)
           echo "previous release: $prev" | tee gate-out/previous.txt
           echo "PREV=$prev" >> "$GITHUB_ENV"
-      - name: 11. Quality comparison with the previous release (dsd-measure 0.1.2 as the suite pins it)
+      - name: 11. Quality comparison with the previous release (dsd-measure 0.1.4 as the suite pins it)
         run: |
           mkdir -p target/quality
-          pipx install git+https://github.com/dsd-toolbox/dsd-measure@3eaec2df13634f3bfc3968326a1dd7604ddfaf08
+          pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
           export PATH="$HOME/.local/bin:$PATH"
           dsd-measure --version | tee gate-out/dsd-measure-version.txt
-          grep -q '^0.1.2' gate-out/dsd-measure-version.txt || grep -q '0.1.2' gate-out/dsd-measure-version.txt
+          grep -q '^0.1.4' gate-out/dsd-measure-version.txt || grep -q '0.1.4' gate-out/dsd-measure-version.txt
           cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
           cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$PREV" --root target/quality/old dsd2pcm-cli
           # the old build is 0.2.0 or later: its "fast" is named fast (the suite's old devices pass --filter default for 0.1.x)
@@ -458,7 +458,7 @@ jobs:
           dsd-measure run suites/dsd2pcm.toml --only reference_floor levels noise alias_tones 2>&1 | tee gate-out/run.log
           dsd-measure signals target/quality/signals --profile quick --only multitone
           sha256sum target/quality/signals/multitone.dsf | tee gate-out/multitone.sha
-          grep -q 100d1ba2cb46d98374ee5b8591b995712d12cd21c7d9370d50a1d68da3c030fc gate-out/multitone.sha
+          grep -q f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65 gate-out/multitone.sha
           null() { dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "$1" --device "$2" -o "target/quality/null/$3"; }
           null "old fast 40 88200" "new fast 40 88200" fast-40-88200
           null "old fast 40 176400" "new fast 40 176400" fast-40-176400

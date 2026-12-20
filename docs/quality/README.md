@@ -6,7 +6,7 @@ Every release from 0.2.0 on publishes `docs/quality/<version>.md`, which measure
 the previous release.
 
 Both versions are built from source (the release candidate and the previous release's tag) and measured on one machine with
-[dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.2 (commit 3eaec2d, pinned in
+[dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.4 (commit 905a155, pinned in
 [suites/dsd2pcm.toml](../../suites/dsd2pcm.toml)): the same synthetic DSD64 signals go
 through every filter at every rate it supports (precise and fast, fast being 0.1.x's
 default, at 88.2, 176.4 and 352.8 kHz with cutoff 40, plus cutoff wide at 176.4 and

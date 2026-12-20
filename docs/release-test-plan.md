@@ -313,7 +313,7 @@ Pass: every line is `ok`.
 ## 11. Quality comparison with the previous release
 
 Measures the candidate and the previous release with
-[dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.2 and
+[dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.4 and
 [suites/dsd2pcm.toml](../suites/dsd2pcm.toml), on one machine, and writes
 `docs/quality/X.Y.Z.md` ([how the comparison is made](quality/README.md)). Nothing is timed,
 so it runs in parallel with the other items. It needs Python 3.11 or later, a C compiler
@@ -327,7 +327,7 @@ Install the pinned measurement suite and build the two versions under `target/qu
 
 <!-- docs-run: checkout=1 -->
 ```sh
-pipx install git+https://github.com/dsd-toolbox/dsd-measure@3eaec2df13634f3bfc3968326a1dd7604ddfaf08
+pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
 dsd-measure --version
 cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
 # facts:release repo=dsd-toolbox/dsd2pcm-rs fmt="cargo install --locked --git https://github.com/{repo} --tag {tag} --root target/quality/old dsd2pcm-cli"
@@ -335,7 +335,7 @@ cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag v0.
 # /facts
 ```
 
-`dsd-measure --version` must print `0.1.2`. Measure both, from the repository root:
+`dsd-measure --version` must print `0.1.4`. Measure both, from the repository root:
 
 <!-- docs-run: checkout=1 -->
 ```sh
@@ -346,7 +346,7 @@ Then the null test of each filter, rate and cutoff that both versions have, new 
 old, on the suite's multitone signal (`fast` is 0.1.x's default), and of the precise filter,
 the default from 0.2.0, against the previous release's default (fast) at the same cutoff and
 rate, until the previous release has the precise filter too. Its SHA-256 must be
-`100d1ba2cb46d98374ee5b8591b995712d12cd21c7d9370d50a1d68da3c030fc`:
+`f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65`:
 
 <!-- docs-run: checkout=1 -->
 ```sh
