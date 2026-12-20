@@ -26,6 +26,7 @@ Start with the [Quick start](../README.md#quick-start) in the README.
 ## Internals
 
 - [Design](design.md): the design decisions and their reasons, and how the conversion works
+- [FLAC output design](flac-output-design.md): encoder, feature, API and output contract for FLAC writing (design only)
 - [Performance](performance.md): speed of `precise` and `fast` against scarletbook-pcm 0.7.0, including the gaps
 - [PCM quality](pcm-quality.md): the measured audio quality of every filter and rate
 - [Release quality comparison](quality/README.md): each release measured against the previous one
