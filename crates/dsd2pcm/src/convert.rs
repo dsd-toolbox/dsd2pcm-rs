@@ -333,7 +333,6 @@ pub fn convert_file_to(
             "input is PCM, not DSD",
         ));
     };
-    check_options(opts)?;
     let info = r.info();
     let mult = input_mult(info.sample_rate)?;
     check_options_in(opts, mult)?;
@@ -606,7 +605,6 @@ pub fn dsd64_to_pcm_with<W: Write + Seek, P: prodash::Progress>(
     progress: &mut P,
     cancel: &AtomicBool,
 ) -> Result<Report> {
-    check_options(opts)?;
     let info = r.info();
     let mult = input_mult(info.sample_rate)?;
     check_options_in(opts, mult)?;
