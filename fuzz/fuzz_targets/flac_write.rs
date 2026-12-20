@@ -53,7 +53,10 @@ fuzz_target!(|c: Case| {
         c.rate,
         &opts,
     );
-    let valid = (1..=8).contains(&ch) && (1..=655_350).contains(&c.rate) && c.compression <= 8;
+    let valid = (1..=8).contains(&ch)
+        && (1..=655_350).contains(&c.rate)
+        && (c.rate <= 65_535 || c.rate % 10 == 0)
+        && c.compression <= 8;
     let mut w = match w {
         Ok(w) => w,
         Err(_) => {

@@ -146,11 +146,12 @@ impl<W: Write + Seek> FlacWriter<W> {
                 "FLAC writer: 1..8 channels",
             ));
         }
-        // FLAC stores the rate in 20 bits (Hz, up to 655350 as the subset allows).
-        if rate == 0 || rate > 655_350 {
+        // FLAC stores the rate in 20 bits. The subset (which libFLAC enforces) allows up to
+        // 655350 Hz, and above 65535 Hz only a multiple of 10 (found by the flac_write fuzz target).
+        if rate == 0 || rate > 655_350 || (rate > 65_535 && rate % 10 != 0) {
             return Err(Error::invalid(
                 ArgumentKind::Rate,
-                "FLAC writer: rate 1..655350 Hz",
+                "FLAC writer: rate 1..655350 Hz, a multiple of 10 above 65535 Hz",
             ));
         }
         if options.compression > 8 {

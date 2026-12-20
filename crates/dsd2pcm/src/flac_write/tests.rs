@@ -192,6 +192,14 @@ fn bad_arguments_are_errors_and_write_nothing() {
         kind(new(FlacBits::B24, 2, 700_000).unwrap_err()),
         ArgumentKind::Rate
     );
+    // Above 65535 Hz the subset takes multiples of 10 only; libFLAC refuses the rest.
+    assert_eq!(
+        kind(new(FlacBits::B24, 2, 65_537).unwrap_err()),
+        ArgumentKind::Rate
+    );
+    assert!(new(FlacBits::B24, 2, 65_535).is_ok());
+    assert!(new(FlacBits::B24, 2, 65_540).is_ok());
+    assert!(new(FlacBits::B24, 2, 655_350).is_ok());
     let mask = FlacOptions {
         mask: Some(0x7),
         ..FlacOptions::default()
@@ -406,7 +414,7 @@ fn wrapper_refuses_bad_settings_before_libflac() {
             "{ch} channels"
         );
     }
-    for rate in [0u32, 655_351, u32::MAX] {
+    for rate in [0u32, 65_537, 655_351, u32::MAX] {
         assert!(try_new(FlacBits::B16, 2, rate, &d).is_some(), "{rate} Hz");
     }
     let level = FlacOptions {
