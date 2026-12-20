@@ -48,7 +48,7 @@ combinations included as error paths, and a pseudo-random area of 3 to 14 frames
 16th iteration 230 frames, over 1 MiB per channel, so the threaded file path reads several
 blocks). It converts the area with a `frames::Converter` kept for the whole run and with a
 fresh one, in one buffer and frame by frame; as an in-memory DSF or DFF file through
-`dsd64_to_pcm`, threaded and on one thread; cancels a conversion from the progress hook;
+`dsd_to_pcm`, threaded and on one thread; cancels a conversion from the progress hook;
 reads the WAV output and a FLAC file back; feeds the readers truncated files; and every
 tenth iteration converts a file on disk with `convert_file_with`. The paths' outputs are
 compared with each other.
