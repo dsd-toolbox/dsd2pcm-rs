@@ -164,8 +164,9 @@ pub enum FlacBits { B16, B24 }   // non_exhaustive
   FLAC's (the WAVE order for up to 6 channels), which is the one `PcmOut` has.
 - **Tags.** The writer takes Vorbis comments as `FlacOptions::tags`; keys are checked
   (printable ASCII 0x20 to 0x7D without `=`) and values are UTF-8 (by the type). The
-  vendor string is fixed to a string naming this crate's version (libFLAC's default
-  names libFLAC's version, which would tie the bytes to the linked libFLAC; section 5).
+  vendor string is libFLAC's own (the stream encoder always writes it, whatever the comment
+  block holds; step 2 found this), so it names the linked libFLAC version; the exact
+  `libflac-sys` pin keeps it fixed within a release (section 5).
   Tag input from DSD files (ID3 in DSF, the DIIN chunk in DFF) is a separate step after
   the writer; the tool does not copy tags in step 2.
 - **`convert_file`.** `OutputOptions` (already `#[non_exhaustive]`) gets a `format` field
@@ -206,12 +207,11 @@ pub enum FlacBits { B16, B24 }   // non_exhaustive
      not assume it. If a target differs, the fallback is to pin `-DFLAC_...` options for
      that build, and failing that the contract says "within a release and a target
      family", and the difference is listed here.
-   - libFLAC's multi-threading is not used, the vendor string is ours (no libFLAC version),
+   - libFLAC's multi-threading is not used, the vendor string is libFLAC's and fixed by the pin,
      no timestamp and no padding block is written unless asked (`FlacOptions` has no
      padding field; `flac` adds 8 KiB of padding by default, we write none, so bytes differ
      from `flac`'s own output by that block and we do not claim they are equal).
-2. **Not claimed:** bytes equal to the `flac` tool's own output (vendor string and padding
-   differ); equal bytes across releases (the sample stream may change between releases, AGENTS.md).
+2. **Not claimed:** bytes equal to the `flac` tool's own output (padding differs); equal bytes across releases (the sample stream may change between releases, AGENTS.md).
 3. **Decoded equality.** `flac -d` of our file gives the same PCM as the WAV output of the same
    run, sample for sample, at 16 and 24 bits, for 1, 2, 3, 4, 5 and 6 channels, at the rates
    the converter writes. The embedded MD5 must match too.

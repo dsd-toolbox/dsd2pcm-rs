@@ -5,9 +5,9 @@
 //! STREAMINFO (total samples and MD5) patched in by [`FlacWriter::finish`], which is why
 //! the output must be `Write + Seek`. The channel mask goes in the Vorbis comment
 //! `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, as the reference `flac` tool writes it and
-//! [`crate::flac::FlacReader`] reads it. The vendor string names this crate, no padding
-//! block is written and libFLAC runs on one thread, so the same input and settings give
-//! the same bytes ([design note](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/main/docs/flac-output-design.md)).
+//! [`crate::flac::FlacReader`] reads it. libFLAC writes its own vendor string (its
+//! version, fixed by the exact `libflac-sys` pin), no padding block is written and libFLAC
+//! runs on one thread, so the same input and settings give the same bytes within a release ([design note](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/main/docs/flac-output-design.md)).
 //!
 //! [`create_flac_file`] writes a file the way `convert_file` writes a WAV: into a temporary
 //! file in the target's directory, renamed into place on success, and with
@@ -32,9 +32,6 @@ const MAX_TAG_BYTES: usize = 1 << 20;
 /// Most Vorbis comments.
 const MAX_TAGS: usize = 4096;
 const MASK_KEY: &str = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK";
-/// The vendor string: names this crate's version, not libFLAC's, so bytes do not depend on
-/// the linked libFLAC release.
-const VENDOR: &str = concat!("dsd2pcm ", env!("CARGO_PKG_VERSION"));
 
 /// Sample size of a FLAC output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -193,7 +190,6 @@ impl<W: Write + Seek> FlacWriter<W> {
             rate,
             compression: u32::from(options.compression),
             verify: options.verify,
-            vendor: VENDOR.as_bytes(),
             comments: &lines,
         };
         let enc = Encoder::new(w, &cfg).map_err(|(_, f)| failure(f))?;

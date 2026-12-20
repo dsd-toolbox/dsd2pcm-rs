@@ -42,8 +42,6 @@ pub(super) struct Config<'a> {
     pub rate: u32,
     pub compression: u32,
     pub verify: bool,
-    /// The Vorbis comment block's vendor string.
-    pub vendor: &'a [u8],
     /// `KEY=value` entries, in order.
     pub comments: &'a [Vec<u8>],
 }
@@ -127,11 +125,6 @@ impl<W: Write + Seek> Encoder<W> {
         // point into `cfg`, which outlives the calls and is copied (`copy = 1`).
         unsafe {
             let c = self.comment.as_ptr();
-            let vendor = entry(cfg.vendor).ok_or(Failure::Encoder(u32::MAX))?;
-            bad(sys::FLAC__metadata_object_vorbiscomment_set_vendor_string(
-                c, vendor, 1,
-            ))
-            .map_err(|()| Failure::Encoder(u32::MAX))?;
             for line in cfg.comments {
                 let e = entry(line).ok_or(Failure::Encoder(u32::MAX))?;
                 bad(sys::FLAC__metadata_object_vorbiscomment_append_comment(
@@ -302,6 +295,7 @@ unsafe extern "C" fn write_cb<W: Write + Seek>(
     let buf: &[u8] = if bytes == 0 || buffer.is_null() {
         &[]
     } else {
+        // SAFETY: as above, `bytes` readable bytes at `buffer`.
         unsafe { std::slice::from_raw_parts(buffer, bytes) }
     };
     // SAFETY: `data` is the sink given to `init_stream`.
