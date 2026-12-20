@@ -15,7 +15,10 @@ what to do when a conversion fails. Every option is listed in [options.md](optio
   ([performance](performance.md)).
 - **`fast` for lower CPU, at lower quality.** `--filter fast` is scarletbook-pcm 0.7.0's
   filter and byte-identical to it. On x86-64 it runs at 1.11 to 1.25 times scarletbook-pcm's
-  speed (Intel Core i9-13900H); on aarch64 the two are level. Its stopband limits SINAD to
+  speed (Intel Core i9-13900H); on aarch64 with `neon` it runs at 1.77 to 2.29 times
+  scarletbook-pcm's speed on Linux (`ubuntu-24.04-arm`, indicative) and 1.46 to 2.03 times on
+  macOS (Apple M1, indicative) ([performance](performance.md#aarch64-neon-level-github-hosted-runners-indicative)).
+  Its stopband limits SINAD to
   122 dB (116 dB with `wide`) with the same quiet source, and alias rejection to 111 to 115 dB.
 - **Deterministic.** Within a release, the same input and settings give the same bytes on
   every CPU and SIMD level (with SSE2 floating point on x86). Output may change between
@@ -147,7 +150,7 @@ the options, the output size and the output path before writing. They refuse an 
 is the input (by path, symbolic link or, on Unix, hard link), a directory or a path ending
 in a separator, an existing device, FIFO or socket, an existing file that is not writable,
 and a directory that cannot be written. The WAV goes to a temporary file
-`.dsd2pcm-PID-N.tmp` in the output's directory, which is renamed over the output only on
+`.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's directory, which is renamed over the output only on
 success and given the permissions of the file it replaces (not its owner, ACLs or extended
 attributes). On any error or cancel an existing output is left as it was and no partial
 file remains. A symbolic link at the output path is replaced, not followed.
@@ -160,21 +163,30 @@ when the result is put in place, which never replaces a file that appeared meanw
 The `dsd2pcm` tool treats Ctrl-C, SIGINT and SIGTERM (on Windows Ctrl-C and Ctrl-Break) as a
 cancel: an interrupted conversion leaves no file and an existing output as it was, and the
 tool exits with status 130 (SIGINT) or 143 (SIGTERM); a second signal ends it at once. If the
-process is killed outright (SIGKILL, a crash, power loss), a hidden `.dsd2pcm-PID-N.tmp` file
+process is killed outright (SIGKILL, a crash, power loss), a hidden `.dsd2pcm-XXXXXX.tmp` file
 may remain next to the output; it is safe to delete. The library installs no signal handlers.
 
 ## Formats
 
 - Reads DSF and DFF (DSDIFF, uncompressed; DST-compressed files are rejected with a clear
-  error) at DSD64 to DSD1024, WAV (16/24/32-bit integer, 32/64-bit float) and FLAC
+  error) at DSD64 to DSD1024, WAV and RF64 (16/24/32-bit integer, 32/64-bit float), AIFF and
+  AIFF-C (1 to 6 channels; 8 to 32-bit big-endian integer, `sowt` little-endian integer,
+  `fl32`/`fl64` IEEE float), and FLAC
   (8/12/16/20/24-bit, 1 to 6 channels, optionally after an ID3v2 tag). A WAV
   `data` size left at 0 or 0xFFFFFFFF (streaming writers, some encoders past 4 GiB) reads
   to the end of the file; if other chunks follow it, the file is rejected. FLAC and WAV of
   the same samples read identically. FLAC reading is the cargo feature `flac` (on by
-  default; `--no-default-features` builds without it and its one dependency, `claxon`).
-- Writes DSF, DFF and WAV. WAV files with more than 16 bits, float samples or more than two
-  channels use `WAVE_FORMAT_EXTENSIBLE` with the channel mask of the channel count (SACD
-  order: FL FR FC LFE BL BR), or one given to `WavWriter::with_channel_mask`.
+  default; `--no-default-features` builds without it and its dependency, `claxon`).
+  The library also provides random-access channel/bit reading of DSF and DFF (`file::DsdFile`),
+  an ID3v2.2/2.3/2.4 text-frame reader and minimal v2.4 writer (`id3`), a deterministic
+  requantiser (`quantize::Quantizer`, 16-bit TPDF and 24-bit rounded), and open `PcmRead` and
+  `DsdWrite` traits.
+- Writes DSF, DFF, WAV (including RF64 via `WavOptions::with_rf64` and plain headers via
+  `HeaderStyle::Plain`) and AIFF (16, 24 or 32-bit big-endian integer). WAV files with more
+  than 16 bits, float samples or more than two channels use `WAVE_FORMAT_EXTENSIBLE` with the
+  channel mask of the channel count (SACD order: FL FR FC LFE BL BR), or one given to
+  `WavOptions::with_mask` (`WavWriter::with_channel_mask`). `convert_file` and the CLI turn
+  RF64 on automatically when a WAV output passes 4 GiB.
 - Channel layouts: `DsdRead::channel_mask` gives the speakers a DSD file declares: the DSF
   channel type (specification 1.01: 1 mono C, 2 FL FR, 3 FL FR C, 4 FL FR BL BR, 5 FL FR C
   LFE, 6 FL FR C BL BR, 7 FL FR C LFE BL BR) when it matches the channel count, or the
@@ -218,19 +230,26 @@ neighbours gives the bytes of that run in a whole-area conversion. One converter
 thread; it sizes its buffers when it is made, so a call that succeeds allocates nothing,
 whatever the run.
 
-`convert_file_with` and `dsd_to_pcm_with` take a progress hook: it gets the output
-samples done and the total at each block, on the calling thread, and stops the conversion
-with `Error::Cancelled` when it returns `ControlFlow::Break`.
+`convert_file_with`, `convert_file_to` and `dsd_to_pcm_with` take a `progress: &mut impl
+prodash::Progress` and a `cancel: &AtomicBool` (the old `dsd64_to_pcm` and `dsd64_to_pcm_with`
+names remain as deprecated aliases). Progress is initialised with the total output samples per
+channel and updated before the first block and after each block on the calling thread; worker
+threads update its shared counter (`Count::counter`). Setting the cancel flag stops the
+conversion with `Error::Cancelled` at the next block boundary. Pass
+`&mut dsd2pcm::prodash::progress::Discard` and `&AtomicBool::new(false)` for none, or use
+`progress::FnProgress` to wrap a callback.
 
 Errors: `Error::Format`, `Error::Unsupported` and `Error::InvalidArgument` carry a kind to
 match on and a message for people (`FormatErrorKind`, `UnsupportedKind`, `ArgumentKind`;
 `kind()` and `message()`), for example to tell a file cut short
 (`FormatErrorKind::Truncated`) from one that is not audio at all
-(`FormatErrorKind::NotRecognised`). `Error`, the kinds and most structs are
+(`FormatErrorKind::NotRecognised`). `Error::format`, `Error::unsupported` and `Error::invalid`
+are public so custom readers and writers can construct them. `Error`, the kinds, `Input`,
+`id3::Frame` and most structs are
 `#[non_exhaustive]`: match with a wildcard arm and build the structs with their
 constructors, so that later versions can add to them.
 
-A project that depends on the crate gets the best speed with the build settings in
+From 0.2.0, default release build settings keep the crate's speed; for 0.1.2 see
 [options.md](options.md#build-settings-for-consumers). The API reference is on
 [docs.rs](https://docs.rs/dsd2pcm); the C library is described in [c-api.md](c-api.md).
 

@@ -22,8 +22,6 @@ It is a separate crate, outside the main workspace, and needs a nightly toolchai
 | `convert_stream` | arbitrary DSD64, DSD128 or DSD256 bits, 1 to 3 channels, any options | the WAV bytes and clip counts are identical at every SIMD level with one thread and with three |
 | `capi_frames` | `dsd2pcm_frames_new` and `dsd2pcm_frames_convert` with structs and buffers built from the input: NULL, short, long, misaligned and overlapping buffers, bad `struct_size` and lengths | every call returns a status and never `DSD2PCM_E_INTERNAL`; a refused call writes nothing; a valid run is accepted; frames given by pointer convert like the same frames in one buffer. The C interface's source is built into the fuzz crate as a module (`fuzz/src/lib.rs`), so the target runs it under the same sanitizers |
 
-Both also open the same bytes in salvage mode (`new_salvage`): it reads to the end without an error, delivers exactly the declared byte count, and its gaps are in order and at most `MAX_GAPS`.
-
 Its dependencies are checked with their own cargo-deny config, `fuzz/deny.toml`, which
 also allows libFuzzer's NCSA licence; from the repository root:
 
@@ -65,8 +63,7 @@ From the `fuzz` directory, one target for ten minutes on four processes:
 cargo +nightly fuzz run -O dsf_read -- -fork=4 -max_total_time=600 -max_len=32768 -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout=10
 ```
 
-Replace `dsf_read` with `dff_read`, `wav_read`, `flac` or `round_trip` for the other
-targets.
+Replace `dsf_read` with any target from the table above (all 14 targets).
 A crash is saved under `fuzz/artifacts/`, and cargo-fuzz prints the exact command that
 replays it. Every fixed finding also gets a regression test in `crates/dsd2pcm/tests/`, so
 `cargo test` covers it without the fuzzer.

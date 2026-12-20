@@ -15,10 +15,14 @@ dsd2pcm [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter
 `IN` is a DSF or DFF file (DSD64, DSD128 or DSD256: DSD128 and DSD256 convert with the precise filter at every `--cutoff`; DSD512 and DSD1024 are read but not converted); `OUT` is the WAV file to write (24-bit PCM). An existing
 `OUT` is replaced only when the conversion succeeds, and never with `-n`
 ([output files](user-guide.md#output-files-and-interruptions)). Options and file names may
-come in any order. An argument that starts with `-` is an option; `--` ends the options, so
+come in any order. `--option=value` is accepted. An argument that starts with `-` is an
+option (including one that is not valid UTF-8, which is reported as an unknown option); `--`
+ends the options, so
 `dsd2pcm -- -take1.dsf -take1.wav` converts a file whose name starts with `-`. File names
 are passed to the system as they are, in any encoding it allows (on Linux any bytes);
 option values must be UTF-8, and a value that is not is a usage error.
+The `dsd2pcm-cli` crate uses `clap` 4.6 and requires Rust 1.85; the library crates remain at
+Rust 1.83.
 
 ## Options
 

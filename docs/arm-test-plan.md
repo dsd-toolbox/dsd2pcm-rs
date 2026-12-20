@@ -39,7 +39,7 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
 
 | Leg | What it runs | When | Blocks release | Needs |
 |---|---|---|---|---|
-| `test-aarch64` | tests at the one aarch64 level (`generic`), short soak, consumer release profile, on the board's RHEL 9.8 | candidate gate, by hand | yes (gate) | runner; Rust toolchain on the runner |
+| `test-aarch64` | tests at the two aarch64 levels (`generic` and `neon`), short soak, consumer release profile, on the board's RHEL 9.8 | candidate gate, by hand | yes (gate) | runner; Rust toolchain on the runner |
 | `capi-aarch64` | C header check, C tests, ASan | candidate gate, by hand | yes (gate) | runner; gcc, clang |
 | `musl-aarch64` | musl CLI build, ELF check, `--version` | candidate gate, by hand | yes (gate) | runner; musl target |
 | `mount-aarch64` | `/dev/fuse` is usable (smoke only) | by hand | no | runner with label `lab-arm64-fuse` |

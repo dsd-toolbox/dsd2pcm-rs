@@ -75,7 +75,7 @@ if the CPU lacks a level rather than testing a lower one). `i686` does the same 
 `i686-unknown-linux-gnu` in a Fedora container with the 32-bit C libraries, and checks that
 the tool is a 32-bit x86 program. `aarch64` builds for `aarch64-unknown-linux-gnu` in a
 Fedora container with the cross linker and glibc sysroot and runs every test under
-`qemu-aarch64-static`, at its one level, `generic`, built with `--release` plus debug
+`qemu-aarch64-static`, at its two levels, `generic` and `neon`, built with `--release` plus debug
 assertions and overflow checks (a debug build under emulation takes hours); the tool must
 be an aarch64 program. The CLI's tests start the tool as a child process, which the host
 kernel's `binfmt_misc` entry for aarch64 runs under qemu (Fedora's `qemu-user-static`
@@ -295,7 +295,7 @@ RAM-backed tmpfs; the directory is removed at the end. With the release build of
   signalled): SIGINT exits 130 with "interrupted; no output written", SIGTERM exits 143;
   an existing output stays as it was, no output file is created and no temporary file
   remains. A second SIGINT ends the process at once (under 2 s), and SIGKILL cannot be
-  caught: then no output file is created, and at most a hidden `.dsd2pcm-PID-N.tmp`
+  caught: then no output file is created, and at most a hidden `.dsd2pcm-XXXXXX.tmp`
   remains, as the [user guide](user-guide.md#output-files-and-interruptions) documents;
 - refused up front, leaving everything as it was: a directory, a path ending in `/`, a
   FIFO (without blocking), a device (`/dev/null`), a socket, an existing read-only file,

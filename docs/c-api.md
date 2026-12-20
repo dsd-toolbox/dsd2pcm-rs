@@ -85,14 +85,14 @@ file (the same path, a symbolic link to it, or on Unix a hard link), a directory
 ending in a separator, and an existing device, FIFO or socket. An existing output file that
 is not writable, or an output directory that is not, gives `DSD2PCM_E_IO`.
 
-The WAV is then written to a new temporary file `.dsd2pcm-PID-N.tmp` in the output's
+The WAV is then written to a new temporary file `.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's
 directory (created exclusively), synced, given the permissions of the file it replaces, and
 renamed over `output_path` only on success; on Unix the directory is then synced too. On
 any error, including a cancel, the temporary file is removed and an existing output file is
 left as it was, so a partial WAV never appears under `output_path`. A symbolic link at
 `output_path` is replaced by the new file, not followed. The owner, ACLs and extended
 attributes of a replaced file are not kept. If the process is killed (SIGKILL, power loss),
-a `.dsd2pcm-PID-N.tmp` file may remain; it is safe to delete. The library installs no
+a `.dsd2pcm-XXXXXX.tmp` file may remain; it is safe to delete. The library installs no
 signal handlers.
 
 With `no_clobber` 1, anything at `output_path` (a file, a symbolic link, even a dangling
@@ -264,8 +264,9 @@ nothing changes: damaged input is refused with `DSD2PCM_E_FORMAT` or `DSD2PCM_E_
 ## Building from source
 
 The C library is built without the crate's `flac` feature: its whole-file conversion takes
-DSD input only, and without FLAC reading it holds no third-party code, only Rust's standard
-library (MIT OR Apache-2.0). `--features flac` adds it back. Build it on its own
+DSD input only, and without FLAC reading it omits `claxon` (it still uses `prodash`,
+`tempfile` and `thiserror`, all MIT or MIT OR Apache-2.0, along with Rust's standard
+library). `--features flac` adds `claxon` back. Build it on its own
 (`-p dsd2pcm-capi`): a workspace build (`cargo build --workspace`) turns the feature on for
 it too, through the command-line tool, and its libraries then hold claxon's code.
 
