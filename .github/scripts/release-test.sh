@@ -187,7 +187,7 @@ soak)
     seconds=${1:?soak SECONDS}
     rc=0
     DSD2PCM_SOAK_SECONDS=$seconds CARGO_TARGET_DIR=target/rtp-soak capped \
-        cargo test --release --locked -p dsd2pcm --test soak -- --ignored --nocapture || rc=1
+        cargo test --release --locked -p dsd2pcm --features flac-encode --test soak -- --ignored --nocapture || rc=1
     verdict $rc
     ;;
 miri)

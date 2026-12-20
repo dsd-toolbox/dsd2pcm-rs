@@ -390,3 +390,55 @@ fn reference_flac_tool_accepts_the_file() {
         }
     }
 }
+
+/// The wrapper's own checks, which run before libFLAC is called: no test in the Miri set
+/// may reach the C library (Miri cannot run it), and this one does not. The checks of
+/// settings come first in `with_options`, so every refusal here is made in Rust alone.
+#[test]
+fn wrapper_refuses_bad_settings_before_libflac() {
+    let try_new = |bits, ch, rate, o: &FlacOptions| {
+        FlacWriter::with_options(Cursor::new(Vec::new()), bits, ch, rate, o).err()
+    };
+    let d = FlacOptions::default();
+    for ch in [0u16, 9, u16::MAX] {
+        assert!(
+            try_new(FlacBits::B24, ch, 44_100, &d).is_some(),
+            "{ch} channels"
+        );
+    }
+    for rate in [0u32, 655_351, u32::MAX] {
+        assert!(try_new(FlacBits::B16, 2, rate, &d).is_some(), "{rate} Hz");
+    }
+    let level = FlacOptions {
+        compression: 9,
+        ..d.clone()
+    };
+    assert!(try_new(FlacBits::B24, 2, 44_100, &level).is_some());
+    for mask in [0x1u32, 0x7, 0xFF, u32::MAX] {
+        let o = FlacOptions {
+            mask: Some(mask),
+            ..d.clone()
+        };
+        assert!(
+            try_new(FlacBits::B24, 2, 44_100, &o).is_some(),
+            "mask {mask:#x}"
+        );
+    }
+    let many = FlacOptions {
+        tags: vec![("K".into(), "v".into()); MAX_TAGS + 1],
+        ..d.clone()
+    };
+    assert!(try_new(FlacBits::B24, 2, 44_100, &many).is_some());
+    for (k, v) in [("", "x"), ("A=B", "x"), ("K\u{e9}y", "x"), ("K", "a\0b")] {
+        let o = FlacOptions {
+            tags: vec![(k.into(), v.into())],
+            ..d.clone()
+        };
+        assert!(try_new(FlacBits::B24, 2, 44_100, &o).is_some(), "{k:?}");
+    }
+    let big = FlacOptions {
+        tags: vec![("K".into(), "v".repeat(MAX_TAG_BYTES))],
+        ..d
+    };
+    assert!(try_new(FlacBits::B24, 2, 44_100, &big).is_some());
+}

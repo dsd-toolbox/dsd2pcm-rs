@@ -11,7 +11,8 @@ cargo-fuzz = true
 [dependencies]
 arbitrary = { version = "1", features = ["derive"] }
 libfuzzer-sys = "0.4"
-dsd2pcm = { path = "../crates/dsd2pcm" }
+# flac-encode: the flac_write target needs the FLAC writer (libFLAC, built with cmake).
+dsd2pcm = { path = "../crates/dsd2pcm", features = ["flac-encode"] }
 
 # Not part of the main workspace: build with `cargo fuzz` from this directory.
 [workspace]
@@ -58,6 +59,13 @@ bench = false
 [[bin]]
 name = "flac"
 path = "fuzz_targets/flac.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "flac_write"
+path = "fuzz_targets/flac_write.rs"
 test = false
 doc = false
 bench = false
