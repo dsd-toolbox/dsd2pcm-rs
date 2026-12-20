@@ -16,6 +16,10 @@
 #   domain and fixed accounts (lab_identities below) are not private details and are removed from
 #   the log before matching (the local part of a noreply address is kept);
 #   names and every other address are still checked.
+# - Commit messages: the subject and body of every commit from $BASE_SHA (exclusive) to HEAD,
+#   against the same patterns. Only with a BASE_SHA: the old history keeps the messages it
+#   has, and the publish mirror refuses a message that names a private host (a merge commit
+#   made by `git pull` does: "Merge branch 'x' of ssh://<host>/...").
 # Exit status: 0 clean, 1 private details found, 2 the check itself failed (a bad regex, a
 # git error). An error never passes. Tests: check-private-names-test.sh.
 # Adapted from the same check in sacdfs, which skips private addresses in files; here they
@@ -91,6 +95,17 @@ if git rev-parse --verify -q HEAD > /dev/null; then
     hits=$(printf '%s\n' "$log" | grep -iE -e "$patterns") || rc=$?
     case $rc in
         0) printf '%s\n' "$hits"; echo "::error::private details in commit identities (matches above)"; status=1 ;;
+        1) ;;
+        *) fail "grep exited with $rc" ;;
+    esac
+fi
+
+if [[ $range != HEAD ]] && git rev-parse --verify -q HEAD > /dev/null; then
+    msgs=$(git log --format='%h %B' "$range") || fail "git log exited with $?"
+    rc=0
+    hits=$(printf '%s\n' "$msgs" | grep -iE -e "$patterns") || rc=$?
+    case $rc in
+        0) printf '%s\n' "$hits"; echo "::error::private details in commit messages (matches above; a merge made by git pull names the host: use git merge origin/<branch>)"; status=1 ;;
         1) ;;
         *) fail "grep exited with $rc" ;;
     esac
