@@ -340,3 +340,50 @@ fn dff_truncated_and_unreadable_gaps_are_in_order() {
     let rep = dsd64_to_pcm(Box::new(r), &mut w, &opts).unwrap();
     assert_unreadable_then_truncated(&rep.gaps, 9000 * 8);
 }
+
+/// Property: on intact files of many shapes, salvage equals strict for every request size,
+/// and reports no gap.
+#[test]
+fn intact_files_salvage_equals_strict_for_many_shapes() {
+    for blocks in [1usize, 2, 3, 5] {
+        let ch = channels(blocks);
+        for max in [1usize, 7, 4095, 4096, 4097, 1 << 20] {
+            let f = dsf(&ch);
+            let mut a = DsfReader::new(Cursor::new(f.clone())).unwrap();
+            let mut b = DsfReader::new_salvage(Cursor::new(f)).unwrap();
+            assert_eq!(read_all(&mut a, max), read_all(&mut b, max));
+            assert!(b.gaps().is_empty());
+            let f = dff(&ch);
+            let mut a = DffReader::new(Cursor::new(f.clone())).unwrap();
+            let mut b = DffReader::new_salvage(Cursor::new(f)).unwrap();
+            assert_eq!(read_all(&mut a, max), read_all(&mut b, max));
+            assert!(b.gaps().is_empty());
+        }
+    }
+}
+
+/// Property: cutting a file at any length never panics or fails a read in salvage mode, and
+/// the gaps are sorted and non-overlapping; what opens delivers the declared length.
+#[test]
+fn any_cut_of_a_file_salvages_with_ordered_gaps() {
+    let ch = channels(3);
+    for (file, is_dsf) in [(dsf(&ch), true), (dff(&ch), false)] {
+        for cut in (0..file.len()).step_by(251).chain([file.len() - 1]) {
+            let part = file[..cut].to_vec();
+            let r: Result<Box<dyn DsdRead>, _> = if is_dsf {
+                DsfReader::new_salvage(Cursor::new(part)).map(|r| Box::new(r) as Box<dyn DsdRead>)
+            } else {
+                DffReader::new_salvage(Cursor::new(part)).map(|r| Box::new(r) as Box<dyn DsdRead>)
+            };
+            let Ok(mut r) = r else { continue };
+            let want = r.info().samples.div_ceil(8);
+            let got = read_all(&mut *r, 5000);
+            assert!(got.iter().all(|c| c.len() as u64 == want), "cut {cut}");
+            let mut end = 0;
+            for g in r.gaps() {
+                assert!(g.position >= end, "cut {cut}: {:?}", r.gaps());
+                end = g.position + g.length;
+            }
+        }
+    }
+}

@@ -92,3 +92,17 @@ path = "fuzz_targets/range_read.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "salvage_dsf"
+path = "fuzz_targets/salvage_dsf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "salvage_dff"
+path = "fuzz_targets/salvage_dff.rs"
+test = false
+doc = false
+bench = false

@@ -100,3 +100,54 @@ pub fn read_sizes(data: &[u8]) -> impl Iterator<Item = usize> {
     });
     (0..).map(move |i: usize| SIZES[(seed.wrapping_add(i)) % SIZES.len()])
 }
+
+/// Reads a salvage-mode reader to the end with the sizes of [`read_sizes`] and checks what
+/// salvage promises on any input that opens: no read error, exactly the declared number of
+/// bytes, and a gap list that is bounded, sorted, non-overlapping and inside the audio
+/// (a truncated gap starts where the kept audio ends).
+pub fn check_salvage(r: &mut dyn dsd2pcm::io::DsdRead, data: &[u8], what: &str) {
+    use dsd2pcm::io::{GapReason, MAX_GAPS};
+    let info = r.info();
+    let ch = usize::from(info.channels);
+    assert!((1..=6).contains(&ch), "{what}: channel count {ch}");
+    let want = info.samples.div_ceil(8);
+    let mut out = vec![Vec::new(); ch];
+    let mut total = 0u64;
+    for max in read_sizes(data) {
+        match r.read_bytes(max, &mut out) {
+            Ok(0) => break,
+            Ok(n) => {
+                assert!(out.iter().all(|o| o.len() == n), "{what}: unequal channels");
+                total += n as u64;
+                assert!(total <= want, "{what}: more than the declared bytes");
+                out.iter_mut().for_each(Vec::clear);
+            }
+            Err(e) => panic!("{what}: salvage read failed after a successful open: {e}"),
+        }
+    }
+    assert_eq!(total, want, "{what}: delivered a different byte count");
+    let gaps = r.gaps();
+    assert!(gaps.len() <= MAX_GAPS, "{what}: too many gaps");
+    let mut end = 0u64;
+    for g in gaps {
+        assert!(
+            g.position >= end,
+            "{what}: gaps overlap or are out of order"
+        );
+        assert!(
+            g.position <= info.samples,
+            "{what}: gap starts past the audio"
+        );
+        match g.reason {
+            GapReason::Unreadable => assert!(
+                g.position.saturating_add(g.length) <= info.samples,
+                "{what}: unreadable gap runs past the audio"
+            ),
+            _ => assert_eq!(
+                g.position, info.samples,
+                "{what}: truncation not at the end"
+            ),
+        }
+        end = g.position.saturating_add(g.length);
+    }
+}
