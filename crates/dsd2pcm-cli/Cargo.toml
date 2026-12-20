@@ -19,6 +19,9 @@ path = "src/main.rs"
 # Its docs would overwrite the library's (both are named dsd2pcm).
 doc = false
 
+[lints]
+workspace = true
+
 [dependencies]
 dsd2pcm.workspace = true
 clap.workspace = true

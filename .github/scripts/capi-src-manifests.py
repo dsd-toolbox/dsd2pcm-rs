@@ -36,7 +36,7 @@ from pathlib import Path
 
 CRATES = ("dsd2pcm", "dsd2pcm-capi")
 # Keys a crate manifest may have; anything else stops the script.
-CRATE_KEYS = {"package", "lib", "features", "dependencies", "dev-dependencies"}
+CRATE_KEYS = {"package", "lib", "features", "dependencies", "dev-dependencies", "lints"}
 # Registry crates the archive carries in vendor/ (a new one is looked at before it ships).
 VENDORED = {"prodash", "tempfile", "thiserror"}
 FLAC_CFG = {"level": "warn", "check-cfg": ['cfg(feature, values("flac"))']}
@@ -54,7 +54,7 @@ def need(cond, msg):
 def workspace(root):
     need(set(root) <= {"workspace", "profile"}, f"Cargo.toml: unknown tables {sorted(set(root) - {'workspace', 'profile'})}")
     ws = root["workspace"]
-    need(set(ws) <= {"resolver", "members", "package", "dependencies"}, f"[workspace]: unknown keys {sorted(set(ws) - {'resolver', 'members', 'package', 'dependencies'})}")
+    need(set(ws) <= {"resolver", "members", "package", "dependencies", "lints"}, f"[workspace]: unknown keys {sorted(set(ws) - {'resolver', 'members', 'package', 'dependencies', 'lints'})}")
     for c in CRATES:
         need(f"crates/{c}" in ws.get("members", []), f"[workspace] members: no crates/{c}")
     dep = ws.get("dependencies", {}).get("dsd2pcm")
@@ -71,6 +71,13 @@ def workspace(root):
         if d in VENDORED:
             need(isinstance(spec, str) or (isinstance(spec, dict) and not {"path", "git", "registry"} & set(spec)), f"[workspace.dependencies] {d}: not from the crates.io registry")
             out["workspace"]["dependencies"][d] = copy.deepcopy(spec)
+    # The crates inherit the lints (`[lints] workspace = true`); dsd2pcm's unexpected_cfgs
+    # entry is added here, as a crate cannot both inherit and add lints.
+    lints = copy.deepcopy(ws.get("lints", {}))
+    need(set(lints) <= {"rust", "clippy"}, f"[workspace.lints]: unknown tables {sorted(lints)}")
+    need("unexpected_cfgs" not in lints.get("rust", {}), "[workspace.lints.rust]: unexpected_cfgs is set by this script")
+    lints.setdefault("rust", {})["unexpected_cfgs"] = copy.deepcopy(FLAC_CFG)
+    out["workspace"]["lints"] = lints
     if "profile" in root:
         out["profile"] = copy.deepcopy(root["profile"])
     return out
@@ -103,8 +110,10 @@ def crate(name, m, ws_deps=()):
             need(not (isinstance(spec, dict) and spec.get("workspace") is True) or d in ws_deps, f"dsd2pcm: dependency {d} is not in [workspace.dependencies] of the archive")
         if not deps:
             m.pop("dependencies", None)
-        m["lints"] = {"rust": {"unexpected_cfgs": copy.deepcopy(FLAC_CFG)}}
+        need(m.get("lints") in (None, {"workspace": True}), "dsd2pcm: lints other than `workspace = true`")
+        m["lints"] = {"workspace": True}
     else:
+        need(m.get("lints") in (None, {"workspace": True}), f"{name}: lints other than `workspace = true`")
         need(deps == {"dsd2pcm": {"workspace": True}}, f"{name}: dependencies other than the workspace's dsd2pcm: {sorted(deps)}")
     for f, v in m.get("features", {}).items():
         need(all(not x.startswith("dep:") for x in v), f"{name}: feature {f} turns on a dependency")
@@ -114,7 +123,7 @@ def crate(name, m, ws_deps=()):
 # A minimal TOML writer for what Cargo manifests hold here: strings, booleans, integers,
 # arrays of those, and tables. A table under the top level (or under workspace, profile and
 # lints) gets a [header]; deeper tables are written inline.
-SECTION_PARENTS = {(), ("workspace",), ("profile",), ("lints",)}
+SECTION_PARENTS = {(), ("workspace",), ("workspace", "lints"), ("profile",), ("lints",)}
 
 
 def value(v):

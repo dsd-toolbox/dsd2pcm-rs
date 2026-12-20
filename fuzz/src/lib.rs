@@ -4,6 +4,8 @@
 //! input, and the read-size sequence drives the readers with small, odd and oversized
 //! requests.
 
+#![allow(unsafe_code)]
+
 /// The C interface's source, as a module, for the target `capi_frames`: the crate is built
 /// only as a `cdylib` and a `staticlib`, which a Rust target cannot depend on. Its
 /// `extern "C"` functions are called as Rust functions.
@@ -19,9 +21,11 @@ struct Counting;
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 
+// SAFETY: every method forwards to the system allocator with the caller's arguments.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        let p = System.alloc(l);
+        // SAFETY: the caller's contract for `alloc`, passed on unchanged.
+        let p = unsafe { System.alloc(l) };
         if !p.is_null() {
             let now = CURRENT.fetch_add(l.size(), Ordering::Relaxed) + l.size();
             PEAK.fetch_max(now, Ordering::Relaxed);
@@ -29,7 +33,8 @@ unsafe impl GlobalAlloc for Counting {
         p
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
-        let p = System.alloc_zeroed(l);
+        // SAFETY: the caller's contract for `alloc_zeroed`, passed on unchanged.
+        let p = unsafe { System.alloc_zeroed(l) };
         if !p.is_null() {
             let now = CURRENT.fetch_add(l.size(), Ordering::Relaxed) + l.size();
             PEAK.fetch_max(now, Ordering::Relaxed);
@@ -37,11 +42,13 @@ unsafe impl GlobalAlloc for Counting {
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        System.dealloc(p, l);
+        // SAFETY: `p` and `l` come from this allocator, per the caller's contract.
+        unsafe { System.dealloc(p, l) };
         CURRENT.fetch_sub(l.size(), Ordering::Relaxed);
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
-        let q = System.realloc(p, l, new);
+        // SAFETY: the caller's contract for `realloc`, passed on unchanged.
+        let q = unsafe { System.realloc(p, l, new) };
         if !q.is_null() {
             if new >= l.size() {
                 let now = CURRENT.fetch_add(new - l.size(), Ordering::Relaxed) + new - l.size();

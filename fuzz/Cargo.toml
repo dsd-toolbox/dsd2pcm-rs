@@ -17,6 +17,17 @@ dsd2pcm = { path = "../crates/dsd2pcm" }
 [workspace]
 members = ["."]
 
+# The same unsafe policy as the main workspace (see its Cargo.toml).
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[lints]
+workspace = true
+
 [profile.release]
 debug = 1
 

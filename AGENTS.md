@@ -19,9 +19,12 @@
 - **FMA only where exactness is proven.** Fused multiply-adds only in stages whose sums the
   tests prove exact from the tables (`decimator/exact.rs`); no `mul_add` in the generic kernels.
 - **Untrusted input.** Parsers are bounds-checked, never panic on bad files, no `unsafe` without review.
-  `unsafe` lives only in `decimator/dispatch.rs` (calls into `#[target_feature]` builds) and
-  in the C interface's `crates/dsd2pcm-capi/src/ffi.rs` (and its tests), each block with a
-  `// SAFETY:` note.
+  `unsafe` lives only in modules or files marked `#[allow(unsafe_code)]` (the workspace
+  `[lints]` deny `unsafe_code`, `unsafe_op_in_unsafe_fn` and `clippy::undocumented_unsafe_blocks`,
+  and the CI lint job enforces them; `fuzz/` has the same table). Today: `decimator/dispatch.rs`
+  (calls into `#[target_feature]` builds), the C interface's `crates/dsd2pcm-capi/src/ffi.rs`
+  and its tests, the CLI's `windows.rs` (one console call), and the test allocators in
+  `crates/dsd2pcm/tests` and `fuzz/`. Each block has a `// SAFETY:` note. A new `allow` needs review.
 - **C interface.** Regenerate `crates/dsd2pcm-capi/include/dsd2pcm.h` with cbindgen after
   any change to the exported items; `crates/dsd2pcm-capi/check.sh` checks it and runs the C
   tests (gcc, clang, ASan). The C ABI is a contract: only append struct fields and add

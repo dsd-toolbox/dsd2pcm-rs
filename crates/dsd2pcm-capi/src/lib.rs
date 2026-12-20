@@ -10,7 +10,6 @@
 //!
 //! The `unsafe` code (raw pointers, `#[no_mangle]`) is all in `ffi.rs`; this module holds
 //! the types, constants and the safe helpers.
-#![deny(unsafe_code)]
 #![allow(non_camel_case_types)]
 
 // The Rust library, which has this crate's library name too.
