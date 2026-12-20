@@ -405,14 +405,14 @@ fn contiguous(before: Option<&[u8]>, frames: &[u8], after: Option<&[u8]>) -> dsd
 #[test]
 fn frames_new_rejects_bad_configs() {
     let mut h: *mut dsd2pcm_frames = std::ptr::NonNull::dangling().as_ptr();
-    // SAFETY: `out` valid, config NULL.
     assert_eq!(
+        // SAFETY: `out` valid, config NULL.
         unsafe { dsd2pcm_frames_new(null(), &mut h) },
         DSD2PCM_E_NULL
     );
     assert!(h.is_null(), "out is set to NULL on failure");
-    // SAFETY: out NULL.
     assert_eq!(
+        // SAFETY: out NULL.
         unsafe { dsd2pcm_frames_new(&frames_cfg(176_400, 2), null_mut()) },
         DSD2PCM_E_NULL
     );
@@ -939,8 +939,8 @@ fn panics_become_internal_errors() {
 
 #[test]
 fn last_error_is_per_thread() {
-    // SAFETY: NULL arguments are refused.
     assert_eq!(
+        // SAFETY: NULL arguments are refused.
         unsafe { dsd2pcm_frames_new(null(), null_mut()) },
         DSD2PCM_E_NULL
     );
@@ -1217,8 +1217,8 @@ fn struct_size_is_checked() {
             struct_size: too_small::<dsd2pcm_frames_config>(k),
             ..cfg
         };
-        // SAFETY: valid pointers.
         assert_eq!(
+            // SAFETY: valid pointers.
             unsafe { dsd2pcm_frames_new(&c, &mut hh) },
             DSD2PCM_E_INVALID_ARGUMENT
         );
@@ -1256,15 +1256,15 @@ fn struct_size_is_checked() {
     assert_eq!(st.known.channels, 1);
     let mut hh = null_mut();
     let c = newer(cfg, 1);
-    // SAFETY: valid pointers.
     assert_eq!(
+        // SAFETY: valid pointers.
         unsafe { dsd2pcm_frames_new((&raw const c).cast::<dsd2pcm_frames_config>(), &mut hh) },
         DSD2PCM_E_INVALID_ARGUMENT
     );
     assert!(hh.is_null());
     let c = newer(cfg, 0);
-    // SAFETY: valid pointers.
     assert_eq!(
+        // SAFETY: valid pointers.
         unsafe { dsd2pcm_frames_new((&raw const c).cast::<dsd2pcm_frames_config>(), &mut hh) },
         DSD2PCM_OK
     );
