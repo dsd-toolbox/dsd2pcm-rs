@@ -10,8 +10,8 @@
 #                         container, run under qemu-user
 #   fuzz SECONDS          3: every fuzz target for SECONDS, all targets at once, one process each
 #   soak SECONDS          4: the leak soak (tests/soak.rs) for SECONDS
-#   miri [PART]           5: Miri on the C interface and the core crate; PART (capi, lib:K/N, containers,
-#                         flac-frames) runs one part, so the gate can run the parts as jobs; no PART: all
+#   miri [PART]           5: Miri on the C interface and the core crate; PART (capi:K/N, lib:K/N, containers:K/N,
+#                         flac, frames, flac-frames) runs one part, so the gate can run the parts as jobs; no PART: all
 #   corpus LIST WORKDIR   6: the real-file corpus (LIST: one input path per line)
 #   capi                  7: the C interface under ASan, LSan and UBSan
 #   quickstart            8: the README's Quick start in a fresh Fedora container, with the
