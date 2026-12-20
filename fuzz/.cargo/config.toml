@@ -7,3 +7,4 @@
 [env]
 CRATE_CC_NO_DEFAULTS = { value = "1", force = false }
 CFLAGS = { value = "-fPIC -O2", force = false }
+CXXFLAGS = { value = "-fPIC -O2", force = false }
