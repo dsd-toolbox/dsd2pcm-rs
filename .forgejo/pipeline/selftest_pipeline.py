@@ -60,7 +60,7 @@ class Selftest(unittest.TestCase):
         self.assertEqual(pl.github_from_status([st(2, "success"), st(1, "failure", "red: a")]), ("ok", []))
         mixed = [st(1, "success"), st(2, "failure", "red: a", "other")]
         self.assertEqual(pl.github_from_status(mixed, pl.MIRROR_ACCOUNT_DEFAULT), ("ok", []))
-        self.assertEqual(pl.github_from_status(mixed, "nobody"), ("absent", ["github-mirror", "other"]))
+        self.assertEqual(pl.github_from_status(mixed, "nobody"), ("absent", [pl.MIRROR_ACCOUNT_DEFAULT, "other"]))
 
     def test_decide_with_each_github_state(self):
         args = ([("feat: x", "feat: x")], ["v1.0.0"], [], "1.1.0", "## 1.1.0\n", "success")
@@ -130,3 +130,4 @@ class Selftest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
