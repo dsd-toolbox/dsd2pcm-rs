@@ -53,9 +53,9 @@ Time per leg on judy (to measure; fill in from the first run, then size `timeout
 
 | Leg | Measured time | Run |
 |---|---|---|
-| `test-aarch64` | to measure | - |
-| `capi-aarch64` | to measure | - |
-| `musl-aarch64` | to measure | - |
+| `test-aarch64` (gate job `arm-test`) | passed; time to copy from `arm-time.log` | candidate gate run 2486 (`v0.3.0-rc1`) |
+| `capi-aarch64` (gate job `arm-capi`) | passed; time to copy from `arm-time.log` | candidate gate run 2486 (`v0.3.0-rc1`) |
+| `musl-aarch64` (gate job `arm-musl`) | passed; time to copy from `arm-time.log` | candidate gate run 2486 (`v0.3.0-rc1`) |
 | `mount-aarch64` | to measure | - |
 
 ## Product checks on ARM
