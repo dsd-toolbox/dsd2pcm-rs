@@ -509,8 +509,12 @@ jobs:
         run: |
           prev=$(.gate-src/.forgejo/gate/previous-release.sh)
           echo "previous release: $prev" | tee gate-out/previous.txt
-          cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$prev" --root $PWD/target/prev dsd2pcm-cli
-          cargo build --release --locked -p dsd2pcm-cli --bins
+          # host state and build logs kept in the artifact: a build that dies on this host (run 2486: exit 1 after `Compiling thiserror`, no
+          # compiler message) must leave its cause behind (aclater/dsd2pcm-work#410)
+          { df -h . /tmp; free -m; nproc; ulimit -a; } > gate-out/build-host.txt 2>&1 || true
+          set -o pipefail
+          cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$prev" --root $PWD/target/prev dsd2pcm-cli 2>&1 | tee gate-out/build-prev.log
+          cargo build --release --locked -p dsd2pcm-cli --bins 2>&1 | tee gate-out/build-candidate.log
       - name: Wait until the host has drained its other runners (up to 4 h)
         shell: bash
         working-directory: ${{ github.workspace }}
