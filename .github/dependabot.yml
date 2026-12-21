@@ -30,5 +30,9 @@ updates:
     ignore:
       - dependency-name: "sha2"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # prodash 31.0.1 uses edition 2024 (rustc 1.85), above the 1.83 `msrv` floor. Not
+      # proposed again until the floor moves.
+      - dependency-name: "prodash"
+        versions: [">=31.0.1"]
     commit-message:
       prefix: deps
