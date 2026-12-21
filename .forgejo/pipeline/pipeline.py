@@ -344,6 +344,10 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     if kind == "breaking":
         return "issue-major", "breaking change since v%d.%d.%d: the owner starts the major release" % last
     version = prepared if kind is None else "%d.%d.%d" % bump(last, kind)
+    # A release prepared further ahead than the commits ask for (for example 0.3.0 after fix commits, which
+    # alone would give 0.2.2) is the version: otherwise the rule asks for 0.2.2 again on every run (devsys PR 2515).
+    if prepared and kind is not None and tuple(int(x) for x in prepared.split(".")) > bump(last, kind):
+        version = prepared
     if manifest != version or not changelog_names(changelog, version):
         return "issue-prep", "release v%s: the manifest says %s and CHANGELOG %s v%s" % (version, manifest, "names" if changelog_names(changelog, version) else "does not name", version)
     if verdict == "success":
