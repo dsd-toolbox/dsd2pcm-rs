@@ -43,12 +43,12 @@ struct Outcome {
     per_frame: Vec<u64>,
 }
 
-fn bytes(case: &Case, len: usize, salt: usize) -> Vec<u8> {
+fn bytes(case: &Case, len: usize, variant: usize) -> Vec<u8> {
     match case.constant {
         Some(b) => vec![b; len],
         None if case.data.is_empty() => vec![0x69; len],
         None => (0..len)
-            .map(|i| case.data[(i + salt * 977 + i / case.data.len()) % case.data.len()])
+            .map(|i| case.data[(i + variant * 977 + i / case.data.len()) % case.data.len()])
             .collect(),
     }
 }
