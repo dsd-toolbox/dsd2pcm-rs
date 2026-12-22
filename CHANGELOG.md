@@ -9,6 +9,8 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+## 0.3.1 - 2026-12-22
+
 ### Added
 
 - FLAC output in the library, behind the new feature `flac-encode` (off by default; it builds libFLAC through `libflac-sys`, which needs `cmake` and a C compiler): `dsd2pcm::flac_write::FlacWriter` writes 16 or 24-bit FLAC of 1 to 8 channels with the channel mask, Vorbis comments and the STREAMINFO MD5, and `create_flac_file` writes it through a temporary file renamed into place, refusing an existing output with `no_clobber`. The default build is unchanged.
