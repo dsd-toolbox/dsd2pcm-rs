@@ -26,7 +26,7 @@ jobs:
     runs-on: lab-container-rust
     container: {image: "${{ vars.CI_DEEP_IMAGE || 'localhost/lab/ci-dsd2pcm:1' }}"}
     # Worst case (fuzz, default 7200 s): build + (7200+600 s) fuzz + 1800 s parallel cmin + corpus save, about 3 h;
-    # miri 14400 s and mutants 16200 s stay below. 420 min is the runners' limit.
+    # miri 21600 s (14400 s without miri-core.sh) and mutants 16200 s stay below. 420 min is the runners' limit.
     timeout-minutes: 420
     env:
       DEEP_DIR: ""
