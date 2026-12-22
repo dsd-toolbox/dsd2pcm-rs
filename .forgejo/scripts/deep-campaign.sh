@@ -95,16 +95,19 @@ case "$SUITE" in
       # The product's own Miri runner: it skips the tests that need an hour or more under Miri and runs the
       # rest at the generic kernel level (a plain `cargo miri test --lib` timed out after 4 h, #438).
       # all = library, containers, flac, frames; capi is a part of its own.
-      ( export RUSTUP_TOOLCHAIN="$NIGHTLY"
-        timeout -k 60 "${DEEP_TIMEOUT:-14400}" nice -n 10 bash -c \
-          'bash .github/scripts/miri-core.sh all && bash .github/scripts/miri-core.sh capi' ) >>"$LOG" 2>&1; rc=$?
+      # The whole-suite run measured 214 min in the candidate gate, so this branch has a 21600 s cap.
+      MIRI_CAP="${DEEP_TIMEOUT:-21600}"
+      ( export RUSTUP_TOOLCHAIN="$NIGHTLY"; cd "$TOP" || exit 2
+        timeout -k 60 "$MIRI_CAP" nice -n 10 bash -c \
+          'bash "$1/.github/scripts/miri-core.sh" all && bash "$1/.github/scripts/miri-core.sh" capi' _ "$TOP" ) >>"$LOG" 2>&1; rc=$?
     else
+      MIRI_CAP="${DEEP_TIMEOUT:-14400}"
       # shellcheck disable=SC2046
-      MIRIFLAGS="${MIRIFLAGS:--Zmiri-disable-isolation}" timeout -k 60 "${DEEP_TIMEOUT:-14400}" nice -n 10 \
+      MIRIFLAGS="${MIRIFLAGS:--Zmiri-disable-isolation}" timeout -k 60 "$MIRI_CAP" nice -n 10 \
         cargo +"$NIGHTLY" miri test $(ws) $(excl) --lib -j "$JOBS" >>"$LOG" 2>&1; rc=$?
     fi
     passed=$(grep -cE '^test .* \.\.\. ok$' "$LOG"); failed=$(grep -cE '^test .* \.\.\. FAILED$' "$LOG")
-    [ "$rc" -eq 124 ] && broken "timed out after ${DEEP_TIMEOUT:-14400}s ($passed passed so far)"
+    [ "$rc" -eq 124 ] && broken "timed out after ${MIRI_CAP}s ($passed passed so far)"
     [ $(( passed + failed )) -gt 0 ] || broken "miri ran no tests (rc=$rc)"
     if [ "$rc" -ne 0 ]; then result FAIL "rc=$rc passed=$passed failed=$failed"; exit 1; fi
     result PASS "passed=$passed"
