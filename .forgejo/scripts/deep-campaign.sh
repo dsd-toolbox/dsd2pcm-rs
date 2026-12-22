@@ -91,9 +91,18 @@ case "$SUITE" in
     ;;
   miri)
     cargo +"$NIGHTLY" miri --version >/dev/null 2>&1 || broken "miri missing for $NIGHTLY"
-    # shellcheck disable=SC2046
-    MIRIFLAGS="${MIRIFLAGS:--Zmiri-disable-isolation}" timeout -k 60 "${DEEP_TIMEOUT:-14400}" nice -n 10 \
-      cargo +"$NIGHTLY" miri test $(ws) $(excl) --lib -j "$JOBS" >>"$LOG" 2>&1; rc=$?
+    if [ -f "$TOP/.github/scripts/miri-core.sh" ]; then
+      # The product's own Miri runner: it skips the tests that need an hour or more under Miri and runs the
+      # rest at the generic kernel level (a plain `cargo miri test --lib` timed out after 4 h, #438).
+      # all = library, containers, flac, frames; capi is a part of its own.
+      ( export RUSTUP_TOOLCHAIN="$NIGHTLY"
+        timeout -k 60 "${DEEP_TIMEOUT:-14400}" nice -n 10 bash -c \
+          'bash .github/scripts/miri-core.sh all && bash .github/scripts/miri-core.sh capi' ) >>"$LOG" 2>&1; rc=$?
+    else
+      # shellcheck disable=SC2046
+      MIRIFLAGS="${MIRIFLAGS:--Zmiri-disable-isolation}" timeout -k 60 "${DEEP_TIMEOUT:-14400}" nice -n 10 \
+        cargo +"$NIGHTLY" miri test $(ws) $(excl) --lib -j "$JOBS" >>"$LOG" 2>&1; rc=$?
+    fi
     passed=$(grep -cE '^test .* \.\.\. ok$' "$LOG"); failed=$(grep -cE '^test .* \.\.\. FAILED$' "$LOG")
     [ "$rc" -eq 124 ] && broken "timed out after ${DEEP_TIMEOUT:-14400}s ($passed passed so far)"
     [ $(( passed + failed )) -gt 0 ] || broken "miri ran no tests (rc=$rc)"
