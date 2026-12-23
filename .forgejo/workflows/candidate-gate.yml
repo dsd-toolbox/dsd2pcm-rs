@@ -96,6 +96,12 @@ jobs:
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 150
+    # A lab-soak job has one CPU: four parts together have the four CPUs that the one job had on lab-container, so each target gets as
+    # much CPU time as before (aclater/dsd2pcm-work#547). Every target is in exactly one part.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     outputs:
       stopped: ${{ steps.early.outputs.stopped }}
     steps:
@@ -140,9 +146,9 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
-      - name: 3. Fuzzing, every target at once, 1800 seconds each
+      - name: 3. Fuzzing, a quarter of the targets at once, 1800 seconds each
         run: |
-          RTP_JOBS=10 .github/scripts/release-test.sh fuzz 1800 2>&1 | tee gate-out/fuzz.log; test "$(tail -n1 gate-out/fuzz.log)" = 'PASS fuzz'; cp -r target/rtp-fuzz-logs gate-out/ || true
+          RTP_JOBS=10 .github/scripts/release-test.sh fuzz 1800 ${{ matrix.part }}/4 2>&1 | tee gate-out/fuzz.log; test "$(tail -n1 gate-out/fuzz.log)" = 'PASS fuzz'; cp -r target/rtp-fuzz-logs gate-out/ || true
       - name: CPUs and peak memory (information only)
         if: always()
         run: |
@@ -152,7 +158,7 @@ jobs:
       - uses: actions/upload-artifact@v3
         if: always()
         with:
-          name: fuzz
+          name: fuzz-${{ matrix.part }}
           path: gate-out
           if-no-files-found: warn
   soak:
@@ -711,7 +717,7 @@ jobs:
               if [ "$r" = skipped ]; then echo "$n: skipped (not started because a job it needs failed)"; else echo "$n: $r"; fi
               [ "$r" = success ] || { state=failure; red="$red $n($r)"; }
               # a matrix job's `stopped` output is that of the shard that finished last, so a stopped shard can go unseen here
-              [ "$n" = miri ] && [ "$r" = failure ] && echo "miri: a failed shard may have stopped early (the output of the last shard to finish is the one seen)"
+              { [ "$n" = miri ] || [ "$n" = fuzz ]; } && [ "$r" = failure ] && echo "$n: a failed shard may have stopped early (the output of the last shard to finish is the one seen)"
             fi
           done
           [ "$state" = success ] || echo "FAILED:$red; NOT RUN (stopped early):${early:- none}; first red job seen by a stopped job: ${first:-none}"
