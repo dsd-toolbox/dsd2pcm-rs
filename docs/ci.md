@@ -72,6 +72,21 @@ GitHub's hosted runners measured, as one job each: the C interface 22 to 27 minu
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
 
+## Time limits of the GitHub `ci.yml` main jobs
+
+The jobs of the public `ci.yml` that run on a push of `main` have `timeout-minutes`: `private-names` 10, `lint` 45, `test-other` (Windows and macOS) 60. The limits were set above normal run time with margin, without measured durations (infrastructure review of #487).
+
+- `test-other` is not only a main job: it also runs on the nightly schedule, on manual dispatch and on tag runs, and the 60-minute limit applies to those runs too. Check the nightly duration against it, not only the main push.
+- Baseline: the durations of the last three `main` runs of each job are recorded in the table below, from the job times GitHub shows. Update the table when a limit is changed, so the change has a baseline.
+
+| Job | Limit | Last three `main` runs (minutes) | Nightly (minutes) |
+| --- | --- | --- | --- |
+| `private-names` | 10 | not yet recorded | n/a |
+| `lint` | 45 | not yet recorded | n/a |
+| `test-other` | 60 | not yet recorded | not yet recorded |
+
+The durations are not filled in yet: the first main run after #487 had not been read when this was written, and the GitHub run list could not be read from the internal repository's host. Raise a limit when a recorded duration passes about two thirds of it.
+
 ## Fast tier of a pull request
 
 Every job of the lab `ci.yml` on a pull request is part of the fast tier; the single required check is `fast-ok` (job `fast-ok`), which needs all of them: `private-names`, `lint`, `filter-tables`, `test-x86_64`, `test-i686`, `capi`, `capi-src`, `msrv`, `deny`, `docs` and `cross-check` (`fuzz-smoke` and `miri-short` run on every code pull request but stay advisory, as before) (cargo check of `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`). A job added to `ci.yml` is gated by adding it to the `needs` of `fast-ok`. Jobs of 3 minutes or less run on `lab-fast`; the test legs stay on `lab-container`. A pull request whose files are all Markdown skips the compile jobs (`doc-only.sh`); any other change, including `Cargo.lock`, toolchain files, workflows and build scripts, runs everything. `.github/scripts/ci-cache.sh` turns on sccache when the image has it. The current job image (`ci-dsd2pcm:1`) has no sccache and the sccache image is not built yet, so `ci-cache.sh enable` prints "cold build" and the build cache is not live until a job image with sccache is built and the workflows point at it (the lab keeps the list of job images, `images.list`, outside this repository). The long tier (full Miri, fuzz, soak, perf, ARM, sanitizers) is the candidate gate and the nightly gate.
