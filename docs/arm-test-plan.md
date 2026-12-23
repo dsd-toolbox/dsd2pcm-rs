@@ -62,9 +62,10 @@ The limits leave room for a cold toolchain download and a slower board, so they 
 
 ## Product checks on ARM
 
-- **Soak RSS growth.** Growth of resident memory in the soak on ARM was reported (public dsd2pcm-rs#33, #5
-  here). The short soak is part of the release check; the cause (allocator arenas, `MALLOC_ARENA_MAX`) is to
-  be reproduced on judy and either fixed or documented with data. Open until measured.
+- **Resident memory in the soak.** Growth on ARM was reported (public dsd2pcm-rs#33, #5 here). Measured on the
+  board on 2026-12-23: the live heap does not grow, and the resident set, read after `malloc_trim(0)`, levels off.
+  The growth was free memory held in glibc's per-thread arenas ([testing](testing.md#soak-test)). Both soaks of the
+  release check (default arenas, and `MALLOC_ARENA_MAX=2`) keep watching it.
 
 - **Output identical to x86-64.** The golden hashes in the tests (`identity.rs`, `golden_files.rs`)
   are the same on every platform (AGENTS.md, "Output stability"), so a green `test-aarch64` is the

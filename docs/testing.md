@@ -150,6 +150,19 @@ the first. The resident set grows with the number of worker threads (each has it
 allocator arena) and wanders within them; the peak (`time -v`) was 497 MiB with 16
 workers and 282 to 286 MiB with 4, during the 230-frame six-channel iterations.
 
+On aarch64 (a six-core Cortex-A78AE board, two worker threads, 2026-12-23) the live heap does not grow
+either. The resident set after `malloc_trim(0)`:
+
+| glibc arenas | Iterations | Resident set, MiB, each tenth of the run | Medians, plateau and late (MiB) | Bound (MiB) |
+|---|---|---|---|---|
+| default | 3000 | 128 128 134 136 139 141 153 153 153 153 | 134, 153 | 202 |
+| default | 1000 | 140 136 125 121 149 173 173 169 145 125 | 139, 157 | 207 |
+| `MALLOC_ARENA_MAX=2` | 1000 | 97 100 101 101 100 100 100 100 100 100 | 101, 100 | 169 |
+| `MALLOC_ARENA_MAX=1` | 1000 | 94 97 98 98 98 98 98 98 98 98 | 98, 98 | 166 |
+
+So what moves is free memory in glibc's per-thread arenas. It stays bounded without any setting. A
+long-lived program that wants the lowest and steadiest figure can set `MALLOC_ARENA_MAX=2`.
+
 ## C leak loop
 
 `crates/dsd2pcm-capi/tests/leakloop.c` repeats, in one process, everything a long-lived C
