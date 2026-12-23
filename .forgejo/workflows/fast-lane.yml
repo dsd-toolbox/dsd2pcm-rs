@@ -20,6 +20,9 @@ jobs:
           REPO: ${{ github.repository }}
           BASE: ${{ github.event.pull_request.base.ref }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          HEADREF: ${{ github.event.pull_request.head.ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -eu
           d=$(mktemp -d)
@@ -127,7 +130,14 @@ jobs:
           "$py" -I -B "$d/lint_fast_lane.py" "$d"/wf/*.yml
           # Long jobs stay off the perf host's labels (devsys#2687). Program from the base branch; missing means the pull request that brings it.
           lcode=$(curl -sS -H "Authorization: token $TOKEN" -o "$d/lint_long_jobs.py" -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/lint_long_jobs.py?ref=$BASE")
+          # devsys#2983: the sync's own pull request that REMOVES this program (the product has not opted in, devsys#2853) was judged by the copy it removes, so it
+          # stayed red and the copy stayed. Same identity test as gate-dry-run.yml (the author is the host's sync account), and only when the head has no program.
+          if [ "$lcode" = 200 ] && [ "$HEADREF" = "pipeline/setup" ] && [ "$TITLE" = "ci: pipeline files from the setup repository" ] && { [ "$AUTHOR" = "product-settings" ] || [ "$AUTHOR" = "aclater" ]; }; then
+            hl=$(curl -sS -H "Authorization: token $TOKEN" -o /dev/null -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/lint_long_jobs.py?ref=$HEAD")
+            if [ "$hl" = 404 ]; then lcode=removed; fi
+          fi
           if [ "$lcode" = 200 ]; then "$py" -I -B "$d/lint_long_jobs.py" "$d"/wf/*.yml
+          elif [ "$lcode" = removed ]; then echo "long-jobs: the sync pull request removes the check program here; nothing to enforce"
           elif [ "$lcode" = 404 ]; then echo "long-jobs: the base branch has no check program yet; nothing to enforce"
           else echo "long-jobs: program fetch failed (HTTP $lcode)"; exit 1; fi
           # GitHub Actions budget. The program comes from the base branch. Missing means the pull request that brings it: nothing to enforce yet.
