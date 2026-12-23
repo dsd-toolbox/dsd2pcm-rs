@@ -443,21 +443,80 @@ jobs:
           path: gate-out
           if-no-files-found: warn
   quality:
-    # Item 11 (quality comparison with the previous release). The Python dsd-measure that produced these figures is retired and runs nowhere.
-    # Until the Rust version is wired in here, a release candidate is red in this job: it must not pass without measured quality. Any other run
-    # of the gate (nightly, a probe) says that the figures are missing and goes on, or it would be red every night for a known reason.
-    runs-on: pipeline-small
+    # Item 11 (quality comparison with the previous release), measured with the Rust dsd-measure built from a pinned commit of the public
+    # repository (no pip, no Python measurement tool). The multitone file's hash is pinned in .forgejo/gate/multitone.sha256 only after its
+    # levels and spacing were measured against the calculated values; until then that file says UNSET and this job is red on purpose.
+    runs-on: lab-container
     needs: [resolve]
-    timeout-minutes: 5
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 60
+    env:
+      DSD_MEASURE_COMMIT: 5e5977d0bc6673bec64866dc8df833e906cfc20a
     steps:
-      - name: Quality figures are missing
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
+      # gate scripts come from the workflow's own ref, not from the tag under test (an older tag may lack them)
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: .gate-src
+      - run: mkdir -p gate-out
+      - name: Previous release
         env:
-          IS_RC: ${{ needs.resolve.outputs.is_rc }}
+          PREVIOUS: ${{ inputs.previous }}
         run: |
-          echo "Item 11, quality comparison with the previous release: NOT MEASURED. The Python dsd-measure is retired, the Rust version is not wired in yet."
-          if [ "$IS_RC" = false ]; then echo "::warning::quality figures missing; not a release candidate, so the gate goes on"; exit 0; fi
-          echo "::error::quality figures missing: a release candidate needs them"
-          exit 1
+          prev=$(.gate-src/.forgejo/gate/previous-release.sh)
+          echo "previous release: $prev" | tee gate-out/previous.txt
+          echo "PREV=$prev" >> "$GITHUB_ENV"
+      - name: dsd-measure (Rust) at the pinned commit
+        run: |
+          git init -q target-dm && cd target-dm
+          git fetch -q --depth 1 https://github.com/dsd-toolbox/dsd-measure "$DSD_MEASURE_COMMIT"
+          git checkout -q FETCH_HEAD
+          [ "$(git rev-parse HEAD)" = "$DSD_MEASURE_COMMIT" ]
+          dir=.; [ -f rust/Cargo.toml ] && dir=rust
+          (cd "$dir" && cargo build --release --locked -p dsd-measure)
+          cp "$dir/target/release/dsd-measure" "$GITHUB_WORKSPACE/dsd-measure"
+          cd "$GITHUB_WORKSPACE"
+          ./dsd-measure --version | tee gate-out/dsd-measure-version.txt
+          echo "dsd-measure commit $DSD_MEASURE_COMMIT" | tee -a gate-out/dsd-measure-version.txt
+      - name: 11. Quality comparison with the previous release
+        run: |
+          mkdir -p target/quality
+          cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
+          cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$PREV" --root target/quality/old dsd2pcm-cli
+          # the old build is 0.2.0 or later: its "fast" is named fast (the suite's old devices pass --filter default for 0.1.x)
+          case "$PREV" in v0.1.*) ;; *) sed -i '/target\/quality\/old\/bin/s/--filter default/--filter fast/' suites/dsd2pcm.toml;; esac
+          ./dsd-measure run suites/dsd2pcm.toml --only reference_floor,levels,noise,alias_tones -o target/quality/report 2>&1 | tee gate-out/run.log
+          ./dsd-measure signals target/quality/signals --class A --profile quick --only multitone
+          sha256sum target/quality/signals/multitone.dsf | tee gate-out/multitone.sha
+          want=$(cat .gate-src/.forgejo/gate/multitone.sha256)
+          grep -q "^$want  " gate-out/multitone.sha || { echo "::error::multitone.dsf does not match .forgejo/gate/multitone.sha256 ($want)"; exit 1; }
+          null() { ./dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "$1" --device "$2" -o "target/quality/null/$3"; }
+          null "old fast 40 88200" "new fast 40 88200" fast-40-88200
+          null "old fast 40 176400" "new fast 40 176400" fast-40-176400
+          null "old fast 40 352800" "new fast 40 352800" fast-40-352800
+          null "old fast wide 176400" "new fast wide 176400" fast-wide-176400
+          null "old fast wide 352800" "new fast wide 352800" fast-wide-352800
+          null "old pysacd 88200" "new pysacd 88200" pysacd-88200
+          null "old pysacd 176400" "new pysacd 176400" pysacd-176400
+          null "old precise 40 88200" "new precise 40 88200" precise-40-88200
+          null "old precise 40 176400" "new precise 40 176400" precise-40-176400
+          null "old precise 40 352800" "new precise 40 352800" precise-40-352800
+          null "old precise wide 176400" "new precise wide 176400" precise-wide-176400
+          null "old precise wide 352800" "new precise wide 352800" precise-wide-352800
+          cp -r target/quality/report target/quality/null gate-out/
+          python3 -I .gate-src/.forgejo/gate/quality-compare.py target/quality/report target/quality/null gate-out/quality.md
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: quality
+          path: gate-out
+          if-no-files-found: warn
   perf:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
