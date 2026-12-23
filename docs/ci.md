@@ -74,18 +74,17 @@ Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
 
 ## Time limits of the GitHub `ci.yml` main jobs
 
-The jobs of the public `ci.yml` that run on a push of `main` have `timeout-minutes`: `private-names` 10, `lint` 45, `test-other` (Windows and macOS) 60. The limits were set above normal run time with margin, without measured durations (infrastructure review of #487).
+The jobs of the public `ci.yml` that run on a push of `main` have `timeout-minutes`: `private-names` 10, `lint` 45, `test-other` (Windows and macOS) 60. The limits are far above the measured times below, so a job that reaches one is stuck.
 
-- `test-other` is not only a main job: it also runs on the nightly schedule, on manual dispatch and on tag runs, and the 60-minute limit applies to those runs too. Check the nightly duration against it, not only the main push.
-- Baseline: the durations of the last three `main` runs of each job are recorded in the table below, from the job times GitHub shows. Update the table when a limit is changed, so the change has a baseline.
+- `test-other` also runs on the nightly schedule, on manual dispatch and on tag runs, and the 60-minute limit applies there too.
+- Update the table when a limit is changed, so the change has a baseline. Raise a limit when a recorded duration passes about two thirds of it.
 
-| Job | Limit | Last three `main` runs (minutes) | Nightly (minutes) |
+| Job | Limit | Last three `main` runs | Nightly |
 | --- | --- | --- | --- |
-| `private-names` | 10 | not yet recorded | n/a |
-| `lint` | 45 | not yet recorded | n/a |
-| `test-other` | 60 | not yet recorded | not yet recorded |
-
-The durations are not filled in yet: the first main run after #487 had not been read when this was written, and the GitHub run list could not be read from the internal repository's host. Raise a limit when a recorded duration passes about two thirds of it.
+| `private-names` | 10 min | 17 s, 18 s, 15 s (21 Dec 2026) | 17 s |
+| `lint` | 45 min | 44 s, 42 s, 52 s (21 Dec 2026) | 41 s |
+| `test-other`, Windows | 60 min | not on `main` pushes before 23 Dec 2026 | 5 min 43 s, 5 min 13 s |
+| `test-other`, macOS | 60 min | not on `main` pushes before 23 Dec 2026 | 2 min 0 s; cancelled at 16 min 30 s on 22 Dec 2026 |
 
 ## Fast tier of a pull request
 
