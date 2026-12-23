@@ -83,7 +83,7 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 
 - Dependencies: `prodash` 31 (default features off), `tempfile` 3, `thiserror` 2 and (command-line tool only) `clap` 4.6 (no default features) are added; the shared versions are in the workspace's `[workspace.dependencies]`. cargo-deny now denies duplicate versions (one skip: `windows-sys` 0.59, from `tempfile` 3.20.0, which is held for the 1.83 MSRV). `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
 
-## 0.2.2 - 2026-12-09 (not published; released as part of 0.3.1)
+## 0.2.2 - 2026-12-09 (not published; folded into 0.3.0)
 
 ### Added
 
