@@ -29,6 +29,9 @@ clap.workspace = true
 # so the temporary output file is removed.
 signal-hook.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [features]
 default = ["flac"]
 flac = ["dsd2pcm/flac"]
