@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Can the candidate gate reuse a finished job of the pull-request CI for this exact commit?
+
+  reuse-result.py API REPO SHA JOB [WORKFLOW]      prints `reuse=true run=N` or `reuse=false why=...` (always exit 0; the gate runs the job on false)
+  reuse-result.py --self-test
+
+Key: the commit's TREE (not its id): the pull request head and the merge or tag commit carry the same files, so the same Cargo.lock, toolchain pins,
+scripts, workflows and image recipe (.forgejo/dsd2pcm-gate.Containerfile). A reuse needs a finished SUCCESS of the named job of WORKFLOW (default ci.yml)
+on a pull_request run whose commit has that tree. A missing, failed, cancelled, skipped, older-tree or unreadable result is `false`: the gate then runs the job itself,
+so a reuse can only save time, never turn a red or missing result into green. Limits: the image is named by tag (localhost/lab/ci-dsd2pcm:1) and a job cannot read
+its own image digest, so a rebuild of the image under the same tag with the same Containerfile is not seen (Lab Ops: label the image with its digest, then add it to the key).
+Needs TOKEN in the environment."""
+import json, os, sys, urllib.request
+
+MAX_RUNS = 60
+
+
+def get(api, token, path):
+    req = urllib.request.Request(api + path, headers={"Authorization": "token " + token})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def decide(fetch, repo, sha, job, workflow="ci.yml"):
+    """fetch(path) -> parsed JSON. Returns (reuse, text)."""
+    try:
+        tree = fetch(f"/repos/{repo}/git/commits/{sha}")["commit"]["tree"]["sha"]
+        runs = fetch(f"/repos/{repo}/actions/runs?event=pull_request&status=success&limit={MAX_RUNS}")["workflow_runs"]
+    except Exception as e:  # unreadable is not a result
+        return False, f"unreadable: {type(e).__name__}"
+    seen = {}
+    for r in runs:
+        if r.get("workflow_id") != workflow:
+            continue
+        c = r["commit_sha"]
+        try:
+            if c not in seen:
+                seen[c] = fetch(f"/repos/{repo}/git/commits/{c}")["commit"]["tree"]["sha"]
+            if seen[c] != tree:
+                continue
+            jobs = fetch(f"/repos/{repo}/actions/runs/{r['id']}/jobs")
+        except Exception:
+            continue
+        for j in jobs:
+            if j.get("name") == job and j.get("status") == "success":
+                return True, f"run={r['index_in_repo']} commit={c[:12]} tree={tree[:12]}"
+    return False, f"no successful {job} of {workflow} on tree {tree[:12]}"
+
+
+def self_test():
+    def mk(tree_of, runs, jobs):
+        def f(p):
+            if "/git/commits/" in p:
+                return {"commit": {"tree": {"sha": tree_of[p.rsplit('/', 1)[1]]}}}
+            if "/actions/runs?" in p:
+                return {"workflow_runs": runs}
+            if p.endswith("/jobs"):
+                return jobs[p.split('/')[-2]]
+            raise KeyError(p)
+        return f
+    run = lambda i, c, w="ci.yml": {"id": i, "index_in_repo": i, "commit_sha": c, "workflow_id": w}
+    ok = lambda s: [{"name": "test-i686", "status": s}]
+    t = {"tag": "T", "pr": "T", "old": "U"}
+    assert decide(mk(t, [run(1, "pr")], {"1": ok("success")}), "r", "tag", "test-i686")[0]
+    assert not decide(mk(t, [run(1, "pr")], {"1": ok("failure")}), "r", "tag", "test-i686")[0]
+    assert not decide(mk(t, [run(1, "pr")], {"1": ok("skipped")}), "r", "tag", "test-i686")[0]
+    assert not decide(mk(t, [run(1, "old")], {"1": ok("success")}), "r", "tag", "test-i686")[0]
+    assert not decide(mk(t, [run(1, "pr", "other.yml")], {"1": ok("success")}), "r", "tag", "test-i686")[0]
+    assert not decide(mk(t, [], {}), "r", "tag", "test-i686")[0]
+    assert not decide(mk(t, [run(1, "pr")], {"1": [{"name": "x", "status": "success"}]}), "r", "tag", "test-i686")[0]
+    def boom(p): raise OSError("down")
+    assert decide(boom, "r", "tag", "test-i686") == (False, "unreadable: OSError")
+    print("OK reuse-result self-test")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        self_test(); sys.exit(0)
+    api, repo, sha, job = sys.argv[1:5]
+    wf = sys.argv[5] if len(sys.argv) > 5 else "ci.yml"
+    token = os.environ.get("TOKEN", "")
+    ok, text = decide(lambda p: get(api, token, p), repo, sha, job, wf) if token else (False, "no TOKEN")
+    print(("reuse=true " if ok else "reuse=false why=") + text)
