@@ -537,10 +537,10 @@ libunwind. The way to a marked shared library is to link it against the system's
 - S1 reads each window as 64-bit words cut into 13-bit chunks, one table per chunk (5
   lookups per output instead of 8 byte tables; 12-byte wide windows: 8 instead of 12). The
   sum is the same integer. On 32-bit targets below AVX2 (the generic level; at `sse2` only
-  DSD128 and DSD256 input, see the rows below) it reads 32-bit words (a 64-bit shift takes a register pair there) with byte tables, as
-  scarletbook-pcm does: 8 KiB for S1's window, which stays in the level-1 cache of small
-  in-order cores such as Atom, where every table read from the level-2 cache stalls the
-  core. The AVX2 levels keep the 13-bit chunks on 32-bit targets too (CPUs with large
+  DSD128 and DSD256 input, see the rows below) it reads 32-bit words (a 64-bit shift takes
+  a register pair there) with byte tables, as scarletbook-pcm does: 8 KiB for S1's window,
+  which stays in the level-1 cache of small in-order cores such as Atom, where every table
+  read from the level-2 cache stalls the core. The ordered AVX2 levels keep the 13-bit chunks on 32-bit targets too (CPUs with large
   caches, where fewer lookups win). `s1_chunks_match_bytes` checks both layouts.
 - The FIR kernels compute blocks of independent outputs (16 generic, 32 with AVX2; the
   generic Fir1 8 on 32-bit x86, whose SSE2 has 8 vector registers), so the compiler puts
