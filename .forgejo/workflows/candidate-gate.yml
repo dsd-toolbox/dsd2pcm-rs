@@ -732,7 +732,7 @@ jobs:
           )
           printf '%s\n' "$times" | grep '^MIRI' || true
           slow=$(printf '%s\n' "$times" | sed -n 's/^SLOWEST //p' | head -n1 | sed 's/[^A-Za-z0-9 ,]//g')
-          if [ -n "$slow" ]; then desc=$(printf "%s; slowest miri shards: %s" "$desc" "$slow" | cut -c1-240); fi
+          if [ -n "$slow" ]; then desc=$(printf "%s; slowest miri shards: %s" "$desc" "$slow" | cut -c1-220); fi
           echo "tested commit $sha: $state"
           code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
             -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state$desc\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
