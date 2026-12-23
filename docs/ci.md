@@ -63,15 +63,6 @@ GitHub's hosted runners measured, as one job each: the C interface 22 to 27 minu
 - Needs the lab (FUSE mount, performance timing, hardware ARM, or the release candidate gate): keep it in the lab, off the pre-merge workflow unless it is a fast check.
 - Every GitHub workflow pins actions by commit SHA, sets `permissions: contents: read`, sets a timeout under 6 hours, sets `concurrency` with `cancel-in-progress: true` (except `release.yml` and `bench.yml`), and caches what it rebuilds. It sets no repository secret. `security-events: write` is only for a SARIF upload, and the workflow says why. Scripts shared by both sides live under `.github/scripts`. Nothing in a public file names a machine, an address, or a private repository.
 
-## See also
-
-- [Which checks a pull request runs](lab-ci.md)
-- [Testing for long-lived processes](testing.md)
-- [Fuzzing](fuzzing.md)
-- [Development](development.md)
-
-Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
-
 ## Time limits of the GitHub `ci.yml` main jobs
 
 The jobs of the public `ci.yml` that run on a push of `main` have `timeout-minutes`: `private-names` 10, `lint` 45, `test-other` (Windows and macOS) 60. The limits are far above the measured times below, so a job that reaches one is stuck.
@@ -96,3 +87,12 @@ Known limits of the fast tier (infrastructure review of #454, #460):
 - The 10-minute limit on the `lab-fast` jobs was set without measured durations. Record a cold and a warm run per job here and raise the limit when the margin is thin.
 - `cross-check` is a cold `cargo check --all-targets` for two extra targets with 4 GB per job. An out-of-memory kill turns `fast-ok` red.
 - `fast-ok` is the single required check only after the branch protection change is made; until then the previous set of required checks applies.
+
+## See also
+
+- [Which checks a pull request runs](lab-ci.md)
+- [Testing for long-lived processes](testing.md)
+- [Fuzzing](fuzzing.md)
+- [Development](development.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
