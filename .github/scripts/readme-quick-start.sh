@@ -11,7 +11,8 @@
 #
 # Between a version bump and its tag the README names a release that does not exist yet:
 # when the block's download URL is missing and the tag it names is not in the repository,
-# the check passes with a notice. A missing download for an existing tag fails.
+# the check passes with a notice. The same holds for a tag younger than a day whose release is not
+# published yet. Any other missing download for an existing tag fails.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -38,7 +39,18 @@ if [[ -n "$url" ]] && ! curl -fsSIL --retry 3 -o /dev/null "$url"; then
     repo=${url%%/releases/download/*}
     tag=$(sed -n 's#.*/releases/download/\([^/]*\)/.*#\1#p' <<< "$url")
     if git ls-remote --exit-code --tags "$repo.git" "refs/tags/$tag" > /dev/null; then
-        echo "::error::$url does not download, but the tag $tag exists"
+        # The release workflow needs a few hours after the tag (builds, two approvals). In that time the newest published release is an
+        # older one. A published release without the file, or no release a day after the tag, is a fault.
+        git init -q "$work/tag"
+        git -C "$work/tag" fetch -q --depth 1 "$repo.git" "refs/tags/$tag:refs/tags/$tag"
+        tagged=$(git -C "$work/tag" for-each-ref --format='%(creatordate:unix)' "refs/tags/$tag")
+        hours=$(( ($(date +%s) - tagged) / 3600 ))
+        latest=$(curl -sI --retry 3 -o /dev/null -w '%{redirect_url}' "$repo/releases/latest")
+        if (( hours < ${RELEASE_HOURS:-24} )) && [[ $latest == */releases/tag/v* && $latest != */"$tag" ]]; then
+            echo "::notice::$tag was tagged $hours h ago and its release is not published yet: Quick start not run"
+            exit 0
+        fi
+        echo "::error::$url does not download, but the tag $tag exists ($hours h old)"
         exit 1
     fi
     echo "::notice::$tag is not released yet (between the version bump and the tag): Quick start not run"
