@@ -28,7 +28,7 @@ esac
 
 # DSD2PCM_LEVELS="generic sse2" runs only those levels (a CI shard); a name this target does not have is an error, so a shard cannot silently test nothing.
 if [[ -n "${DSD2PCM_LEVELS:-}" ]]; then
-    want=($DSD2PCM_LEVELS)
+    read -ra want <<< "$DSD2PCM_LEVELS"
     for w in "${want[@]}"; do
         [[ " ${levels[*]} " == *" $w "* ]] || { echo "::error::level $w is not a level of $target (${levels[*]})"; exit 1; }
     done
