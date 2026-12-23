@@ -9,6 +9,7 @@ The lab runs fast checks before each merge and the full release candidate gate b
 | Job | Where | Trigger | Release check covering it |
 |---|---|---|---|
 | `private-names` | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR and push to `main`; GitHub: push to `main`, nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge) |
+| `pipeline-selftest` (tests of the lab's pipeline scripts) | Lab (`ci.yml`) | PR and push to `main` | Not in the `needs` of `fast-ok`; the required `lint` job runs the same tests on a PR |
 | `lint` (format, clippy, docs build, script syntax, unit tests, selftests) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: push to `main`, nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge); candidate gate `tests` |
 | `filter-tables` (NumPy check) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Candidate gate `tests` |
 | `test-x86_64` (aggregator of three jobs `test-x86_64-simd-generic-sse2`, `test-x86_64-simd-avx2`, `test-x86_64-soak-release-flac`: SIMD levels generic and sse2; avx2 and avx2fma; short soak with the FLAC writer, consumer release profile and FLAC tests) | Lab (`ci.yml`) and GitHub (`ci.yml` `test-linux`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge); candidate gate `tests` and `soak` (1 h) |
