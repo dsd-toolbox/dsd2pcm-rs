@@ -11,7 +11,7 @@
 #   2. publish the crates to crates.io with trusted publishing (OIDC, no stored token), in
 #      dependency order: dsd2pcm, then dsd2pcm-capi if it is publishable (not for 0.1.0),
 #      then dsd2pcm-cli (.github/scripts/publish-crates.sh). This job runs in the GitHub
-#      environment `release`, whose required reviewers approve it;
+#      environment `release`: it starts by itself after that environment's 10-minute wait;
 #   3. create the GitHub release with nineteen archives (dsd2pcm-<v>-<platform> for eight
 #      platforms, libdsd2pcm-<v>-<platform> for nine, the source, dsd2pcm-<v>-src made
 #      with git archive, and the C library's source, libdsd2pcm-<v>-src made by
@@ -202,7 +202,7 @@ jobs:
   # macOS arm64 and x86_64, in three jobs so that the signing credentials reach one job and one
   # step only: "macos" builds and tests (no secrets) on each architecture's own runner (x86_64
   # on the Intel image macos-15-intel), "macos-sign" signs, notarises and packs both
-  # (environment `release` on a tag: one approval, one notarisation), "macos-check" unpacks
+  # (environment `release` on a tag: one wait, one notarisation), "macos-check" unpacks
   # the archives on a clean runner of each architecture and checks them.
   macos:
     if: ${{ inputs.part != 'arm' }}
@@ -273,7 +273,7 @@ jobs:
           retention-days: 1
 
   # Signing and notarisation of both architectures' files, then the four archives. On a tag the job runs in the environment
-  # `release` (required reviewers), which holds the six MACOS_* secrets (docs/release.md); a tag
+  # `release` (10-minute wait), which holds the six MACOS_* secrets (docs/release.md); a tag
   # without them fails here, before anything is published. Other runs have no environment and
   # no secrets: the files stay unsigned (ad-hoc signed by the linker) and a notice says so.
   # The secrets are read by one step only, through env:, and the temporary keychain and key
@@ -814,8 +814,8 @@ jobs:
             echo "The Linux aarch64 files follow in a second step (check-arm, release-arm)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Publishing to crates.io, on a tag only, in the environment `release` (required reviewers:
-  # docs/release.md). Trusted publishing: the job's OIDC token is exchanged for a crates.io
+  # Publishing to crates.io, on a tag only, in the environment `release` (10-minute wait, no
+  # approval: docs/release.md). Trusted publishing: the job's OIDC token is exchanged for a crates.io
   # token valid for 30 minutes, revoked when the job ends; no token is stored in the repository.
   crates:
     name: publish to crates.io
@@ -1002,8 +1002,8 @@ jobs:
       && (needs.release.result == 'success' || inputs.part == 'arm') }}
     runs-on: ubuntu-24.04
     # A manual run with part `arm` skips `crates` and `release`, so it would reach this job
-    # without the approval they need: in that case the job runs in the environment `release`
-    # (required reviewers) too. In the run of the tag the approval of `release` stands.
+    # without the wait they have: in that case the job runs in the environment `release`
+    # (10-minute wait) too. In the run of the tag those two jobs have waited already.
     environment: ${{ inputs.part == 'arm' && 'release' || '' }}
     # One writer of SHA256SUMS and the notes per tag: this job of a tag run and a manual `arm`
     # run for the same tag wait for each other.
