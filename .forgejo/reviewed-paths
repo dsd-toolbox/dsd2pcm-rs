@@ -9,3 +9,5 @@ crates/dsd2pcm/tests/golden_files.rs
 crates/dsd2pcm/tests/high_rate.rs
 crates/dsd2pcm/tests/identity.rs
 crates/dsd2pcm/tests/pysacd-ref/
+# The accepted disagreements and the limits of the two differential jobs: a wider table is a weaker check.
+tools/differential/

@@ -470,7 +470,7 @@ jobs:
       - name: 11. Quality comparison with the previous release (dsd-measure 0.1.4 as the suite pins it)
         run: |
           mkdir -p target/quality
-          pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
+          .gate-src/.github/scripts/install-dsd-measure.sh
           export PATH="$HOME/.local/bin:$PATH"
           dsd-measure --version | tee gate-out/dsd-measure-version.txt
           grep -q '^0.1.4' gate-out/dsd-measure-version.txt || grep -q '0.1.4' gate-out/dsd-measure-version.txt

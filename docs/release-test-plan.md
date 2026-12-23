@@ -329,7 +329,7 @@ Install the pinned measurement suite and build the two versions under `target/qu
 
 <!-- docs-run: checkout=1 -->
 ```sh
-pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
+.github/scripts/install-dsd-measure.sh
 dsd-measure --version
 cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
 # facts:release repo=dsd-toolbox/dsd2pcm-rs fmt="cargo install --locked --git https://github.com/{repo} --tag {tag} --root target/quality/old dsd2pcm-cli"

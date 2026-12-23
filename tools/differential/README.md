@@ -85,12 +85,12 @@ On x86-64 Linux, from the repository root:
 python3 -m venv target/differential
 target/differential/bin/pip install --require-hashes --only-binary=:all: -r tools/differential/requirements-ffmpeg.txt
 cargo build --locked -p dsd2pcm --example dsd_dump
-python3 -I tools/differential/readers.py --ours target/debug/examples/dsd_dump \
-    --ffmpeg "$(target/differential/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+target/differential/bin/python -c 'import imageio_ffmpeg, os; os.symlink(imageio_ffmpeg.get_ffmpeg_exe(), "target/differential/ffmpeg")'
+python3 -I tools/differential/readers.py --ours target/debug/examples/dsd_dump --ffmpeg target/differential/ffmpeg
 
-target/differential/bin/pip install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
+.github/scripts/install-dsd-measure.sh
 cargo build --release --locked -p dsd2pcm-cli
-python3 -I tools/differential/pcm.py --dsd2pcm target/release/dsd2pcm --dsd-measure target/differential/bin/dsd-measure
+python3 -I tools/differential/pcm.py --dsd2pcm target/release/dsd2pcm --dsd-measure ~/.local/bin/dsd-measure
 ```
 
 ffmpeg (this build: GPL-3.0-or-later) and dsd-measure (MIT OR Apache-2.0) are run as separate

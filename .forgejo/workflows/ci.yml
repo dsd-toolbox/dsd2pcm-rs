@@ -440,8 +440,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - name: dsd-measure 0.1.4, the commit the release comparison pins
-        run: pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
+      - name: dsd-measure 0.1.4, the commit the release comparison pins, every package by its hash
+        run: .github/scripts/install-dsd-measure.sh
       - run: cargo build --release --locked -p dsd2pcm-cli
       - name: Every filter and rate within its limits
         run: python3 -I tools/differential/pcm.py --dsd2pcm target/release/dsd2pcm --dsd-measure "$HOME/.local/bin/dsd-measure"
