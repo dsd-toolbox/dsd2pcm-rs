@@ -167,9 +167,15 @@ for l in sys.stdin:
       n=$((n+1)); log "valgrind $b"
       timeout -k 60 3600 valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite \
         "$b" --test-threads=1 >>"$LOG" 2>&1; rc=$?
-      [ "$rc" -eq 99 ] && { bad=$((bad+1)); log "valgrind errors in $b"; }
+      # Only 0 is clean. 99 is a memcheck error, 101 a failing test: findings. 124/137 the time limit, 1 valgrind's own fatal exit, 126/127 a binary
+      # that cannot start: nothing was proven about this binary, so the suite is broken, never a pass.
+      case "$rc" in
+        0) ;;
+        1|124|126|127|137) broken "valgrind did not run $b to its end (exit $rc), after $n binaries, $bad with findings" ;;
+        *) bad=$((bad+1)); log "valgrind: exit $rc in $b" ;;
+      esac
     done < "$OUT/valgrind-bins.txt"
-    if [ "$bad" -gt 0 ]; then result FAIL "$bad of $n binaries with memcheck errors"; exit 1; fi
+    if [ "$bad" -gt 0 ]; then result FAIL "$bad of $n binaries with memcheck errors or failing tests"; exit 1; fi
     result PASS "$n binaries clean"
     ;;
   deny)
@@ -192,7 +198,7 @@ for l in sys.stdin:
     result PASS "passed=$passed"
     ;;
   mutants)
-    command -v cargo-mutants >/dev/null || { log "cargo-mutants is not in this image yet (next ci-dsd2pcm tag, devsys #2524)"; result SKIP "cargo-mutants not in the image yet"; exit 0; }
+    command -v cargo-mutants >/dev/null || broken "cargo-mutants is not in this image: no mutant was tested"
     # shellcheck disable=SC2046
     timeout -k 60 "${DEEP_TIMEOUT:-16200}" nice -n 10 cargo mutants $( [ -n "$(ws)" ] && echo --workspace ) \
       -j "$(( JOBS / 2 > 0 ? JOBS / 2 : 1 ))" --timeout-multiplier 3 --output "$OUT" -- --lib >>"$LOG" 2>&1; rc=$?
