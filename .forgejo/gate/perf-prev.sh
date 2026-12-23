@@ -1,6 +1,6 @@
 #!/bin/bash
 # Performance of the candidate's dsd2pcm against the previous release's, same machine, alternating order.
-#   perf-prev.sh OLD_BIN NEW_BIN OUTDIR [ROUNDS]   (default 5; a 60 s 2-channel and 6-channel music-like DSF)
+#   perf-prev.sh OLD_BIN NEW_BIN OUTDIR [ROUNDS]   (default 5, 15 for 6 ch 352.8 kHz; a 60 s 2-channel and 6-channel music-like DSF)
 # Records the load average before and after; waits up to 30 min for the 1-minute load to be at most 2.0, then measures;
 # exits 3 (not measured) if it never gets quiet. Fails if the candidate's best time is more than 5 % slower than the old one's.
 set -euo pipefail
@@ -24,7 +24,11 @@ for ch in 2 6; do
     python3 -I .github/scripts/make-test-dsf.py --music 60 "$ch" "$out/in-${ch}ch.dsf"
     for rate in 176400 352800; do
         bo=999999; bn=999999
-        for r in $(seq 1 "$rounds"); do
+        # 6 ch at 352.8 kHz alone has a run-to-run spread of about 25 % (sd 4.3 % of the best of 5 in 22 gate runs, 3 of them over +5 %
+        # with a symmetric spread around zero: noise, not a slowdown). The limit stays 5 %; that configuration takes the best of more rounds.
+        n=$rounds
+        if [ "$ch" = 6 ] && [ "$rate" = 352800 ]; then n=${NOISY_ROUNDS:-15}; (( n < rounds )) && n=$rounds; fi
+        for r in $(seq 1 "$n"); do
             if (( r % 2 )); then order="$old $new"; else order="$new $old"; fi
             for b in $order; do
                 s=$(date +%s%N)
