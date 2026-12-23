@@ -59,6 +59,30 @@ esac
 # DSD2PCM_SELFTEST=1 stops after the CPU check (no cargo test).
 [[ -n "${DSD2PCM_SELFTEST:-}" ]] && exit 0
 
+# DSD2PCM_PARALLEL=1 (CI): build the test binaries once, then run every level at the same time as separate processes (the level is an
+# environment variable of the process), so the job costs one build plus the slowest level instead of the levels one after the other.
+# Each level's output is printed whole, in order, afterwards; one failed level fails the script.
+if [[ "${DSD2PCM_PARALLEL:-}" == 1 ]]; then
+    cargo test --workspace --locked --no-run "$@"
+    logdir=$(mktemp -d)
+    pids=()
+    for level in "${levels[@]}"; do
+        DSD2PCM_SIMD=$level cargo test --workspace --locked "$@" >"$logdir/$level.log" 2>&1 &
+        pids+=($!)
+    done
+    rc=0
+    for i in "${!levels[@]}"; do
+        code=0
+        wait "${pids[$i]}" || code=$?
+        echo "::group::cargo test, DSD2PCM_SIMD=${levels[$i]} ($target): exit $code"
+        cat "$logdir/${levels[$i]}.log"
+        echo "::endgroup::"
+        [[ $code == 0 ]] || rc=1
+    done
+    rm -rf "$logdir"
+    exit $rc
+fi
+
 for level in "${levels[@]}"; do
     echo "::group::cargo test, DSD2PCM_SIMD=$level ($target)"
     DSD2PCM_SIMD=$level cargo test --workspace --locked "$@"

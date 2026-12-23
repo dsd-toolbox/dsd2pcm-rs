@@ -147,88 +147,23 @@ jobs:
           "$HOME/venv/bin/pip" install --require-hashes --only-binary=:all: -r tools/filters/requirements.txt
       - if: needs.changes.outputs.code != 'false'
         run: '"$HOME/venv/bin/python" -I tools/filters/design_precise.py --check'
-  test-x86_64-simd-generic-sse2:
-    # The x86_64 tests split by measured duration (a 7 min job became jobs of 2-3 min): SIMD levels generic and sse2. Every step of the old job runs in exactly one of three jobs.
-    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
-    needs: [changes]
-    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - name: Documentation-only pull request
-        if: needs.changes.outputs.code == 'false'
-        run: 'echo "documentation only: this job does not compile or test"'
-      - name: Tests at SIMD levels generic and sse2
-        if: needs.changes.outputs.code != 'false'
-        env: {DSD2PCM_LEVELS: "generic sse2"}
-        run: .github/scripts/test-simd-levels.sh
-  test-x86_64-simd-avx2:
-    # SIMD levels avx2 and avx2fma (see test-x86_64-simd-generic-sse2).
-    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
-    needs: [changes]
-    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - name: Documentation-only pull request
-        if: needs.changes.outputs.code == 'false'
-        run: 'echo "documentation only: this job does not compile or test"'
-      - name: Tests at SIMD levels avx2 and avx2fma
-        if: needs.changes.outputs.code != 'false'
-        env: {DSD2PCM_LEVELS: "avx2 avx2fma"}
-        run: .github/scripts/test-simd-levels.sh
-  test-x86_64-soak-release-flac:
-    # Short soak with the FLAC writer, consumer release profile and FLAC tests (see test-x86_64-simd-generic-sse2).
-    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
-    needs: [changes]
-    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - name: Documentation-only pull request
-        if: needs.changes.outputs.code == 'false'
-        run: 'echo "documentation only: this job does not compile or test"'
-      - name: Soak test, short
-        if: needs.changes.outputs.code != 'false'
-        env: {DSD2PCM_SOAK_ITERATIONS: "1000"}
-        run: cargo test --locked -p dsd2pcm --features flac-encode --test soak -- --ignored --nocapture --test-threads=1
-      - name: Tests in a consumer's release profile
-        if: needs.changes.outputs.code != 'false'
-        env:
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-          CARGO_PROFILE_RELEASE_LTO: "false"
-          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
-        run: cargo test --workspace --locked --release
-      - name: FLAC output (libFLAC), round trip and the reference flac tool
-        if: needs.changes.outputs.code != 'false'
-        run: |
-          cargo test --locked -p dsd2pcm --features flac-encode --lib flac_write
-          cargo test --locked -p dsd2pcm-capi --features flac-encode --lib output_format
-          cargo test --locked -p dsd2pcm-cli --features flac-encode --test args
   test-x86_64:
-    # The required check name of the old single job; passes only when each of the three jobs ended success (listed one by one, as fast-ok does).
-    needs: [test-x86_64-simd-generic-sse2, test-x86_64-simd-avx2, test-x86_64-soak-release-flac]
-    if: ${{ github.event_name == 'pull_request' && always() }}
-    runs-on: pipeline-small
-    timeout-minutes: 5
+    # One job, three lanes at once (.github/scripts/test-x86_64-lanes.sh): the three jobs it was split into cost more runner minutes in all than the one job before them.
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
+    needs: [changes]
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 120
     steps:
-      - name: Every x86_64 test job passed
-        env:
-          R1: ${{ needs.test-x86_64-simd-generic-sse2.result }}
-          R2: ${{ needs.test-x86_64-simd-avx2.result }}
-          R3: ${{ needs.test-x86_64-soak-release-flac.result }}
-        run: |
-          echo "simd-generic-sse2: $R1, simd-avx2: $R2, soak-release-flac: $R3"
-          [ "$R1" = success ] && [ "$R2" = success ] && [ "$R3" = success ] || { echo "::error::an x86_64 test job did not succeed"; exit 1; }
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Documentation-only pull request
+        if: needs.changes.outputs.code == 'false'
+        run: 'echo "documentation only: this job does not compile or test"'
+      - name: Tests (SIMD levels, release profile and FLAC at the same time)
+        if: needs.changes.outputs.code != 'false'
+        run: .github/scripts/test-x86_64-lanes.sh
   test-i686:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
@@ -251,6 +186,7 @@ jobs:
           printf 'int main(void) { return 0; }\n' > m32.c
           gcc -m32 -o m32 m32.c && ./m32
       - if: needs.changes.outputs.code != 'false'
+        env: {DSD2PCM_PARALLEL: "1"}
         run: .github/scripts/test-simd-levels.sh --target "$TARGET"
       - name: The CLI is a 32-bit x86 program
         if: needs.changes.outputs.code != 'false'
