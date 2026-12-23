@@ -699,6 +699,40 @@ jobs:
           done
           [ "$state" = success ] || echo "FAILED:$red; NOT RUN (stopped early):${early:- none}; first red job seen by a stopped job: ${first:-none}"
           desc=""; [ "$state" = success ] || desc=$(printf " (red:%s; not run:%s)" "$red" "${early:- none}" | cut -c1-200 | sed "s/[^A-Za-z0-9 ()_:;,.-]//g")
+          # The measurement of aclater/dsd2pcm-work#334: the run time of each Miri shard (aim: none above about 25 minutes), read from the
+          # run's job list, printed here and the slowest three put in the status text. Advisory only: any problem leaves the verdict as it is.
+          export RUN_INDEX=${RUN_URL##*/}
+          times=$(python3 -I - <<'PY' 2>&1 || true
+          import json, os, urllib.request
+          from datetime import datetime
+          def ts(x):
+              return datetime.fromisoformat(x.replace("Z", "+00:00"))
+          try:
+              def get(path):
+                  req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
+                  return json.load(urllib.request.urlopen(req, timeout=30))
+              rid = None
+              for page in range(1, 5):
+                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
+                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
+                  if rid or len(runs) < 50:
+                      break
+              rows = []
+              for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs"):
+                  if j["name"].startswith("miri (") and j.get("started_at") and j.get("completed_at"):
+                      rows.append((round((ts(j["completed_at"]) - ts(j["started_at"])).total_seconds() / 60), j["name"]))
+              rows.sort(reverse=True)
+              for m, n in rows:
+                  print(f"MIRI {m:4d} min  {n}")
+              print("SLOWEST " + (", ".join(f"{m}m" for m, _ in rows[:3]) if rows else "unknown"))
+          except Exception as e:
+              print("SLOWEST unknown")
+              print(f"MIRI times not read: {e}")
+          PY
+          )
+          printf '%s\n' "$times" | grep '^MIRI' || true
+          slow=$(printf '%s\n' "$times" | sed -n 's/^SLOWEST //p' | head -n1 | sed 's/[^A-Za-z0-9 ,]//g')
+          if [ -n "$slow" ]; then desc=$(printf "%s; slowest miri shards: %s" "$desc" "$slow" | cut -c1-240); fi
           echo "tested commit $sha: $state"
           code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
             -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state$desc\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
