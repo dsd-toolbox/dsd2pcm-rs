@@ -227,7 +227,7 @@ impl S1Kind {
 
     /// Its tables in `layout`, built once.
     fn lut(self, layout: S1Layout) -> &'static Lut {
-        static LUTS: [[OnceLock<Lut>; 2]; 8] = [const { [const { OnceLock::new() }; 2] }; 8];
+        static LUTS: [[OnceLock<Lut>; 3]; 8] = [const { [const { OnceLock::new() }; 3] }; 8];
         LUTS[self as usize][layout as usize].get_or_init(|| lut(self.half(), layout))
     }
 }
@@ -591,7 +591,7 @@ impl Plan {
             return Err(Error::unsupported(UnsupportedKind::SampleRate, why));
         };
         let isa = Isa::current();
-        let lut = S1Src::new(kind, dispatch::s1_layout(isa));
+        let lut = S1Src::new(kind, dispatch::s1_layout(isa, mult));
         let mut ops = match design {
             Design::Fast => fast_ops(rate, cutoff),
             Design::Precise => precise_ops(rate, cutoff, kind.q()),
@@ -1291,10 +1291,10 @@ mod tests {
             let half = S1Kind::of(design, cutoff).half();
             let s1 = exact::s1_bound(half);
             assert!(s1 < i32::MAX as u128, "S1 bound {s1}");
-            // The tables themselves stay within the bound, in both layouts.
-            for layout in [S1Layout::Wide, S1Layout::Byte] {
+            // The tables themselves stay within the bound, in every layout.
+            for layout in [S1Layout::Wide, S1Layout::Byte, S1Layout::Rows] {
                 let worst: u128 = lut(half, layout)
-                    .table_slices()
+                    .table_values()
                     .iter()
                     .map(|t| {
                         t.iter()
@@ -1833,7 +1833,7 @@ mod tests {
                             f64::from(sum)
                         })
                         .collect();
-                    for layout in [S1Layout::Wide, S1Layout::Byte] {
+                    for layout in [S1Layout::Wide, S1Layout::Byte, S1Layout::Rows] {
                         let chunked = lut(half, layout);
                         for level in SimdLevel::available() {
                             let mut got = vec![0.0; n];

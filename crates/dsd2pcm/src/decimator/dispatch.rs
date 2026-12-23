@@ -278,21 +278,26 @@ pub(crate) fn interp2_odd(isa: Isa, s: &Sym, w: &[f64], out: &mut [f64]) {
 /// Whether passes may run in lanes ([`lanes::run`]) at `isa`: x86-64 with AVX2 and FMA, and
 /// the `sse2` and `neon` levels (on 32-bit x86 the AVX2 levels run the ordered kernels).
 pub(super) fn lanes_level(isa: Isa) -> bool {
-    (cfg!(target_arch = "x86_64") && isa.0 == SimdLevel::Avx2Fma)
-        || matches!(isa.0, SimdLevel::Sse2 | SimdLevel::Neon)
+    matches!(
+        isa.0,
+        SimdLevel::Avx2Fma | SimdLevel::Sse2 | SimdLevel::Neon
+    )
 }
 
 /// Whether passes run in lanes from fewer outputs at `isa` (`super::LANES_MIN_SHORT`): at
 /// the `sse2` and `neon` levels.
 pub(super) fn short_lanes(isa: Isa) -> bool {
     matches!(isa.0, SimdLevel::Sse2 | SimdLevel::Neon)
+        || (cfg!(target_arch = "x86") && isa.0 == SimdLevel::Avx2Fma)
 }
 
 /// The layout of the S1 tables at `isa`: bytes on 32-bit targets below AVX2 (small
 /// in-order cores, whose level-1 cache holds the byte tables but not the wide ones), else
 /// the wide chunks.
-pub(super) fn s1_layout(isa: Isa) -> S1Layout {
-    if cfg!(target_pointer_width = "32") && isa.0 < SimdLevel::Avx2 {
+pub(super) fn s1_layout(isa: Isa, mult: usize) -> S1Layout {
+    if cfg!(target_arch = "x86") && mult == 1 && lanes_level(isa) {
+        S1Layout::Rows
+    } else if cfg!(target_pointer_width = "32") && isa.0 < SimdLevel::Avx2 {
         S1Layout::Byte
     } else {
         S1Layout::Wide
@@ -315,7 +320,7 @@ pub(super) fn lanes<'b>(
     bufs: &'b mut lanes::Bufs,
 ) -> &'b [lanes::Lanes] {
     match isa.0 {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         // SAFETY: the level guarantees AVX2 and FMA (see above).
         SimdLevel::Avx2Fma => unsafe { avx2fma::run_lanes(p, pad, bufs) },
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -482,13 +487,15 @@ impl kernel::Mac for Fused {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod avx2fma {
     use super::kernel::{self, Sym};
-    #[cfg(target_arch = "x86_64")]
     use super::lanes;
     use super::Fused;
 
     /// Outputs per block of the ordered kernels: 8 vectors of AVX, 8 independent chains to
     /// cover the FMA latency.
     const L: usize = 32;
+    /// Output vectors per block of the lanes (one AVX register each): 8 sums on x86-64; 4
+    /// on 32-bit x86, whose 8 registers also hold the tap and the inputs.
+    const SV: usize = if cfg!(target_arch = "x86") { 4 } else { 8 };
 
     #[target_feature(enable = "avx2,fma")]
     pub(super) unsafe fn fir1(s: &Sym, x: &[f64], out: &mut [f64]) {
@@ -505,14 +512,13 @@ mod avx2fma {
         kernel::interp2_odd::<L, Fused>(s, w, out)
     }
 
-    #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,fma")]
     pub(super) unsafe fn run_lanes<'b>(
         p: &lanes::Pass<'_>,
         pad: usize,
         bufs: &'b mut lanes::Bufs,
     ) -> &'b [lanes::Lanes] {
-        lanes::run::<Fused, 8, 8, false>(p, pad, bufs)
+        lanes::run::<Fused, SV, SV, false>(p, pad, bufs)
     }
 }
 

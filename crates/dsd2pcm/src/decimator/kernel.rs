@@ -68,6 +68,11 @@ pub(super) enum S1Layout {
     /// and two instructions on 32-bit targets). Used on 32-bit targets at the levels below
     /// AVX2.
     Byte,
+    /// One row per byte value, holding the byte's contribution to every output whose window
+    /// it lies in, so that [`G`] neighbouring outputs add one vector per byte ([`s1_rows`]).
+    /// Only for DSD64's windows (8, 12 and 16 bytes) and outputs one byte apart. Used on
+    /// 32-bit x86 with SSE2.
+    Rows,
 }
 
 impl S1Layout {
@@ -75,7 +80,7 @@ impl S1Layout {
     const fn word(self) -> usize {
         match self {
             S1Layout::Wide => 8,
-            S1Layout::Byte => 4,
+            S1Layout::Byte | S1Layout::Rows => 4,
         }
     }
 
@@ -83,7 +88,7 @@ impl S1Layout {
     const fn bits(self) -> usize {
         match self {
             S1Layout::Wide => WIDE_BITS,
-            S1Layout::Byte => 8,
+            S1Layout::Byte | S1Layout::Rows => 8,
         }
     }
 }
@@ -96,7 +101,62 @@ const WIDE_BITS: usize = 13;
 pub(super) enum S1Tables {
     Wide(Vec<[i32; 1 << WIDE_BITS]>),
     Byte(Vec<[i32; 256]>),
+    Rows8(Vec<Row8>),
+    Rows12(Vec<Row12>),
+    Rows16(Vec<Row16>),
 }
+
+/// Outputs per group of [`s1_rows`]: one SSE2 vector of sums.
+const G: usize = 4;
+
+/// The entries that a row for windows of `b` bytes needs: the window position of a byte
+/// falls by one from an output to the next, and `G - 1` zeros on either side stand for the
+/// outputs of a group whose windows the byte is not in.
+const fn row_len(b: usize) -> usize {
+    b + 2 * (G - 1)
+}
+
+/// The index in a row of a byte's contribution to a window of `b` bytes at position `k`.
+const fn row_at(b: usize, k: usize) -> usize {
+    b + G - 2 - k
+}
+
+/// A row of [`S1Layout::Rows`].
+pub(super) trait Row: Copy {
+    /// All zeros.
+    const ZERO: Self;
+    /// The entries: at least [`row_len`] of the window's bytes.
+    fn get(&self) -> &[i32];
+    /// The same, to fill in.
+    fn get_mut(&mut self) -> &mut [i32];
+}
+
+macro_rules! row {
+    ($name:ident, $bytes:literal, $len:literal, $align:literal) => {
+        #[doc = concat!("The row for windows of ", $bytes, " bytes.")]
+        #[derive(Clone, Copy, Debug)]
+        #[repr(align($align))]
+        pub(super) struct $name([i32; $len]);
+
+        impl Row for $name {
+            const ZERO: Self = $name([0; $len]);
+            #[inline(always)]
+            fn get(&self) -> &[i32] {
+                &self.0
+            }
+            fn get_mut(&mut self) -> &mut [i32] {
+                &mut self.0
+            }
+        }
+
+        const _: () = assert!($len >= row_len($bytes));
+    };
+}
+// 16, 20 and 24 KiB of tables. The shortest row is a cache line, so none of its vectors
+// crosses one.
+row!(Row8, 8, 16, 64);
+row!(Row12, 12, 20, 16);
+row!(Row16, 16, 24, 32);
 
 /// The S1 lookup tables of a window of `bytes` bytes. The window is read as little-endian
 /// words (the last one may be shorter), and each word is cut, from its low bit up, into
@@ -158,8 +218,30 @@ impl S1Lut {
                 })
                 .collect()
         }
+        fn rows<R: Row>(tables: &[[i32; 256]]) -> Vec<R> {
+            let b = tables.len();
+            (0..256)
+                .map(|v| {
+                    let mut row = R::ZERO;
+                    for (k, t) in tables.iter().enumerate() {
+                        row.get_mut()[row_at(b, k)] = t[v];
+                    }
+                    row
+                })
+                .collect()
+        }
         let chunks = S1Lut::chunks(bytes, layout);
         let tables = match layout {
+            S1Layout::Rows => {
+                // One chunk per byte, as in the byte layout.
+                let t: Vec<[i32; 256]> = build(chunks, tap);
+                match bytes {
+                    8 => S1Tables::Rows8(rows(&t)),
+                    12 => S1Tables::Rows12(rows(&t)),
+                    16 => S1Tables::Rows16(rows(&t)),
+                    _ => unreachable!("no S1 rows for a window of {bytes} bytes"),
+                }
+            }
             S1Layout::Wide => S1Tables::Wide(build(chunks, tap)),
             S1Layout::Byte => S1Tables::Byte(build(chunks, tap)),
         };
@@ -172,10 +254,23 @@ impl S1Lut {
 
     /// The tables, each as a slice.
     #[cfg(test)]
-    pub fn table_slices(&self) -> Vec<&[i32]> {
+    pub fn table_values(&self) -> Vec<Vec<i32>> {
+        S1Lut::chunks(self.bytes, self.layout)
+            .iter()
+            .enumerate()
+            .map(|(k, &(_, bits))| (0..1 << bits).map(|i| self.entry(k, i)).collect())
+            .collect()
+    }
+
+    /// The partial sum of chunk `k` for its value `i`.
+    fn entry(&self, k: usize, i: usize) -> i32 {
+        let at = |row: &[i32]| row[row_at(self.bytes, k)];
         match &self.tables {
-            S1Tables::Wide(t) => t.iter().map(|t| &t[..]).collect(),
-            S1Tables::Byte(t) => t.iter().map(|t| &t[..]).collect(),
+            S1Tables::Wide(t) => t[k][i],
+            S1Tables::Byte(t) => t[k][i],
+            S1Tables::Rows8(t) => at(t[i].get()),
+            S1Tables::Rows12(t) => at(t[i].get()),
+            S1Tables::Rows16(t) => at(t[i].get()),
         }
     }
 }
@@ -232,7 +327,60 @@ where
         (S1Tables::Byte(t), 16) if t.len() == B16 => {
             s1_n::<u32, 8, 256, 16, B16, _>(t[..].try_into().unwrap(), bytes, start, stride, out)
         }
+        (S1Tables::Rows8(t), 8) => s1_rows::<_, 8, { 8 + G - 1 }, _>(t, bytes, start, stride, out),
+        (S1Tables::Rows12(t), 12) => {
+            s1_rows::<_, 12, { 12 + G - 1 }, _>(t, bytes, start, stride, out)
+        }
+        (S1Tables::Rows16(t), 16) => {
+            s1_rows::<_, 16, { 16 + G - 1 }, _>(t, bytes, start, stride, out)
+        }
         _ => s1_any(lut, bytes, start, stride, out),
+    }
+}
+
+/// [`s1`] with [`S1Layout::Rows`]. At stride 1, `G` outputs at a time, whose windows of `B`
+/// bytes span `N` = `B + G - 1` bytes. Each of these bytes selects a row, and the `G`
+/// entries for its positions in the `G` windows lie next to each other there: one vector
+/// load and one vector addition per byte, `N / G` per output instead of `B`. Other strides
+/// (the ordered passes whose first stage decimates) add entry by entry.
+#[inline(always)]
+fn s1_rows<'a, R: Row, const B: usize, const N: usize, O>(
+    t: &[R],
+    bytes: &[u8],
+    start: usize,
+    stride: usize,
+    out: O,
+) where
+    O: IntoIterator<Item = &'a mut f64>,
+    O::IntoIter: ExactSizeIterator,
+{
+    let t: &[R; 256] = t.try_into().unwrap();
+    let mut out = out.into_iter();
+    let groups = if stride == 1 { out.len() / G } else { 0 };
+    if groups > 0 {
+        let windows = bytes[start..start + G * (groups - 1) + N]
+            .windows(N)
+            .step_by(G);
+        for w in windows {
+            let mut acc = [0i32; G];
+            for (i, &b) in w.iter().enumerate() {
+                // Byte `i` is at position `i - j` of output `j`'s window.
+                let row = &t[usize::from(b)].get()[N - 1 - i..][..G];
+                for (a, &r) in acc.iter_mut().zip(row) {
+                    *a = a.wrapping_add(r);
+                }
+            }
+            for (o, a) in out.by_ref().take(G).zip(acc) {
+                *o = f64::from(a);
+            }
+        }
+    }
+    let rest = &bytes[start + G * groups..];
+    for (o, w) in out.zip(rest.windows(B).step_by(stride)) {
+        let sum = w.iter().enumerate().fold(0i32, |acc, (k, &b)| {
+            acc.wrapping_add(t[usize::from(b)].get()[row_at(B, k)])
+        });
+        *o = f64::from(sum);
     }
 }
 
@@ -327,10 +475,6 @@ pub(super) fn s1_any<'a>(
 ) {
     let chunks = S1Lut::chunks(lut.bytes, lut.layout);
     let word = lut.layout.word();
-    let entry = |k: usize, i: usize| match &lut.tables {
-        S1Tables::Wide(t) => t[k][i],
-        S1Tables::Byte(t) => t[k][i],
-    };
     for (n, o) in out.into_iter().enumerate() {
         let w = &bytes[start + stride * n..][..lut.bytes];
         let sum = chunks
@@ -340,7 +484,7 @@ pub(super) fn s1_any<'a>(
                 let at = first / (8 * word) * word;
                 let v = u64::load(&w[at..(at + word).min(w.len())]);
                 let i = (v.index(first % (8 * word))) & ((1 << bits) - 1);
-                acc.wrapping_add(entry(k, i))
+                acc.wrapping_add(lut.entry(k, i))
             });
         *o = f64::from(sum);
     }
