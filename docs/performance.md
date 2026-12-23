@@ -166,6 +166,34 @@ scarletbook-pcm on the P-core (0.96x to 1.00x across runs). With AVX2 and FMA, t
 picked on this CPU, i686 builds run at 1.25x to 1.87x on the P-core and 1.05x to 1.40x on
 the E-core.
 
+### Six channels, against the x86-64 build
+
+CPU seconds per second of DSD64 audio, six channels converted frame by frame on one core
+of an AMD Ryzen 9 5950X with nothing else running, median of four rounds. "Before" is
+0.3.1. The last two columns of each level are the time of the i686 build divided by the
+time of the x86-64 build at the same level.
+
+| Filter | Rate | Cutoff | `sse2` before | `sse2` | Ratio before | Ratio | `avx2fma` before | `avx2fma` | Ratio before | Ratio |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `fast` | 88.2 kHz | Standard | 0.0170 | 0.0154 | 1.49 | 1.35 | 0.0143 | 0.0099 | 1.77 | 1.24 |
+| `fast` | 176.4 kHz | Standard | 0.0202 | 0.0186 | 1.34 | 1.23 | 0.0196 | 0.0117 | 1.85 | 1.10 |
+| `fast` | 176.4 kHz | Wide | 0.0343 | 0.0321 | 1.47 | 1.38 | 0.0329 | 0.0184 | 2.01 | 1.14 |
+| `fast` | 352.8 kHz | Standard | 0.0247 | 0.0232 | 1.35 | 1.27 | 0.0221 | 0.0143 | 1.80 | 1.15 |
+| `precise` | 88.2 kHz | Standard | 0.0372 | 0.0347 | 1.31 | 1.23 | 0.0339 | 0.0210 | 1.87 | 1.16 |
+| `precise` | 176.4 kHz | Standard | 0.0400 | 0.0374 | 1.28 | 1.20 | 0.0386 | 0.0222 | 1.89 | 1.08 |
+| `precise` | 176.4 kHz | Wide | 0.0771 | 0.0723 | 1.30 | 1.22 | 0.0794 | 0.0395 | 2.06 | 1.03 |
+| `precise` | 352.8 kHz | Standard | 0.0492 | 0.0464 | 1.28 | 1.21 | 0.0462 | 0.0273 | 1.92 | 1.14 |
+
+The i686 build takes 6 % to 9 % less time at `sse2` and is 1.4 to 2.0 times as fast at
+`avx2fma`. Built with `target-cpu=atom` it takes 4 % to 11 % less time at `sse2`; that
+build also ran on the Ryzen, so this says nothing about the speed on a real Atom. The
+x86-64 build is unchanged within about 1 %, and all builds write the same bytes. What is left of
+the difference has two likely causes: 8 vector registers instead of 16, and 64-bit sums
+that take two instructions.
+
+The tables above this section and the section on x86-64 below were measured before this
+change.
+
 ## x86-64 without AVX2, one thread
 
 x86-64 builds (default target CPU, no `RUSTFLAGS`) with the SIMD level forced to `sse2`
