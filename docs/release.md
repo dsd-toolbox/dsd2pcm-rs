@@ -120,7 +120,7 @@ the full list).
    ([c-api.md](c-api.md#intel-cet)).
    On macOS this is three jobs. `binary (aarch64-macos)` and `binary (x86_64-macos)` build
    and test, with no secrets. `sign and notarise (macos)` runs on a tag in the environment
-   `release` (so it waits for approval too): it signs `dsd2pcm` and `libdsd2pcm.1.dylib` of
+   `release` (so it starts after the 10-minute wait too): it signs `dsd2pcm` and `libdsd2pcm.1.dylib` of
    both architectures with the Developer ID certificate (`codesign --options runtime
    --timestamp`, in a temporary keychain deleted afterwards), sends one zip of the four
    files to Apple's notary service (`notarytool submit --wait`), checks the signatures and
@@ -137,8 +137,9 @@ the full list).
    made byte-identical output from the test file. The `binary (aarch64-linux)` and
    `binary (aarch64-linux-musl)` jobs run beside it and nothing here waits for them; see
    step 6.
-4. **publish to crates.io** (tag only): in the GitHub environment `release`, so it waits for
-   a required reviewer's approval. Trusted publishing: the job's OIDC token is exchanged for
+4. **publish to crates.io** (tag only): in the GitHub environment `release`, so it starts by
+   itself 10 minutes after the checks are green. Nobody approves it: to stop a release,
+   cancel the run before then. Trusted publishing: the job's OIDC token is exchanged for
    a crates.io token valid for 30 minutes and revoked when the job ends. No crates.io token
    is stored in the repository.
 5. **GitHub release** (tag only, after the crates): checksums, attestation, release, without
@@ -161,8 +162,8 @@ commit SHA; checkouts keep no credentials.
 ## One-time setup on GitHub (maintainer)
 
 1. **Environment `release`** (Settings, Environments, New environment, `release`):
-   - Required reviewers: the maintainer (and other reviewers if wanted). Leave "Prevent
-     self-review" off if one person both pushes tags and approves.
+   - Wait timer: 10 minutes. No required reviewers: a tag exists only after the candidate gate
+     and GitHub's checks are green, and the timer leaves time to cancel the run.
    - Deployment branches and tags: "Selected branches and tags", add the tag rule `v*`.
    - Secrets for macOS signing and notarisation (crates.io's trusted publishing needs none):
 
@@ -255,10 +256,11 @@ steps 1 to 5 for that crate alone.
    ```
 
    Check first that `git log -1 origin/main` is the approved commit.
-4. Approve the `release` environment twice when a job waits for it (Actions, the run, Review
-   deployments): `sign and notarise (macos)` early in the run, then
-   `publish to crates.io` once every build is checked. Notarisation usually takes a few
-   minutes.
+4. Watch the run (Actions, the run). Nothing waits for an approval: `sign and notarise
+   (macos)` and later `publish to crates.io` each start by themselves after the 10-minute
+   wait of the environment `release`. If something is wrong, cancel the run before
+   `publish to crates.io` starts: a published crate version cannot be replaced.
+   Notarisation usually takes a few minutes.
 5. Check: the crates on crates.io, the GitHub release with its 58 files (nineteen
    archives, the four Linux aarch64 ones perhaps still to come, their `.sha256` and `.intoto.jsonl` files, and `SHA256SUMS`), and an asset:
 
@@ -319,7 +321,7 @@ from": the tag, `part`: `arm`. That run builds the four archives from the tagged
 same checks, compares their output with the released x86_64 tool, and adds the files, their
 attestations and their lines in `SHA256SUMS` to the release, and closes the issue. A run of it
 for a release that already has the files replaces them with the same bytes. The job of that
-manual run is in the environment `release`: a reviewer approves it, as for the first step.
+manual run is in the environment `release`: it starts after the 10-minute wait, as in the first step.
 
 A dry run (Actions, release, on a branch) can show this: tick `arm_fail` and the aarch64 jobs
 fail on purpose while the rest completes; a second run with `part` `arm` then checks the aarch64

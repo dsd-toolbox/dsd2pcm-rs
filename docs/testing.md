@@ -10,7 +10,7 @@ and no undefined behaviour or data races. These checks cover that, on Linux.
 |---|---|---|
 | Soak test, short (1000 iterations), and its leak self-test | `crates/dsd2pcm/tests/soak.rs`, `ci.yml` (x86_64, aarch64) | every pull request and push |
 | C leak loop under AddressSanitizer, LeakSanitizer and UBSan | `crates/dsd2pcm-capi/tests/leakloop.c`, `ci.yml` (C library) | every pull request and push |
-| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml`, 14 shards, `max-parallel: 4` ([CI](ci.md)) | GitHub nightly, `workflow_dispatch`, and `v*` tags. The lab runs the short form before a merge ([Lab CI](lab-ci.md)) and 28 shards in the candidate gate |
+| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml`, 19 shards, `max-parallel: 4` ([CI](ci.md)) | GitHub nightly, `workflow_dispatch`, and `v*` tags. The lab runs the short form before a merge ([Lab CI](lab-ci.md)) and 28 shards in the candidate gate |
 | ThreadSanitizer: threaded whole-file path, frame runs, soak, C interface | `sanitizers.yml` (tsan), one job | GitHub nightly, `workflow_dispatch`, and `v*` tags; candidate gate `capi` |
 | Heap-flat, exact, with its positive control (a leak must fail it) | `crates/dsd2pcm/tests/heap_flat.rs`, `cargo test` | every pull request and push; by hand with `HEAP_FLAT_CONVERSIONS=100` before a release |
 | Soak test, one hour | by hand, before a release | results below |
@@ -202,7 +202,7 @@ are left out, each with its reason: `#[cfg_attr(miri, ignore = "...")]` in the t
 integration test.
 
 `sanitizers.yml` runs the full set on GitHub nightly, on `workflow_dispatch`, and on `v*` tags, in
-14 shards (`max-parallel: 4`) of about 15 minutes ([CI](ci.md)). Never on pull requests or on a
+19 shards (`max-parallel: 4`) of 5 to 25 minutes, by estimate ([CI](ci.md)). Never on pull requests or on a
 push to `main`. The lab's pre-merge run is `miri-core.sh short` (the ID3 parser and the decimator
 dispatch). The release
 candidate gate runs the full set too, in 28 shards that aim at 25 minutes or less. `.github/scripts/miri-core.sh PART` (`lib`, `lib:K/N`,
@@ -246,6 +246,21 @@ Measured on the hosted runners (`ubuntu-24.04`, one job each, from the weekly an
 | `miri (core-flac-frames)` | 14 to 17 minutes | 45 |
 
 `core-containers` was 45 minutes and 42 was measured, so it is 60 now, as `core-lib`; the other two keep 45 (more than 1.6 times their longest run).
+
+As 14 shards with a 45-minute limit, on the same runners (minutes with the build, shard 1 first):
+
+| Part | 21 December | 22 December | 23 December, nightly | 23 December, by hand |
+|---|---|---|---|---|
+| `capi`, 3 shards | 7, 10, 20 | 14, 6, 13 | 15, 10, 19 | 10, 10, 13 |
+| `core-lib`, 5 shards | 2, 29, 19, 1, 30 | 2, over 45, 26, 1, 33 | 2, 38, 20, 1, 33 | 20, 9, 25, 32, 23 |
+| `core-containers`, 4 shards | 1, 5, 1, 41 | 1, 3, 1, over 45 | 1, 3, 1, over 45 | 27, 14, 15, 32 |
+| `core-flac` | 10 | 13 | 16 | 13 |
+| `core-frames` | 4 | 5 | 5 | 4 |
+
+The first three runs are of one commit; a shard's time differed by more than 1.5 times between
+them. The run by hand is of a later commit, whose long tests are split. Its `core-lib` shards add
+up to 109 minutes and its `core-containers` shards to 87, so 8 and 6 shards should take about 14
+and 15 minutes on average, and stay under the limit on a slow runner. Not measured yet.
 
 The core crate's part (`miri-core.sh`) took 14 minutes. Three of the tests left
 out ran in CI until 0.2.0 but take over 50 minutes each under Miri:

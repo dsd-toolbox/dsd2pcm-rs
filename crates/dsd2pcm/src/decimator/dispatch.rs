@@ -14,8 +14,8 @@
 //! same order per output (the compiler never fuses or reorders floating-point operations on
 //! its own), a fused multiply-add gives the same result as a product and an addition when
 //! both are exact, and the lanes do the same operations per output in the same order as the
-//! ordered kernels, on another data layout. On x86-64 the fused level runs plans whose every
-//! stage is proven exact in lanes.
+//! ordered kernels, on another data layout. The fused level runs plans whose every stage is
+//! proven exact in lanes.
 //!
 //! This is the only module of the crate with `unsafe`: calling a `#[target_feature]`
 //! function is `unsafe`. Every call is made with an [`Isa`] whose level is at most the one
@@ -275,24 +275,31 @@ pub(crate) fn interp2_odd(isa: Isa, s: &Sym, w: &[f64], out: &mut [f64]) {
     }
 }
 
-/// Whether passes may run in lanes ([`lanes::run`]) at `isa`: x86-64 with AVX2 and FMA, and
-/// the `sse2` and `neon` levels (on 32-bit x86 the AVX2 levels run the ordered kernels).
+/// Whether passes may run in lanes ([`lanes::run`]) at `isa`: with AVX2 and FMA, and at the
+/// `sse2` and `neon` levels.
 pub(super) fn lanes_level(isa: Isa) -> bool {
-    (cfg!(target_arch = "x86_64") && isa.0 == SimdLevel::Avx2Fma)
-        || matches!(isa.0, SimdLevel::Sse2 | SimdLevel::Neon)
+    matches!(
+        isa.0,
+        SimdLevel::Avx2Fma | SimdLevel::Sse2 | SimdLevel::Neon
+    )
 }
 
 /// Whether passes run in lanes from fewer outputs at `isa` (`super::LANES_MIN_SHORT`): at
-/// the `sse2` and `neon` levels.
+/// the `sse2` and `neon` levels, and on 32-bit x86 with AVX2 and FMA too, where the ordered
+/// kernels have neither the paired tables nor registers for their blocks.
 pub(super) fn short_lanes(isa: Isa) -> bool {
     matches!(isa.0, SimdLevel::Sse2 | SimdLevel::Neon)
+        || (cfg!(target_arch = "x86") && isa.0 == SimdLevel::Avx2Fma)
 }
 
-/// The layout of the S1 tables at `isa`: bytes on 32-bit targets below AVX2 (small
-/// in-order cores, whose level-1 cache holds the byte tables but not the wide ones), else
-/// the wide chunks.
-pub(super) fn s1_layout(isa: Isa) -> S1Layout {
-    if cfg!(target_pointer_width = "32") && isa.0 < SimdLevel::Avx2 {
+/// The layout of the S1 tables at `isa` for input `mult` times DSD64's rate: rows on 32-bit
+/// x86 where DSD64 runs in lanes; else bytes on 32-bit targets below AVX2 (small in-order
+/// cores, whose level-1 cache holds the byte tables but not the wide ones), else the wide
+/// chunks.
+pub(super) fn s1_layout(isa: Isa, mult: usize) -> S1Layout {
+    if cfg!(target_arch = "x86") && mult == 1 && lanes_level(isa) {
+        S1Layout::Rows
+    } else if cfg!(target_pointer_width = "32") && isa.0 < SimdLevel::Avx2 {
         S1Layout::Byte
     } else {
         S1Layout::Wide
@@ -301,7 +308,7 @@ pub(super) fn s1_layout(isa: Isa) -> S1Layout {
 
 /// Whether the lanes take S1 from the paired tables ([`lanes::S1Pair`]: 18 KiB, or
 /// 26 KiB for the wide filter, of 64-bit entries): not on 32-bit targets, where each 64-bit
-/// addition takes two instructions; there S1 uses the byte tables of the ordered kernels.
+/// addition takes two instructions; there S1 uses the tables of the ordered kernels.
 pub(super) fn lanes_pair() -> bool {
     cfg!(target_pointer_width = "64")
 }
@@ -315,7 +322,7 @@ pub(super) fn lanes<'b>(
     bufs: &'b mut lanes::Bufs,
 ) -> &'b [lanes::Lanes] {
     match isa.0 {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         // SAFETY: the level guarantees AVX2 and FMA (see above).
         SimdLevel::Avx2Fma => unsafe { avx2fma::run_lanes(p, pad, bufs) },
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -482,13 +489,17 @@ impl kernel::Mac for Fused {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod avx2fma {
     use super::kernel::{self, Sym};
-    #[cfg(target_arch = "x86_64")]
     use super::lanes;
     use super::Fused;
 
     /// Outputs per block of the ordered kernels: 8 vectors of AVX, 8 independent chains to
     /// cover the FMA latency.
     const L: usize = 32;
+    /// Output vectors per block of the lanes (one AVX register each): 8 sums on x86-64; 4
+    /// on 32-bit x86, whose 8 registers also hold the tap and the inputs.
+    const SV: usize = if cfg!(target_arch = "x86") { 4 } else { 8 };
+    /// Whether the lanes load whole windows (`lanes::pairs`): on 32-bit x86 only.
+    const WHOLE: bool = cfg!(target_arch = "x86");
 
     #[target_feature(enable = "avx2,fma")]
     pub(super) unsafe fn fir1(s: &Sym, x: &[f64], out: &mut [f64]) {
@@ -505,14 +516,13 @@ mod avx2fma {
         kernel::interp2_odd::<L, Fused>(s, w, out)
     }
 
-    #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,fma")]
     pub(super) unsafe fn run_lanes<'b>(
         p: &lanes::Pass<'_>,
         pad: usize,
         bufs: &'b mut lanes::Bufs,
     ) -> &'b [lanes::Lanes] {
-        lanes::run::<Fused, 8, 8, false>(p, pad, bufs)
+        lanes::run::<Fused, SV, SV, WHOLE>(p, pad, bufs)
     }
 }
 
