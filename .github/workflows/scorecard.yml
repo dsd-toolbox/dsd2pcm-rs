@@ -6,8 +6,6 @@
 name: scorecard
 
 on:
-  push:
-    tags: ["v*"]
   schedule:
     - cron: "29 6 * * 1"  # weekly, Monday 06:29 UTC (odd minute, staggered)
   workflow_dispatch:

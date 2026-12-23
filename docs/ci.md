@@ -30,7 +30,7 @@ The lab runs fast checks before each merge and the full release candidate gate b
 | `ClusterFuzzLite` (`nightly` 3600 s, `short` 300 s) | GitHub (`clusterfuzzlite.yml`) | Nightly (07:11 UTC), `workflow_dispatch`, `v*` tags | Candidate gate `fuzz` (1800 s per target) |
 | `codeql` (`rust`, `actions`) | GitHub (`codeql.yml`) | Nightly (04:23 UTC), `workflow_dispatch`, `v*` tags | GitHub `codeql.yml` on `v*` tags and nightly |
 | `zizmor` (workflow security lint) | GitHub (`zizmor.yml`) | Nightly (05:19 UTC), `workflow_dispatch`, `v*` tags | GitHub `zizmor.yml` on `v*` tags and nightly |
-| `scorecard` (OpenSSF Scorecard) | GitHub (`scorecard.yml`) | Weekly Mon (06:29 UTC), `workflow_dispatch`, `v*` tags | Informational (supply-chain score) |
+| `scorecard` (OpenSSF Scorecard) | GitHub (`scorecard.yml`) | Weekly Mon (06:29 UTC), `workflow_dispatch`; not on tags, the tool accepts only the default branch | Informational (supply-chain score) |
 | `docs` (versions, Quick start, offline links) | Lab (`ci.yml`) and GitHub (`docs.yml`: also shared lint, facts, external links, weekly `commands` and `facts-update`) | Lab: PR; GitHub: weekly Wed (06:17 UTC), `workflow_dispatch`, `v*` tags | Candidate gate `docs` and `quickstart` |
 | `docs-audit` (shared audit, command blocks, facts update) | GitHub (`docs-audit.yml`) | Monthly 4th (06:41 UTC), `workflow_dispatch` | Post-release audit |
 | `bench` (speed vs `scarletbook-pcm`) | GitHub (`bench.yml`) | `workflow_dispatch` only | Candidate gate `perf` |
