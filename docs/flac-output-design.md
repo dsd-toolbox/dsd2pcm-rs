@@ -1,4 +1,4 @@
-[dsd2pcm-rs](../README.md) › [Documentation](README.md) › FLAC output: design
+[dsd2pcm-rs](../README.md) › [Documentation](README.md) › FLAC output: design note
 
 # FLAC output: design note
 
@@ -251,7 +251,8 @@ flac -t out.flac
 # 2. decoded samples equal the WAV's, sample for sample
 flac -d -f --force-raw-format --endian=little --sign=signed -o out.flac.raw out.flac
 # (the WAV's data chunk, from `WavWriter::data_offset`, cut to the data length)
-tail -c +$((DATA_OFFSET + 1)) out.wav | head -c "$(stat -c %s out.flac.raw)" | cmp - out.flac.raw
+# (1048576 stands for the byte size of out.flac.raw; 45 is the data offset of a plain WAV header)
+tail -c +45 out.wav | head -c 1048576 | cmp - out.flac.raw
 #    or, without offsets, through the WAV decoder of the same tool:
 #    (do not compare whole files: the header of `flac -d`'s WAV may differ from ours)
 
@@ -283,4 +284,8 @@ Not decided here; the order the note's text implies:
 
 ## See also
 
-[plan.md](plan.md) · [design.md](design.md) · [c-api.md](c-api.md) · [testing.md](testing.md)
+- [Design](design.md): the decisions this note extends
+- [C interface](c-api.md): the FLAC fields of the C API
+- [Testing](testing.md): how the output is checked
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

@@ -1,5 +1,5 @@
 # Deep deterministic test campaign (devsys #2524): long fuzzing, Miri, ASan, LSan, valgrind, cargo-deny.
-# Dispatched by the idle backfill (one suite per run) whenever lab runners are idle; never a merge gate.
+# Dispatched by the idle backfill (one suite per run) whenever runners are idle; never a merge gate.
 # A red suite opens or updates one issue "Deep campaign: <suite> red" in this repository.
 # The idle backfill finds this file on the default branch by itself and runs the suites listed in the deep-suites line.
 # deep-suites: fuzz miri asan lsan valgrind deny mutants
@@ -27,7 +27,7 @@ jobs:
     runs-on: lab-container-rust
     container: {image: "${{ vars.CI_DEEP_IMAGE || 'localhost/lab/ci-dsd2pcm:1' }}"}
     # Worst case (fuzz, default 7200 s): build + (7200+600 s) fuzz + 1800 s parallel cmin + corpus save, about 3 h;
-    # miri 14400 s and mutants 16200 s stay below. 420 min is the runners' limit.
+    # miri 21600 s (14400 s without miri-core.sh) and mutants 16200 s stay below. 420 min is the runners' limit.
     timeout-minutes: 420
     env:
       DEEP_DIR: ""

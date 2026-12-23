@@ -7,5 +7,6 @@
  "gate": "candidate-gate / verdict",
  "changelog": "CHANGELOG.md",
  "public": "dsd-toolbox/dsd2pcm-rs",
- "mirror_account": "merge-bot"
+ "mirror_account": "merge-bot",
+ "release_owner": true
 }
