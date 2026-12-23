@@ -25,6 +25,9 @@ on:
       previous:
         description: 'Previous release tag for the quality and performance comparison (empty: the highest final tag below this version)'
         required: false
+      only:
+        description: 'Probe: run only these jobs (ids separated by spaces, for example `perf`; not verdict or arm-*). Empty: the full gate. A probe posts no verdict'
+        required: false
 env:
   CARGO_PROFILE_DEV_OPT_LEVEL: "2"
 defaults:
@@ -47,14 +50,23 @@ jobs:
         env:
           REF: ${{ inputs.ref || github.sha }}
           RC_REF: ${{ github.event_name == 'push' && github.ref || inputs.ref || github.ref }}
+          ONLY: ${{ inputs.only }}
         run: |
+          # a misspelt job id must not end as a green run in which nothing ran
+          read -ra ids <<< "$ONLY"
+          if [ -n "$ONLY" ] && [ "${#ids[@]}" = 0 ]; then echo "input only: no job id in it"; exit 1; fi
+          for j in "${ids[@]}"; do
+            case "$j" in tests|fuzz|soak|miri|miri-shards|capi|quickstart|docs|safety|quality|perf) ;; *) echo "input only: unknown job id: $j"; exit 1 ;; esac
+          done
           sha=$(git rev-parse --verify "origin/$REF^{commit}" 2>/dev/null || git rev-parse --verify "$REF^{commit}")
           if printf '%s\n' "$RC_REF" | grep -Eq '^(refs/tags/)?v[0-9]+\.[0-9]+\.[0-9]+-rc\.?[0-9]+$'; then is_rc=true; else is_rc=false; fi
+          [ -z "$ONLY" ] || is_rc=false   # a probe never starts the ARM chain
           echo "tested commit: $sha (from $REF; is_rc=$is_rc from $RC_REF)"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "is_rc=$is_rc" >> "$GITHUB_OUTPUT"
   tests:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' tests ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 240
@@ -82,6 +94,7 @@ jobs:
           if-no-files-found: warn
   fuzz:
     runs-on: lab-container
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' fuzz ') || !inputs.only && needs.tests.result == 'success') }}
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 150
@@ -143,6 +156,7 @@ jobs:
           if-no-files-found: warn
   soak:
     runs-on: lab-container
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' soak ') || !inputs.only && needs.tests.result == 'success') }}
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
@@ -201,6 +215,7 @@ jobs:
           if-no-files-found: warn
   miri:
     runs-on: lab-container
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' miri ') || !inputs.only && needs.tests.result == 'success') }}
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     # Twenty-one shards of one check, so they run on as many runners as the lab has free (the one job took 214 minutes on
@@ -290,6 +305,7 @@ jobs:
           if-no-files-found: warn
   miri-shards:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' miri-shards ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     # The Miri shards run each test once: the shards of each part together are exactly its unsharded list, and the gate's
@@ -306,6 +322,7 @@ jobs:
           RUSTUP_TOOLCHAIN=nightly-2026-11-01 .github/scripts/miri-core.sh --check-shards
   capi:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' capi ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 240
@@ -346,6 +363,7 @@ jobs:
           if-no-files-found: warn
   quickstart:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' quickstart ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
@@ -379,6 +397,7 @@ jobs:
           if-no-files-found: warn
   docs:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' docs ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
@@ -400,6 +419,7 @@ jobs:
           if-no-files-found: warn
   safety:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' safety ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -421,6 +441,7 @@ jobs:
           if-no-files-found: warn
   quality:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' quality ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
@@ -489,7 +510,7 @@ jobs:
     # Last of the gate: the lab-container jobs (fuzz, soak, Miri shards, containers) would otherwise run beside the measurement.
     # `always()` so that a red job does not leave perf skipped without a result; it still needs a green `tests`.
     needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality]
-    if: ${{ always() && needs.resolve.result == 'success' && needs.tests.result == 'success' }}
+    if: ${{ always() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' perf ') || !inputs.only && needs.tests.result == 'success') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -689,7 +710,8 @@ jobs:
           secs=$(( $(date +%s) - $(cat /tmp/leg-start) )); echo "arm-musl: $secs s"; echo "secs=$secs" >> "$GITHUB_OUTPUT"
   verdict:
     runs-on: lab-container
-    if: always()
+    # never for a probe (input `only`): a partial run must not record a verdict on the commit
+    if: ${{ always() && !inputs.only }}
     needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality, perf]
     steps:
       - name: Verdict
