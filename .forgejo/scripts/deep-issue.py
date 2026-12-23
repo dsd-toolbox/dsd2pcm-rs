@@ -1,6 +1,9 @@
 # Opens or updates the one issue "Deep campaign: <suite> red" (called by the plan and summary jobs of deep-campaign.yml).
 # Environment: TOKEN, API, REPO, SUITE, RUN_URL; NO_RESULT is the text used when the suite left no result line.
-import json, os, urllib.request
+import json
+import os
+import urllib.request
+
 api, repo, suite = os.environ["API"], os.environ["REPO"], os.environ["SUITE"]
 def call(method, path, body=None):
     req = urllib.request.Request(api + path, method=method, data=json.dumps(body).encode() if body else None,
