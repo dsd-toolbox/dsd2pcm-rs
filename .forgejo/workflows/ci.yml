@@ -3,7 +3,8 @@
 # request that ran the eight Miri jobs took 47 to 131 minutes, so this workflow runs the short form
 # (the ID3 parser and the decimator dispatch, .github/scripts/miri-core.sh short) and a 10-second fuzz smoke per target.
 # Full Miri, ThreadSanitizer, Windows, macOS, Linux ARM and the long fuzz run on GitHub nightly,
-# on workflow_dispatch and on v* tags (push to main runs only lint and private-names). The release
+# on workflow_dispatch and on v* tags; GitHub also runs Windows and macOS tests on every push of main
+# (hosted minutes per merge). The release
 # candidate gate still runs the full set. On a push of main the lab runs only private-names (devsys#2410); GitHub runs lint there and the rest nightly and on tags.
 # A pull request whose every file is Markdown (.github/scripts/doc-only.sh) does not compile. Those
 # jobs still succeed: their names are required to merge. Every job runs in the image of

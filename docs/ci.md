@@ -73,3 +73,10 @@ Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
 ## Fast tier of a pull request
 
 Every job of the lab `ci.yml` on a pull request is part of the fast tier; the single required check is `fast-ok` (job `fast-ok`), which needs all of them: `private-names`, `lint`, `filter-tables`, `test-x86_64`, `test-i686`, `capi`, `capi-src`, `msrv`, `deny`, `docs` and `cross-check` (`fuzz-smoke` and `miri-short` run on every code pull request but stay advisory, as before) (cargo check of `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`). A job added to `ci.yml` is gated by adding it to the `needs` of `fast-ok`. Jobs of 3 minutes or less run on `lab-fast`; the test legs stay on `lab-container`. A pull request whose files are all Markdown skips the compile jobs (`doc-only.sh`); any other change, including `Cargo.lock`, toolchain files, workflows and build scripts, runs everything. `.github/scripts/ci-cache.sh` turns on sccache when the image has it. The long tier (full Miri, fuzz, soak, perf, ARM, sanitizers) is the candidate gate and the nightly gate.
+
+Known limits of the fast tier (infrastructure review of #454, #460):
+
+- The build cache is inert today: the job image (`ci-dsd2pcm:1`) does not install sccache, so `ci-cache.sh enable` does nothing and every job builds cold until an image layer with sccache ships. The lab-fast runners mount one sccache directory per host, shared by all jobs; once the image has sccache, pull-request jobs write to the cache that `main` jobs read. Read devsys `docs/ci-cache.md` before that layer ships.
+- The 10-minute limit on the `lab-fast` jobs was set without measured durations. Record a cold and a warm run per job here and raise the limit when the margin is thin.
+- `cross-check` is a cold `cargo check --all-targets` for two extra targets with 4 GB per job. An out-of-memory kill turns `fast-ok` red.
+- `fast-ok` is the single required check only after the branch protection change is made; until then the previous set of required checks applies.
