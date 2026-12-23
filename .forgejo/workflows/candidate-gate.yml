@@ -25,6 +25,9 @@ on:
       previous:
         description: 'Previous release tag for the quality and performance comparison (empty: the highest final tag below this version)'
         required: false
+      only:
+        description: 'Probe: run only these jobs (ids separated by spaces, for example `perf`; not verdict or arm-*). Empty: the full gate. A probe posts no verdict'
+        required: false
 env:
   CARGO_PROFILE_DEV_OPT_LEVEL: "2"
 defaults:
@@ -47,14 +50,23 @@ jobs:
         env:
           REF: ${{ inputs.ref || github.sha }}
           RC_REF: ${{ github.event_name == 'push' && github.ref || inputs.ref || github.ref }}
+          ONLY: ${{ inputs.only }}
         run: |
+          # a misspelt job id must not end as a green run in which nothing ran
+          read -ra ids <<< "$ONLY"
+          if [ -n "$ONLY" ] && [ "${#ids[@]}" = 0 ]; then echo "input only: no job id in it"; exit 1; fi
+          for j in "${ids[@]}"; do
+            case "$j" in tests|fuzz|soak|miri|miri-shards|capi|quickstart|docs|safety|quality|perf) ;; *) echo "input only: unknown job id: $j"; exit 1 ;; esac
+          done
           sha=$(git rev-parse --verify "origin/$REF^{commit}" 2>/dev/null || git rev-parse --verify "$REF^{commit}")
           if printf '%s\n' "$RC_REF" | grep -Eq '^(refs/tags/)?v[0-9]+\.[0-9]+\.[0-9]+-rc\.?[0-9]+$'; then is_rc=true; else is_rc=false; fi
+          [ -z "$ONLY" ] || is_rc=false   # a probe never starts the ARM chain
           echo "tested commit: $sha (from $REF; is_rc=$is_rc from $RC_REF)"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "is_rc=$is_rc" >> "$GITHUB_OUTPUT"
   tests:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' tests ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 240
@@ -75,7 +87,7 @@ jobs:
           GATE_REUSE: ${{ vars.GATE_REUSE }}
           SHA: ${{ needs.resolve.outputs.sha }}
         run: |
-          if [ "$GATE_REUSE" = 1 ]; then out=$(timeout 120 python3 -I .forgejo/gate/reuse-result.py "${{ github.server_url }}/api/v1" "${{ github.repository }}" "$SHA" test-i686) || out="reuse=false why=timeout or error"; else out="reuse=false why=GATE_REUSE is not 1"; fi
+          if [ "$GATE_REUSE" = 1 ]; then out=$(timeout 240 python3 -I .forgejo/gate/reuse-result.py "${{ github.server_url }}/api/v1" "${{ github.repository }}" "$SHA" test-i686) || out="reuse=false why=timeout or error"; else out="reuse=false why=GATE_REUSE is not 1"; fi
           echo "$out"; echo "reuse=$(sed -n 's/^reuse=\(true\|false\).*/\1/p' <<< "$out")" >> "$GITHUB_OUTPUT"
       - name: 1. i686 Linux, every level, the CLI is a 32-bit program
         if: steps.reuse.outputs.reuse != 'true'
@@ -91,10 +103,18 @@ jobs:
           path: gate-out
           if-no-files-found: warn
   fuzz:
-    runs-on: lab-container
+    # Runs for a fixed time: not on a label the perf host serves, and not on the low-weight lab-long.
+    runs-on: lab-soak
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' fuzz ') || !inputs.only && needs.tests.result == 'success') }}
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 150
+    # A lab-soak job has one CPU: four parts together have the four CPUs that the one job had on lab-container, so each target gets as
+    # much CPU time as before (aclater/dsd2pcm-work#547). Every target is in exactly one part.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     outputs:
       stopped: ${{ steps.early.outputs.stopped }}
     steps:
@@ -139,19 +159,25 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - run: mkdir -p gate-out
-      - name: 3. Fuzzing, every target at once, 1800 seconds each
+      - name: 3. Fuzzing, a quarter of the targets at once, 1800 seconds each
         run: |
-          RTP_JOBS=10 .github/scripts/release-test.sh fuzz 1800 2>&1 | tee gate-out/fuzz.log; test "$(tail -n1 gate-out/fuzz.log)" = 'PASS fuzz'; cp -r target/rtp-fuzz-logs gate-out/ || true
+          RTP_JOBS=10 .github/scripts/release-test.sh fuzz 1800 ${{ matrix.part }}/4 2>&1 | tee gate-out/fuzz.log; test "$(tail -n1 gate-out/fuzz.log)" = 'PASS fuzz'; cp -r target/rtp-fuzz-logs gate-out/ || true
+      - name: CPUs and peak memory (information only)
+        if: always()
+        run: |
+          echo "CPUs $(nproc), peak memory $(cat /sys/fs/cgroup/memory.peak) of $(cat /sys/fs/cgroup/memory.max) bytes" | tee gate-out/fuzz-resources.txt || true
       - if: failure()
         run: cp -r fuzz/artifacts gate-out/ || true
       - uses: actions/upload-artifact@v3
         if: always()
         with:
-          name: fuzz
+          name: fuzz-${{ matrix.part }}
           path: gate-out
           if-no-files-found: warn
   soak:
-    runs-on: lab-container
+    # Runs for a fixed time: not on a label the perf host serves, and not on the low-weight lab-long.
+    runs-on: lab-soak
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' soak ') || !inputs.only && needs.tests.result == 'success') }}
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
@@ -201,6 +227,10 @@ jobs:
       - name: 4. Leak soak, one hour
         run: |
           .github/scripts/release-test.sh soak 3600 2>&1 | tee gate-out/soak.log; test "$(tail -n1 gate-out/soak.log)" = 'PASS soak'
+      - name: CPUs and peak memory (information only)
+        if: always()
+        run: |
+          echo "CPUs $(nproc), peak memory $(cat /sys/fs/cgroup/memory.peak) of $(cat /sys/fs/cgroup/memory.max) bytes" | tee gate-out/soak-resources.txt || true
       - uses: actions/upload-artifact@v3
         if: always()
         with:
@@ -209,6 +239,7 @@ jobs:
           if-no-files-found: warn
   miri:
     runs-on: lab-container
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' miri ') || !inputs.only && needs.tests.result == 'success') }}
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     # Twenty-one shards of one check, so they run on as many runners as the lab has free (the one job took 214 minutes on
@@ -297,6 +328,7 @@ jobs:
           if-no-files-found: warn
   miri-shards:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' miri-shards ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     # The Miri shards run each test once: the shards of each part together are exactly its unsharded list, and the gate's
@@ -313,6 +345,7 @@ jobs:
           RUSTUP_TOOLCHAIN=nightly-2026-11-01 .github/scripts/miri-core.sh --check-shards
   capi:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' capi ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 240
@@ -353,6 +386,7 @@ jobs:
           if-no-files-found: warn
   quickstart:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' quickstart ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
@@ -386,6 +420,7 @@ jobs:
           if-no-files-found: warn
   docs:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' docs ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
@@ -407,6 +442,7 @@ jobs:
           if-no-files-found: warn
   safety:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' safety ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -427,66 +463,27 @@ jobs:
           path: gate-out
           if-no-files-found: warn
   quality:
-    runs-on: lab-container
+    # Item 11 (quality comparison with the previous release). The Python dsd-measure that produced these figures is retired and runs nowhere.
+    # Until the Rust version is wired in here, a release candidate is red in this job: it must not pass without measured quality. Any other run
+    # of the gate (nightly, a probe) says that the figures are missing and goes on, or it would be red every night for a known reason. The output
+    # `measured` tells the verdict job: without measured quality it never posts the success that the tag rule reads. The Rust version sets it to true.
+    runs-on: pipeline-small
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' quality ') }}
     needs: [resolve]
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 180
+    timeout-minutes: 5
+    outputs:
+      measured: ${{ steps.figures.outputs.measured }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ needs.resolve.outputs.sha }}
-          fetch-depth: 0
-      # gate scripts come from the workflow's own ref, not from the tag under test (an older tag may lack them)
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          path: .gate-src
-      - run: mkdir -p gate-out
-      - name: Previous release
+      - name: Quality figures are missing
+        id: figures
         env:
-          PREVIOUS: ${{ inputs.previous }}
+          IS_RC: ${{ needs.resolve.outputs.is_rc }}
         run: |
-          prev=$(.gate-src/.forgejo/gate/previous-release.sh)
-          echo "previous release: $prev" | tee gate-out/previous.txt
-          echo "PREV=$prev" >> "$GITHUB_ENV"
-      - name: 11. Quality comparison with the previous release (dsd-measure 0.1.4 as the suite pins it)
-        run: |
-          mkdir -p target/quality
-          pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
-          export PATH="$HOME/.local/bin:$PATH"
-          dsd-measure --version | tee gate-out/dsd-measure-version.txt
-          grep -q '^0.1.4' gate-out/dsd-measure-version.txt || grep -q '0.1.4' gate-out/dsd-measure-version.txt
-          cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
-          cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$PREV" --root target/quality/old dsd2pcm-cli
-          # the old build is 0.2.0 or later: its "fast" is named fast (the suite's old devices pass --filter default for 0.1.x)
-          case "$PREV" in v0.1.*) ;; *) sed -i '/target\/quality\/old\/bin/s/--filter default/--filter fast/' suites/dsd2pcm.toml;; esac
-          dsd-measure run suites/dsd2pcm.toml --only reference_floor levels noise alias_tones 2>&1 | tee gate-out/run.log
-          dsd-measure signals target/quality/signals --profile quick --only multitone
-          sha256sum target/quality/signals/multitone.dsf | tee gate-out/multitone.sha
-          grep -q f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65 gate-out/multitone.sha
-          null() { dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "$1" --device "$2" -o "target/quality/null/$3"; }
-          null "old fast 40 88200" "new fast 40 88200" fast-40-88200
-          null "old fast 40 176400" "new fast 40 176400" fast-40-176400
-          null "old fast 40 352800" "new fast 40 352800" fast-40-352800
-          null "old fast wide 176400" "new fast wide 176400" fast-wide-176400
-          null "old fast wide 352800" "new fast wide 352800" fast-wide-352800
-          null "old pysacd 88200" "new pysacd 88200" pysacd-88200
-          null "old pysacd 176400" "new pysacd 176400" pysacd-176400
-          null "old fast 40 88200" "new precise 40 88200" precise-40-88200
-          null "old fast 40 176400" "new precise 40 176400" precise-40-176400
-          null "old fast 40 352800" "new precise 40 352800" precise-40-352800
-          null "old fast wide 176400" "new precise wide 176400" precise-wide-176400
-          null "old fast wide 352800" "new precise wide 352800" precise-wide-352800
-          cp -r target/quality/report target/quality/null gate-out/
-          python3 -I .gate-src/.forgejo/gate/quality-compare.py target/quality/report target/quality/null gate-out/quality.md
-      - uses: actions/upload-artifact@v3
-        if: always()
-        with:
-          name: quality
-          path: gate-out
-          if-no-files-found: warn
+          echo "measured=false" >> "$GITHUB_OUTPUT"
+          echo "Item 11, quality comparison with the previous release: NOT MEASURED. The Python dsd-measure is retired, the Rust version is not wired in yet."
+          if [ "$IS_RC" = false ]; then echo "::warning::quality figures missing; not a release candidate, so the gate goes on"; exit 0; fi
+          echo "::error::quality figures missing: a release candidate needs them"
+          exit 1
   perf:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
@@ -496,7 +493,7 @@ jobs:
     # Last of the gate: the lab-container jobs (fuzz, soak, Miri shards, containers) would otherwise run beside the measurement.
     # `always()` so that a red job does not leave perf skipped without a result; it still needs a green `tests`.
     needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality]
-    if: ${{ always() && needs.resolve.result == 'success' && needs.tests.result == 'success' }}
+    if: ${{ always() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' perf ') || !inputs.only && needs.tests.result == 'success') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -509,7 +506,7 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
           path: .gate-src
-      - run: mkdir -p gate-out
+      - run: mkdir -p gate-out; date +%s > gate-out/job-start.txt
       - name: Build the previous release and the candidate
         env:
           PREVIOUS: ${{ inputs.previous }}
@@ -543,6 +540,29 @@ jobs:
           # 3 rounds of 30 s: the full 5 x 60 s run exceeded the runner's maximum run time (rc3); the log streams so a stall shows where
           .github/scripts/bench-rounds.sh gate-out/bench 3 30 2>&1 | tee gate-out/bench-rounds.log | grep --line-buffered -E '^(== round|machine|cpu)'
           python3 -I .github/scripts/bench-summary.py gate-out/bench x86_64-linux-lab | tee gate-out/bench-summary.md
+      # Last measurement of the job, so it takes no time from the steps above, and never part of the result. It is given at most 25 min (5 min quiet
+      # wait, 15 min series, one repeat, margin) and starts only in the job's first 190 min, so it cannot push the job over its timeout.
+      # It also runs after a red step above, as long as the four result rows exist: a red row is when the noise matters.
+      - name: Noise of the 6 ch 352.8 kHz case (information only, skipped when the job is late)
+        if: ${{ !cancelled() }}
+        run: |
+          rows=$(grep -c 'previous best' gate-out/perf-prev/perf.txt 2>/dev/null) || rows=0
+          spent=$(( $(date +%s) - $(cat gate-out/job-start.txt) ))
+          if [ "$rows" != 4 ]; then echo "noise series not run: no complete result above"
+          elif (( spent > 190 * 60 )); then echo "noise series not run: the job is already ${spent} s old"
+          else
+            WAIT_MAX=300 timeout -k 30 1500 .gate-src/.forgejo/gate/perf-prev.sh --noise target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-noise 2>&1 \
+              | tee gate-out/perf-noise.log || echo "noise series not complete; the result above stands"
+          fi
+      - name: Time spent (total next to the drain and quiet waits)
+        if: always()
+        run: |
+          # the drain wait lies between the last line of the candidate's build log and host.txt, the first file of the measurement
+          {
+            if [ -f gate-out/host.txt ]; then echo "drain wait: $(( $(stat -c %Y gate-out/host.txt) - $(stat -c %Y gate-out/build-candidate.log) )) s"; fi
+            if [ -f gate-out/perf-prev/load.txt ]; then sed 's/^/quiet wait and load, /' gate-out/perf-prev/load.txt; fi
+            echo "job so far: $(( $(date +%s) - $(cat gate-out/job-start.txt) )) s"
+          } | tee gate-out/times.txt
       - uses: actions/upload-artifact@v3
         if: always()
         with:
@@ -673,7 +693,8 @@ jobs:
           secs=$(( $(date +%s) - $(cat /tmp/leg-start) )); echo "arm-musl: $secs s"; echo "secs=$secs" >> "$GITHUB_OUTPUT"
   verdict:
     runs-on: lab-container
-    if: always()
+    # never for a probe (input `only`): a partial run must not record a verdict on the commit
+    if: ${{ always() && !inputs.only }}
     needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality, perf]
     steps:
       - name: Verdict
@@ -684,6 +705,7 @@ jobs:
             soak=${{ needs.soak.outputs.stopped }}
             miri=${{ needs.miri.outputs.stopped }}
           NAMES: tests fuzz soak miri miri-shards capi quickstart docs safety quality perf
+          MEASURED: ${{ needs.quality.outputs.measured }}
           SHA: ${{ needs.resolve.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the tag pipeline does not yet check who posted the status
           API: ${{ github.server_url }}/api/v1
@@ -701,7 +723,7 @@ jobs:
               if [ "$r" = skipped ]; then echo "$n: skipped (not started because a job it needs failed)"; else echo "$n: $r"; fi
               [ "$r" = success ] || { state=failure; red="$red $n($r)"; }
               # a matrix job's `stopped` output is that of the shard that finished last, so a stopped shard can go unseen here
-              [ "$n" = miri ] && [ "$r" = failure ] && echo "miri: a failed shard may have stopped early (the output of the last shard to finish is the one seen)"
+              { [ "$n" = miri ] || [ "$n" = fuzz ]; } && [ "$r" = failure ] && echo "$n: a failed shard may have stopped early (the output of the last shard to finish is the one seen)"
             fi
           done
           [ "$state" = success ] || echo "FAILED:$red; NOT RUN (stopped early):${early:- none}; first red job seen by a stopped job: ${first:-none}"
@@ -742,8 +764,12 @@ jobs:
           slow=$(printf '%s\n' "$times" | sed -n 's/^SLOWEST //p' | head -n1 | sed 's/[^A-Za-z0-9 ,]//g')
           if [ -n "$slow" ]; then desc=$(printf "%s; slowest miri shards: %s" "$desc" "$slow" | cut -c1-220); fi
           echo "tested commit $sha: $state"
+          # The tag rule releases a commit on a success under the name `candidate-gate / verdict`, whichever run posted it. So that name gets a success
+          # only when quality was measured; anything else, an empty output too, goes under another name that nothing reads. A failure keeps the name.
+          context="candidate-gate / verdict"; note=""
+          if [ "$state" = success ] && [ "$MEASURED" != true ]; then context="candidate-gate / no-quality"; note=", quality not measured: no release"; echo "quality not measured: posted as '$context', which releases nothing"; fi
           code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
-            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state$desc\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
+            -d "{\"state\":\"$state\",\"context\":\"$context\",\"description\":\"candidate gate: $state$note$desc\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
           echo "status post http $code"; head -c 300 /tmp/out; echo
           [ "$code" = 201 ] || { echo "could not record the status"; exit 1; }
           [ "$state" = success ]

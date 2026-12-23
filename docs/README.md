@@ -31,6 +31,7 @@ Start with the [Quick start](../README.md#quick-start) in the README.
 - [PCM quality](pcm-quality.md): the measured audio quality of every filter and rate
 - [Release quality comparison](quality/README.md): each release measured against the previous one
 - [Fuzzing](fuzzing.md): the fuzz targets and how to run them
+- [Differential tests](../tools/differential/README.md): the readers against ffmpeg, the conversion against a reference decoder
 - [CI](ci.md): which check runs on the lab, which runs on GitHub, and the rule for a new job
 - [Which checks a pull request runs](lab-ci.md): the pre-merge checks, including a Markdown-only change
 - [Testing for long-lived processes](testing.md): soak, leak loop, Miri, ThreadSanitizer, valgrind
