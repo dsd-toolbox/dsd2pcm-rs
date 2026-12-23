@@ -416,7 +416,8 @@ jobs:
           python3 -I - <<'PY'
           import json, os, sys
           needs = json.loads(os.environ["NEEDS"])
-          doc_only = needs["changes"]["outputs"].get("code") == "false"
+          # fail closed: a skip is accepted only when `changes` succeeded AND said the change is Markdown-only
+          doc_only = needs["changes"]["result"] == "success" and needs["changes"]["outputs"].get("code") == "false"
           optional = {"cross-check"}
           bad = []
           for name, n in sorted(needs.items()):
