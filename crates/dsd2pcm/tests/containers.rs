@@ -315,14 +315,14 @@ fn idle_convert(
 /// exact zeros, and the output length is the DSD64 rule at the higher rate); every other filter
 /// is refused, and so are DSD512 and above.
 ///
-/// One test for each multiple and output rate: under Miri the conversions take minutes each, and separate
-/// tests spread over the shards.
-fn high_rate_input_converts_with_the_precise_filter_only(mult: u32, rate: dsd2pcm::PcmRate) {
-    for cutoff in [
-        dsd2pcm::Cutoff::Standard,
-        dsd2pcm::Cutoff::Low,
-        dsd2pcm::Cutoff::Wide,
-    ] {
+/// One test for each multiple and output rate, and at 352.8 kHz the wide cutoff apart: under Miri
+/// each conversion takes minutes, and separate tests spread over the shards.
+fn high_rate_input_converts_with_the_precise_filter_only(
+    mult: u32,
+    rate: dsd2pcm::PcmRate,
+    cutoffs: &[dsd2pcm::Cutoff],
+) {
+    for &cutoff in cutoffs {
         if cutoff == dsd2pcm::Cutoff::Wide && rate == dsd2pcm::PcmRate::Hz88200 {
             continue; // the wide filter needs 176.4 or 352.8 kHz
         }
@@ -370,34 +370,68 @@ fn high_rate_input_converts_with_the_precise_filter_only(mult: u32, rate: dsd2pc
     }
 }
 
+const ALL_CUTOFFS: [dsd2pcm::Cutoff; 3] = [
+    dsd2pcm::Cutoff::Standard,
+    dsd2pcm::Cutoff::Low,
+    dsd2pcm::Cutoff::Wide,
+];
+const NOT_WIDE: [dsd2pcm::Cutoff; 2] = [dsd2pcm::Cutoff::Standard, dsd2pcm::Cutoff::Low];
+const WIDE: [dsd2pcm::Cutoff; 1] = [dsd2pcm::Cutoff::Wide];
+
 #[test]
 fn dsd128_input_converts_to_88200_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz88200);
+    high_rate_input_converts_with_the_precise_filter_only(
+        2,
+        dsd2pcm::PcmRate::Hz88200,
+        &ALL_CUTOFFS,
+    );
 }
 
 #[test]
 fn dsd128_input_converts_to_176400_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz176400);
+    high_rate_input_converts_with_the_precise_filter_only(
+        2,
+        dsd2pcm::PcmRate::Hz176400,
+        &ALL_CUTOFFS,
+    );
 }
 
 #[test]
 fn dsd128_input_converts_to_352800_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz352800);
+    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz352800, &NOT_WIDE);
+}
+
+#[test]
+fn dsd128_input_converts_to_352800_wide_with_the_precise_filter_only() {
+    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz352800, &WIDE);
 }
 
 #[test]
 fn dsd256_input_converts_to_88200_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz88200);
+    high_rate_input_converts_with_the_precise_filter_only(
+        4,
+        dsd2pcm::PcmRate::Hz88200,
+        &ALL_CUTOFFS,
+    );
 }
 
 #[test]
 fn dsd256_input_converts_to_176400_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz176400);
+    high_rate_input_converts_with_the_precise_filter_only(
+        4,
+        dsd2pcm::PcmRate::Hz176400,
+        &ALL_CUTOFFS,
+    );
 }
 
 #[test]
 fn dsd256_input_converts_to_352800_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz352800);
+    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz352800, &NOT_WIDE);
+}
+
+#[test]
+fn dsd256_input_converts_to_352800_wide_with_the_precise_filter_only() {
+    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz352800, &WIDE);
 }
 
 /// DSD512 is read but not converted.
