@@ -314,6 +314,10 @@ Pass: every line is `ok`.
 
 ## 11. Quality comparison with the previous release
 
+**On hold since 2026-12-23.** The commands below use the Python version of dsd-measure, which is
+retired and no longer run. The Rust version takes its place. Until then a release candidate stays red
+in the gate's `quality` job.
+
 Measures the candidate and the previous release with
 [dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.4 and
 [suites/dsd2pcm.toml](../suites/dsd2pcm.toml), on one machine, and writes
@@ -327,9 +331,9 @@ change the two tags and the file name.
 Install the pinned measurement suite and build the two versions under `target/quality/`
 (the candidate from its branch, the previous release from its tag):
 
-<!-- docs-run: checkout=1 -->
+<!-- docs-run: skip="uses the retired Python version of dsd-measure; the Rust version takes its place" -->
 ```sh
-.github/scripts/install-dsd-measure.sh
+pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
 dsd-measure --version
 cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
 # facts:release repo=dsd-toolbox/dsd2pcm-rs fmt="cargo install --locked --git https://github.com/{repo} --tag {tag} --root target/quality/old dsd2pcm-cli"
@@ -339,7 +343,7 @@ cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag v0.
 
 `dsd-measure --version` must print `0.1.4`. Measure both, from the repository root:
 
-<!-- docs-run: checkout=1 -->
+<!-- docs-run: skip="uses the retired Python version of dsd-measure; the Rust version takes its place" -->
 ```sh
 dsd-measure run suites/dsd2pcm.toml --only reference_floor levels noise alias_tones
 ```
@@ -350,7 +354,7 @@ default from 0.2.0, is compared with the previous release's precise filter; only
 0.1.x release, which has none, use its `old fast` device instead. The signal's SHA-256 must be
 `f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65`:
 
-<!-- docs-run: checkout=1 -->
+<!-- docs-run: skip="uses the retired Python version of dsd-measure; the Rust version takes its place" -->
 ```sh
 dsd-measure signals target/quality/signals --profile quick --only multitone
 sha256sum target/quality/signals/multitone.dsf

@@ -463,67 +463,27 @@ jobs:
           path: gate-out
           if-no-files-found: warn
   quality:
-    runs-on: lab-container
+    # Item 11 (quality comparison with the previous release). The Python dsd-measure that produced these figures is retired and runs nowhere.
+    # Until the Rust version is wired in here, a release candidate is red in this job: it must not pass without measured quality. Any other run
+    # of the gate (nightly, a probe) says that the figures are missing and goes on, or it would be red every night for a known reason. The output
+    # `measured` tells the verdict job: without measured quality it never posts the success that the tag rule reads. The Rust version sets it to true.
+    runs-on: pipeline-small
     if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' quality ') }}
     needs: [resolve]
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 180
+    timeout-minutes: 5
+    outputs:
+      measured: ${{ steps.figures.outputs.measured }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ needs.resolve.outputs.sha }}
-          fetch-depth: 0
-      # gate scripts come from the workflow's own ref, not from the tag under test (an older tag may lack them)
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          path: .gate-src
-      - run: mkdir -p gate-out
-      - name: Previous release
+      - name: Quality figures are missing
+        id: figures
         env:
-          PREVIOUS: ${{ inputs.previous }}
+          IS_RC: ${{ needs.resolve.outputs.is_rc }}
         run: |
-          prev=$(.gate-src/.forgejo/gate/previous-release.sh)
-          echo "previous release: $prev" | tee gate-out/previous.txt
-          echo "PREV=$prev" >> "$GITHUB_ENV"
-      - name: 11. Quality comparison with the previous release (dsd-measure 0.1.4 as the suite pins it)
-        run: |
-          mkdir -p target/quality
-          .gate-src/.github/scripts/install-dsd-measure.sh
-          export PATH="$HOME/.local/bin:$PATH"
-          dsd-measure --version | tee gate-out/dsd-measure-version.txt
-          grep -q '^0.1.4' gate-out/dsd-measure-version.txt || grep -q '0.1.4' gate-out/dsd-measure-version.txt
-          cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
-          cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$PREV" --root target/quality/old dsd2pcm-cli
-          # the old build is 0.2.0 or later: its "fast" is named fast (the suite's old devices pass --filter default for 0.1.x)
-          case "$PREV" in v0.1.*) ;; *) sed -i '/target\/quality\/old\/bin/s/--filter default/--filter fast/' suites/dsd2pcm.toml;; esac
-          dsd-measure run suites/dsd2pcm.toml --only reference_floor levels noise alias_tones 2>&1 | tee gate-out/run.log
-          dsd-measure signals target/quality/signals --profile quick --only multitone
-          sha256sum target/quality/signals/multitone.dsf | tee gate-out/multitone.sha
-          grep -q f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65 gate-out/multitone.sha
-          null() { dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "$1" --device "$2" -o "target/quality/null/$3"; }
-          null "old fast 40 88200" "new fast 40 88200" fast-40-88200
-          null "old fast 40 176400" "new fast 40 176400" fast-40-176400
-          null "old fast 40 352800" "new fast 40 352800" fast-40-352800
-          null "old fast wide 176400" "new fast wide 176400" fast-wide-176400
-          null "old fast wide 352800" "new fast wide 352800" fast-wide-352800
-          null "old pysacd 88200" "new pysacd 88200" pysacd-88200
-          null "old pysacd 176400" "new pysacd 176400" pysacd-176400
-          null "old precise 40 88200" "new precise 40 88200" precise-40-88200
-          null "old precise 40 176400" "new precise 40 176400" precise-40-176400
-          null "old precise 40 352800" "new precise 40 352800" precise-40-352800
-          null "old precise wide 176400" "new precise wide 176400" precise-wide-176400
-          null "old precise wide 352800" "new precise wide 352800" precise-wide-352800
-          cp -r target/quality/report target/quality/null gate-out/
-          python3 -I .gate-src/.forgejo/gate/quality-compare.py target/quality/report target/quality/null gate-out/quality.md
-      - uses: actions/upload-artifact@v3
-        if: always()
-        with:
-          name: quality
-          path: gate-out
-          if-no-files-found: warn
+          echo "measured=false" >> "$GITHUB_OUTPUT"
+          echo "Item 11, quality comparison with the previous release: NOT MEASURED. The Python dsd-measure is retired, the Rust version is not wired in yet."
+          if [ "$IS_RC" = false ]; then echo "::warning::quality figures missing; not a release candidate, so the gate goes on"; exit 0; fi
+          echo "::error::quality figures missing: a release candidate needs them"
+          exit 1
   perf:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
@@ -731,6 +691,7 @@ jobs:
             soak=${{ needs.soak.outputs.stopped }}
             miri=${{ needs.miri.outputs.stopped }}
           NAMES: tests fuzz soak miri miri-shards capi quickstart docs safety quality perf
+          MEASURED: ${{ needs.quality.outputs.measured }}
           SHA: ${{ needs.resolve.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the tag pipeline does not yet check who posted the status
           API: ${{ github.server_url }}/api/v1
@@ -789,8 +750,12 @@ jobs:
           slow=$(printf '%s\n' "$times" | sed -n 's/^SLOWEST //p' | head -n1 | sed 's/[^A-Za-z0-9 ,]//g')
           if [ -n "$slow" ]; then desc=$(printf "%s; slowest miri shards: %s" "$desc" "$slow" | cut -c1-220); fi
           echo "tested commit $sha: $state"
+          # The tag rule releases a commit on a success under the name `candidate-gate / verdict`, whichever run posted it. So that name gets a success
+          # only when quality was measured; anything else, an empty output too, goes under another name that nothing reads. A failure keeps the name.
+          context="candidate-gate / verdict"; note=""
+          if [ "$state" = success ] && [ "$MEASURED" != true ]; then context="candidate-gate / no-quality"; note=", quality not measured: no release"; echo "quality not measured: posted as '$context', which releases nothing"; fi
           code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
-            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state$desc\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
+            -d "{\"state\":\"$state\",\"context\":\"$context\",\"description\":\"candidate gate: $state$note$desc\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
           echo "status post http $code"; head -c 300 /tmp/out; echo
           [ "$code" = 201 ] || { echo "could not record the status"; exit 1; }
           [ "$state" = success ]
