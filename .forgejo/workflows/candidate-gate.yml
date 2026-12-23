@@ -25,6 +25,9 @@ on:
       previous:
         description: 'Previous release tag for the quality and performance comparison (empty: the highest final tag below this version)'
         required: false
+      only:
+        description: 'Probe: run only these jobs (ids separated by spaces, for example `perf`; not verdict or arm-*). Empty: the full gate. A probe posts no verdict'
+        required: false
 env:
   CARGO_PROFILE_DEV_OPT_LEVEL: "2"
 defaults:
@@ -47,14 +50,23 @@ jobs:
         env:
           REF: ${{ inputs.ref || github.sha }}
           RC_REF: ${{ github.event_name == 'push' && github.ref || inputs.ref || github.ref }}
+          ONLY: ${{ inputs.only }}
         run: |
+          # a misspelt job id must not end as a green run in which nothing ran
+          read -ra ids <<< "$ONLY"
+          if [ -n "$ONLY" ] && [ "${#ids[@]}" = 0 ]; then echo "input only: no job id in it"; exit 1; fi
+          for j in "${ids[@]}"; do
+            case "$j" in tests|fuzz|soak|miri|miri-shards|capi|quickstart|docs|safety|quality|perf) ;; *) echo "input only: unknown job id: $j"; exit 1 ;; esac
+          done
           sha=$(git rev-parse --verify "origin/$REF^{commit}" 2>/dev/null || git rev-parse --verify "$REF^{commit}")
           if printf '%s\n' "$RC_REF" | grep -Eq '^(refs/tags/)?v[0-9]+\.[0-9]+\.[0-9]+-rc\.?[0-9]+$'; then is_rc=true; else is_rc=false; fi
+          [ -z "$ONLY" ] || is_rc=false   # a probe never starts the ARM chain
           echo "tested commit: $sha (from $REF; is_rc=$is_rc from $RC_REF)"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "is_rc=$is_rc" >> "$GITHUB_OUTPUT"
   tests:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' tests ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 240
@@ -93,6 +105,7 @@ jobs:
   fuzz:
     # Runs for a fixed time: not on a label the perf host serves, and not on the low-weight lab-long.
     runs-on: lab-soak
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' fuzz ') || !inputs.only && needs.tests.result == 'success') }}
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 150
@@ -164,6 +177,7 @@ jobs:
   soak:
     # Runs for a fixed time: not on a label the perf host serves, and not on the low-weight lab-long.
     runs-on: lab-soak
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' soak ') || !inputs.only && needs.tests.result == 'success') }}
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
@@ -225,6 +239,7 @@ jobs:
           if-no-files-found: warn
   miri:
     runs-on: lab-container
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' miri ') || !inputs.only && needs.tests.result == 'success') }}
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     # Twenty-one shards of one check, so they run on as many runners as the lab has free (the one job took 214 minutes on
@@ -313,6 +328,7 @@ jobs:
           if-no-files-found: warn
   miri-shards:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' miri-shards ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     # The Miri shards run each test once: the shards of each part together are exactly its unsharded list, and the gate's
@@ -329,6 +345,7 @@ jobs:
           RUSTUP_TOOLCHAIN=nightly-2026-11-01 .github/scripts/miri-core.sh --check-shards
   capi:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' capi ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 240
@@ -369,6 +386,7 @@ jobs:
           if-no-files-found: warn
   quickstart:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' quickstart ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
@@ -402,6 +420,7 @@ jobs:
           if-no-files-found: warn
   docs:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' docs ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 60
@@ -423,6 +442,7 @@ jobs:
           if-no-files-found: warn
   safety:
     runs-on: lab-container
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' safety ') }}
     needs: [resolve]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 120
@@ -448,6 +468,7 @@ jobs:
     # of the gate (nightly, a probe) says that the figures are missing and goes on, or it would be red every night for a known reason. The output
     # `measured` tells the verdict job: without measured quality it never posts the success that the tag rule reads. The Rust version sets it to true.
     runs-on: pipeline-small
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' quality ') }}
     needs: [resolve]
     timeout-minutes: 5
     outputs:
@@ -472,7 +493,7 @@ jobs:
     # Last of the gate: the lab-container jobs (fuzz, soak, Miri shards, containers) would otherwise run beside the measurement.
     # `always()` so that a red job does not leave perf skipped without a result; it still needs a green `tests`.
     needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality]
-    if: ${{ always() && needs.resolve.result == 'success' && needs.tests.result == 'success' }}
+    if: ${{ always() && needs.resolve.result == 'success' && (inputs.only && contains(format(' {0} ', inputs.only), ' perf ') || !inputs.only && needs.tests.result == 'success') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -485,7 +506,7 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
           path: .gate-src
-      - run: mkdir -p gate-out
+      - run: mkdir -p gate-out; date +%s > gate-out/job-start.txt
       - name: Build the previous release and the candidate
         env:
           PREVIOUS: ${{ inputs.previous }}
@@ -519,6 +540,29 @@ jobs:
           # 3 rounds of 30 s: the full 5 x 60 s run exceeded the runner's maximum run time (rc3); the log streams so a stall shows where
           .github/scripts/bench-rounds.sh gate-out/bench 3 30 2>&1 | tee gate-out/bench-rounds.log | grep --line-buffered -E '^(== round|machine|cpu)'
           python3 -I .github/scripts/bench-summary.py gate-out/bench x86_64-linux-lab | tee gate-out/bench-summary.md
+      # Last measurement of the job, so it takes no time from the steps above, and never part of the result. It is given at most 25 min (5 min quiet
+      # wait, 15 min series, one repeat, margin) and starts only in the job's first 190 min, so it cannot push the job over its timeout.
+      # It also runs after a red step above, as long as the four result rows exist: a red row is when the noise matters.
+      - name: Noise of the 6 ch 352.8 kHz case (information only, skipped when the job is late)
+        if: ${{ !cancelled() }}
+        run: |
+          rows=$(grep -c 'previous best' gate-out/perf-prev/perf.txt 2>/dev/null) || rows=0
+          spent=$(( $(date +%s) - $(cat gate-out/job-start.txt) ))
+          if [ "$rows" != 4 ]; then echo "noise series not run: no complete result above"
+          elif (( spent > 190 * 60 )); then echo "noise series not run: the job is already ${spent} s old"
+          else
+            WAIT_MAX=300 timeout -k 30 1500 .gate-src/.forgejo/gate/perf-prev.sh --noise target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-noise 2>&1 \
+              | tee gate-out/perf-noise.log || echo "noise series not complete; the result above stands"
+          fi
+      - name: Time spent (total next to the drain and quiet waits)
+        if: always()
+        run: |
+          # the drain wait lies between the last line of the candidate's build log and host.txt, the first file of the measurement
+          {
+            if [ -f gate-out/host.txt ]; then echo "drain wait: $(( $(stat -c %Y gate-out/host.txt) - $(stat -c %Y gate-out/build-candidate.log) )) s"; fi
+            if [ -f gate-out/perf-prev/load.txt ]; then sed 's/^/quiet wait and load, /' gate-out/perf-prev/load.txt; fi
+            echo "job so far: $(( $(date +%s) - $(cat gate-out/job-start.txt) )) s"
+          } | tee gate-out/times.txt
       - uses: actions/upload-artifact@v3
         if: always()
         with:
@@ -649,7 +693,8 @@ jobs:
           secs=$(( $(date +%s) - $(cat /tmp/leg-start) )); echo "arm-musl: $secs s"; echo "secs=$secs" >> "$GITHUB_OUTPUT"
   verdict:
     runs-on: lab-container
-    if: always()
+    # never for a probe (input `only`): a partial run must not record a verdict on the commit
+    if: ${{ always() && !inputs.only }}
     needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality, perf]
     steps:
       - name: Verdict
