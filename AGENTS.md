@@ -37,7 +37,7 @@
 - Never delete history (branch, tag, commit).
 
 ## Probing the candidate gate
-Full candidate gates (about 450 runner-minutes each) are for release candidates and nightlies. A probe of the gate's own logic (stop-early, verdict, result reuse) runs only the jobs under test, with the gate's `only` input (job ids, as `candidate-gate.yml` of sacdfs-work has it); a probe branch never starts the heavy full set. Until this gate has the input, use the quick path. Measured 21 to 23 Dec 2026: four heavy probes cost 862 runner-minutes, two quick probes cost 58.
+Full candidate gates (about 450 runner-minutes each) are for release candidates and nightlies. A probe of the gate's own logic (stop-early, verdict, result reuse) runs only the jobs under test, with the gate's `only` input (job ids separated by spaces, for example `only=perf`; it posts no verdict); a probe branch never starts the heavy full set. Measured 21 to 23 Dec 2026: four heavy probes cost 862 runner-minutes, two quick probes cost 58.
 
 ## Developer environment
 The build environment holds gcc, make, cargo, rustfmt, clippy, pkg-config and sox. These commands pass on a fresh clone of main:

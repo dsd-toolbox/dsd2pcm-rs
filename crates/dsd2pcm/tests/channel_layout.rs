@@ -114,12 +114,17 @@ fn dsf_channel_types_give_their_masks() {
 #[test]
 fn dsf_type_that_does_not_match_the_count_falls_back_to_the_count() {
     let (_t, d) = dir("dsf-mismatch");
-    // Type 7 (six channels) on a stereo file; type 5 (four) on a six-channel one.
-    let mut f = dsf(2, None);
-    f[28 + 12 + 8..28 + 12 + 12].copy_from_slice(&7u32.to_le_bytes());
-    let r = DsfReader::new(Cursor::new(&f)).unwrap();
-    assert_eq!((r.channel_type(), r.channel_mask()), (Some(7), None));
-    assert_eq!(wav_mask(&d, &f), Some(0x03));
+    // Types 3 (three channels) and 7 (six) on a stereo file; type 5 (four) on a six-channel one.
+    for t in [3u32, 7] {
+        let mut f = dsf(2, None);
+        f[28 + 12 + 8..28 + 12 + 12].copy_from_slice(&t.to_le_bytes());
+        let mut r = DsfReader::new(Cursor::new(&f)).unwrap();
+        assert_eq!((r.channel_type(), r.channel_mask()), (Some(t), None));
+        let mut audio = vec![Vec::new(); 2];
+        while r.read_bytes(4096, &mut audio).unwrap() > 0 {}
+        assert_eq!(audio, chans(2), "type {t}");
+        assert_eq!(wav_mask(&d, &f), Some(0x03), "type {t}");
+    }
     let mut f = dsf(6, None);
     f[28 + 12 + 8..28 + 12 + 12].copy_from_slice(&5u32.to_le_bytes());
     assert_eq!(wav_mask(&d, &f), Some(0x3F));

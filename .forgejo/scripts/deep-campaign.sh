@@ -295,7 +295,8 @@ case "$SUITE" in
     # in the job's memory limit (48 GB on the big runners, 8 GB on the transitional one); 80 % of it is used.
     memmax=$(cat /sys/fs/cgroup/memory.max 2>/dev/null); case "$memmax" in ''|max|*[!0-9]*) memmax=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) * 1024 ));; esac
     procs=$(( per * ${#targets[@]} )); read -r rss quarantine < <(fuzz_memory "$memmax" "$procs")
-    # cargo fuzz adds its own options to ASAN_OPTIONS and keeps ours
+    # cargo fuzz adds its own options to ASAN_OPTIONS and keeps ours. The export also reaches `cargo fuzz cmin` below, which is
+    # wanted: cmin runs one process per target at the same time in the same memory.
     [ "$quarantine" = 256 ] || export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}quarantine_size_mb=$quarantine"
     log "memory: limit ${memmax} bytes, $procs fuzz processes, -rss_limit_mb=$rss, quarantine_size_mb=$quarantine"
     pids=()

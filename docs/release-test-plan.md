@@ -116,6 +116,8 @@ process each (no `-fork`), each from a copy of its seeds, with `-max_len=32768
 -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout=10`, under a 3 GiB cap per target. Logs:
 `target/rtp-fuzz-logs/TARGET.log`. Each fuzzer runs in its own process group; if the
 script ends early (an error, Ctrl-C or SIGTERM), it stops those groups, and only those.
+A part K/N after the seconds (`fuzz 1800 2/4`) runs every Nth target only; the lab's
+candidate gate runs four parts, one job each.
 
 Pass: every target runs the full 30 minutes with no crash, leak, timeout or memory-limit
 finding. A finding is a FAIL: its input is in `fuzz/artifacts/TARGET/`.
@@ -312,12 +314,16 @@ Pass: every line is `ok`.
 
 ## 11. Quality comparison with the previous release
 
+**On hold since 2026-12-23.** The commands below use the Python version of dsd-measure, which is
+retired and no longer run. The Rust version takes its place. Until then a release candidate stays red
+in the gate's `quality` job.
+
 Measures the candidate and the previous release with
 [dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.4 and
 [suites/dsd2pcm.toml](../suites/dsd2pcm.toml), on one machine, and writes
 `docs/quality/X.Y.Z.md` ([how the comparison is made](quality/README.md)). Nothing is timed,
 so it runs in parallel with the other items. It needs Python 3.11 or later, a C compiler
-and about 15 minutes with the builds (the 19 devices take about 8 minutes on an AMD Ryzen AI
+and about 15 minutes with the builds (19 of the 24 devices took about 8 minutes on an AMD Ryzen AI
 Max+ 395, and the null tests can run beside them; the 0.1.1 suite's run used 1.7 GB of
 memory). The example is the first comparison, 0.2.0 against 0.1.2; for a later release,
 change the two tags and the file name.
@@ -325,7 +331,7 @@ change the two tags and the file name.
 Install the pinned measurement suite and build the two versions under `target/quality/`
 (the candidate from its branch, the previous release from its tag):
 
-<!-- docs-run: checkout=1 -->
+<!-- docs-run: skip="uses the retired Python version of dsd-measure; the Rust version takes its place" -->
 ```sh
 pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
 dsd-measure --version
@@ -337,18 +343,18 @@ cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag v0.
 
 `dsd-measure --version` must print `0.1.4`. Measure both, from the repository root:
 
-<!-- docs-run: checkout=1 -->
+<!-- docs-run: skip="uses the retired Python version of dsd-measure; the Rust version takes its place" -->
 ```sh
 dsd-measure run suites/dsd2pcm.toml --only reference_floor levels noise alias_tones
 ```
 
 Then the null test of each filter, rate and cutoff that both versions have, new against
-old, on the suite's multitone signal (`fast` is 0.1.x's default), and of the precise filter,
-the default from 0.2.0, against the previous release's default (fast) at the same cutoff and
-rate, until the previous release has the precise filter too. Its SHA-256 must be
+old, on the suite's multitone signal (`fast` is 0.1.x's default). The precise filter, the
+default from 0.2.0, is compared with the previous release's precise filter; only against a
+0.1.x release, which has none, use its `old fast` device instead. The signal's SHA-256 must be
 `f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65`:
 
-<!-- docs-run: checkout=1 -->
+<!-- docs-run: skip="uses the retired Python version of dsd-measure; the Rust version takes its place" -->
 ```sh
 dsd-measure signals target/quality/signals --profile quick --only multitone
 sha256sum target/quality/signals/multitone.dsf
@@ -359,11 +365,11 @@ dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/mul
 dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast wide 352800" --device "new fast wide 352800" -o target/quality/null/fast-wide-352800
 dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old pysacd 88200" --device "new pysacd 88200" -o target/quality/null/pysacd-88200
 dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old pysacd 176400" --device "new pysacd 176400" -o target/quality/null/pysacd-176400
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast 40 88200" --device "new precise 40 88200" -o target/quality/null/precise-40-88200
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast 40 176400" --device "new precise 40 176400" -o target/quality/null/precise-40-176400
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast 40 352800" --device "new precise 40 352800" -o target/quality/null/precise-40-352800
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast wide 176400" --device "new precise wide 176400" -o target/quality/null/precise-wide-176400
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast wide 352800" --device "new precise wide 352800" -o target/quality/null/precise-wide-352800
+dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise 40 88200" --device "new precise 40 88200" -o target/quality/null/precise-40-88200
+dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise 40 176400" --device "new precise 40 176400" -o target/quality/null/precise-40-176400
+dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise 40 352800" --device "new precise 40 352800" -o target/quality/null/precise-40-352800
+dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise wide 176400" --device "new precise wide 176400" -o target/quality/null/precise-wide-176400
+dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise wide 352800" --device "new precise wide 352800" -o target/quality/null/precise-wide-352800
 ```
 
 Copy [the template](quality/template.md) to `docs/quality/0.2.0.md` and fill it from
