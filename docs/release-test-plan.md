@@ -116,6 +116,8 @@ process each (no `-fork`), each from a copy of its seeds, with `-max_len=32768
 -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout=10`, under a 3 GiB cap per target. Logs:
 `target/rtp-fuzz-logs/TARGET.log`. Each fuzzer runs in its own process group; if the
 script ends early (an error, Ctrl-C or SIGTERM), it stops those groups, and only those.
+A part K/N after the seconds (`fuzz 1800 2/4`) runs every Nth target only; the lab's
+candidate gate runs four parts, one job each.
 
 Pass: every target runs the full 30 minutes with no crash, leak, timeout or memory-limit
 finding. A finding is a FAIL: its input is in `fuzz/artifacts/TARGET/`.
