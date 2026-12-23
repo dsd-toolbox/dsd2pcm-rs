@@ -133,8 +133,11 @@ fn break_cancels() {
 
 #[test]
 fn convert_file_with_progress_and_cancel() {
-    let dir = std::env::temp_dir().join(format!("dsd2pcm-progress-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::Builder::new()
+        .prefix("dsd2pcm-progress-")
+        .tempdir()
+        .unwrap();
+    let dir = tmp.path().to_path_buf();
     let (inp, a, b) = (dir.join("in.dsf"), dir.join("a.wav"), dir.join("b.wav"));
     std::fs::write(&inp, dsf(100_000)).unwrap();
     let opts = PcmOptions::new(PcmRate::Hz352800);
@@ -147,5 +150,4 @@ fn convert_file_with_progress_and_cancel() {
     let r = convert_file_with(&inp, &a, &opts, &mut Probe::new(), &AtomicBool::new(true));
     assert!(matches!(r, Err(Error::Cancelled)));
     assert_eq!(Error::Cancelled.to_string(), "conversion cancelled");
-    std::fs::remove_dir_all(&dir).unwrap();
 }

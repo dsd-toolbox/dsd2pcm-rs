@@ -11,7 +11,7 @@ The lab runs fast checks before each merge and the full release candidate gate b
 | `private-names` | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR and push to `main`; GitHub: push to `main`, nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge) |
 | `lint` (format, clippy, docs build, script syntax, unit tests, selftests) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: push to `main`, nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge); candidate gate `tests` |
 | `filter-tables` (NumPy check) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Candidate gate `tests` |
-| `test-x86_64` (every SIMD level, short soak with the FLAC writer, consumer release profile) | Lab (`ci.yml`) and GitHub (`ci.yml` `test-linux`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge); candidate gate `tests` and `soak` (1 h) |
+| `test-x86_64` (aggregator of three jobs `test-x86_64-simd-generic-sse2`, `test-x86_64-simd-avx2`, `test-x86_64-soak-release-flac`: SIMD levels generic and sse2; avx2 and avx2fma; short soak with the FLAC writer, consumer release profile and FLAC tests) | Lab (`ci.yml`) and GitHub (`ci.yml` `test-linux`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge); candidate gate `tests` and `soak` (1 h) |
 | `test-linux` (`aarch64-linux`) | GitHub (`ci.yml`) and lab ARM chain (`candidate-gate.yml` `arm-test`, `arm-capi`, `arm-musl`; `nightly-arm.yml`) | GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags; Lab: `v*-rc*` tags and RC-tag dispatches only (advisory; skipped on nightly dispatches of `main`), `nightly-arm.yml` by hand only | Candidate gate `arm-report` (advisory) and `release.yml` Linux `aarch64` build |
 | `test-i686` (32-bit x86) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Candidate gate `tests` |
 | `test-other` (`aarch64-macos`, `x86_64-windows`) | GitHub (`ci.yml`) | Push to `main` (every merge), nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | `release.yml` macOS and Windows builds and byte-identity check |
@@ -71,6 +71,21 @@ GitHub's hosted runners measured, as one job each: the C interface 22 to 27 minu
 - [Development](development.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
+
+## Time limits of the GitHub `ci.yml` main jobs
+
+The jobs of the public `ci.yml` that run on a push of `main` have `timeout-minutes`: `private-names` 10, `lint` 45, `test-other` (Windows and macOS) 60. The limits were set above normal run time with margin, without measured durations (infrastructure review of #487).
+
+- `test-other` is not only a main job: it also runs on the nightly schedule, on manual dispatch and on tag runs, and the 60-minute limit applies to those runs too. Check the nightly duration against it, not only the main push.
+- Baseline: the durations of the last three `main` runs of each job are recorded in the table below, from the job times GitHub shows. Update the table when a limit is changed, so the change has a baseline.
+
+| Job | Limit | Last three `main` runs (minutes) | Nightly (minutes) |
+| --- | --- | --- | --- |
+| `private-names` | 10 | not yet recorded | n/a |
+| `lint` | 45 | not yet recorded | n/a |
+| `test-other` | 60 | not yet recorded | not yet recorded |
+
+The durations are not filled in yet: the first main run after #487 had not been read when this was written, and the GitHub run list could not be read from the internal repository's host. Raise a limit when a recorded duration passes about two thirds of it.
 
 ## Fast tier of a pull request
 

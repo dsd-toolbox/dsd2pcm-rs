@@ -205,8 +205,11 @@ pub fn all() -> Vec<(String, String)> {
     add("channel-tables".into(), hex(t.as_bytes()));
 
     // Whole-file conversions: DSF input to WAV, fast, precise and pysacd.
-    let dir = std::env::temp_dir().join(format!("dsd2pcm-baseline-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::Builder::new()
+        .prefix("dsd2pcm-baseline-")
+        .tempdir()
+        .unwrap();
+    let dir = tmp.path().to_path_buf();
     for ch in [1usize, 2, 6] {
         let m = material(ch, 3 * FRAME, 0xC0DE ^ ch as u64);
         let inp = dir.join(format!("in{ch}.dsf"));
@@ -244,7 +247,6 @@ pub fn all() -> Vec<(String, String)> {
             );
         }
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     v
 }
 

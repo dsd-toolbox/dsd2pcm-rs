@@ -70,11 +70,14 @@ fn dff(ids: &[&[u8; 4]]) -> Vec<u8> {
     f
 }
 
-fn dir(name: &str) -> PathBuf {
-    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("channel-layout-{name}"));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
+fn dir(name: &str) -> (tempfile::TempDir, PathBuf) {
+    let t = tempfile::Builder::new()
+        .prefix("channel-layout-")
+        .suffix(name)
+        .tempdir()
+        .unwrap();
+    let d = t.path().to_path_buf();
+    (t, d)
 }
 
 /// Converts `input` (DSF or DFF bytes) and returns the WAV's channel mask.
@@ -89,7 +92,7 @@ fn wav_mask(d: &Path, input: &[u8]) -> Option<u32> {
 
 #[test]
 fn dsf_channel_types_give_their_masks() {
-    let d = dir("dsf");
+    let (_t, d) = dir("dsf");
     // (type, channels, mask): types 5, 6 and 7 of DSF 1.01 and the others.
     for (t, ch, mask) in [
         (5, 4, 0x0F), // FL FR C LFE: not the 4-channel default (quad)
@@ -106,12 +109,11 @@ fn dsf_channel_types_give_their_masks() {
         assert_eq!(r.channel_mask(), Some(mask), "type {t}");
         assert_eq!(wav_mask(&d, &f), Some(mask), "type {t}");
     }
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
 fn dsf_type_that_does_not_match_the_count_falls_back_to_the_count() {
-    let d = dir("dsf-mismatch");
+    let (_t, d) = dir("dsf-mismatch");
     // Type 7 (six channels) on a stereo file; type 5 (four) on a six-channel one.
     let mut f = dsf(2, None);
     f[28 + 12 + 8..28 + 12 + 12].copy_from_slice(&7u32.to_le_bytes());
@@ -125,12 +127,11 @@ fn dsf_type_that_does_not_match_the_count_falls_back_to_the_count() {
     let mut f = dsf(4, None);
     f[28 + 12 + 8..28 + 12 + 12].copy_from_slice(&9u32.to_le_bytes());
     assert_eq!(wav_mask(&d, &f), Some(0x33));
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
 fn dff_channel_ids_give_their_masks() {
-    let d = dir("dff");
+    let (_t, d) = dir("dff");
     // (IDs, the reader's mask, the mask conversion writes)
     for (ids, mask, wav) in [
         (&[b"MLFT", b"MRGT", b"C   ", b"LFE "][..], Some(0x0F), 0x0F),
@@ -176,7 +177,6 @@ fn dff_channel_ids_give_their_masks() {
             mask
         );
     }
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn wav_channel_mask_reads_back() {
 /// wrote the mask of four channels (quad, 0x33). Otherwise the header is unchanged.
 #[test]
 fn type5_dsf_converts_with_its_own_mask() {
-    let d = dir("type5-header");
+    let (_t, d) = dir("type5-header");
     let (inp, out) = (d.join("in.dsf"), d.join("out.wav"));
     std::fs::write(&inp, dsf(4, Some(5))).unwrap();
     convert_file(&inp, &out, &PcmOptions::new(PcmRate::Hz88200)).unwrap();
@@ -256,5 +256,4 @@ fn type5_dsf_converts_with_its_own_mask() {
     w.finish().unwrap();
     assert_eq!(&wav[40..44], &0x0Fu32.to_le_bytes());
     assert_eq!(w.into_inner().into_inner(), wav);
-    std::fs::remove_dir_all(&d).unwrap();
 }

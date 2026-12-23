@@ -221,9 +221,11 @@ const GOLDEN_PRECISE: [&str; 11] = [
 
 /// Hashes every input with `settings` and checks them against `golden`.
 fn check(tag: &str, settings: &[PcmOptions], golden: [&str; 11]) {
-    let dir: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("golden-files-{tag}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::Builder::new()
+        .prefix(&format!("golden-files-{tag}-"))
+        .tempdir()
+        .unwrap();
+    let dir: PathBuf = tmp.path().to_path_buf();
     let got: Vec<(&str, String)> = inputs()
         .into_iter()
         .map(|(name, bytes)| (name, digest(&dir, name, &bytes, settings)))
@@ -234,7 +236,6 @@ fn check(tag: &str, settings: &[PcmOptions], golden: [&str; 11]) {
     for ((name, d), want) in got.iter().zip(golden) {
         assert_eq!(d, want, "{tag} {name}: whole output files changed");
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The fast and pysacd filters: the fast filter's bytes are 0.1.2's (0.1.x's default

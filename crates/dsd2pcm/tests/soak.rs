@@ -691,8 +691,11 @@ struct Measured {
 
 /// Runs the cycle for `max_iterations` or until `deadline`, with `leak` put in.
 fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: Leak) -> Measured {
-    let tmp = std::env::temp_dir().join(format!("dsd2pcm-soak-{}", std::process::id()));
-    std::fs::create_dir_all(&tmp).unwrap();
+    let tmp_guard = tempfile::Builder::new()
+        .prefix("dsd2pcm-soak-")
+        .tempdir()
+        .unwrap();
+    let tmp = tmp_guard.path().to_path_buf();
     let mut rng = Rng(0x2545_F491_4F6C_DD1D);
     let mut reused = HashMap::new();
     let mut held = Vec::new();
@@ -740,7 +743,7 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
         kept_calls[i] = st.kept_calls;
         iterations += 1;
     }
-    std::fs::remove_dir_all(&tmp).unwrap();
+    drop(tmp_guard);
     let secs = t0.elapsed().as_secs_f64();
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
     let max_ch = usize::from(MAX_CHANNELS);

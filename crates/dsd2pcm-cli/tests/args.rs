@@ -29,11 +29,14 @@ fn small_dsf(path: &Path) {
 }
 
 /// A new empty directory for one test.
-fn dir(name: &str) -> PathBuf {
-    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-args-{name}"));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
+fn dir(name: &str) -> (tempfile::TempDir, PathBuf) {
+    let t = tempfile::Builder::new()
+        .prefix("cli-args-")
+        .suffix(name)
+        .tempdir()
+        .unwrap();
+    let d = t.path().to_path_buf();
+    (t, d)
 }
 
 fn run(dir: &Path, args: &[OsString]) -> Output {
@@ -54,7 +57,7 @@ fn stderr(o: &Output) -> String {
 
 #[test]
 fn double_dash_ends_options() {
-    let d = dir("double-dash");
+    let (_t, d) = dir("double-dash");
     small_dsf(&d.join("-x.dsf"));
     let o = run(&d, &os(&["--single-thread", "--", "-x.dsf", "-y.wav"]));
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
@@ -63,12 +66,11 @@ fn double_dash_ends_options() {
     let o = run(&d, &os(&["--", "--help", "out.wav"]));
     assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
     assert!(o.stdout.is_empty());
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
 fn dash_names_without_double_dash_are_options() {
-    let d = dir("dash-name");
+    let (_t, d) = dir("dash-name");
     small_dsf(&d.join("-x.dsf"));
     let o = run(&d, &os(&["-x.dsf", "out.wav"]));
     assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
@@ -76,12 +78,11 @@ fn dash_names_without_double_dash_are_options() {
     assert!(e.contains("unknown option \"-x.dsf\""), "{e}");
     assert!(e.contains("put -- before"), "{e}");
     assert!(!d.join("out.wav").exists());
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
 fn usage_errors_exit_2() {
-    let d = dir("usage");
+    let (_t, d) = dir("usage");
     for (args, want) in [
         (&["in.dsf"][..], "need IN and OUT"),
         (&["in.dsf", "out.wav", "--rate"][..], "--rate needs a value"),
@@ -101,7 +102,6 @@ fn usage_errors_exit_2() {
         assert_eq!(o.status.code(), Some(2), "{args:?}: {}", stderr(&o));
         assert!(stderr(&o).contains(want), "{args:?}: {}", stderr(&o));
     }
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// File names that are not UTF-8 (Linux file names are bytes) convert; option values that
@@ -110,7 +110,7 @@ fn usage_errors_exit_2() {
 #[test]
 fn non_utf8_arguments() {
     use std::os::unix::ffi::OsStringExt;
-    let d = dir("non-utf8");
+    let (_t, d) = dir("non-utf8");
     let inp = OsString::from_vec(b"in-\xff\xfe.dsf".to_vec());
     let out = OsString::from_vec(b"out-\xe9t\xe9.wav".to_vec());
     if std::fs::write(d.join(&inp), b"").is_err() {
@@ -139,7 +139,6 @@ fn non_utf8_arguments() {
     let missing = OsString::from_vec(b"missing-\xff.dsf".to_vec());
     let o = run(&d, &[missing, out]);
     assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// `--filter`: no option, `precise` and `default` give the precise filter's bytes, `fast` the
@@ -148,7 +147,7 @@ fn non_utf8_arguments() {
 #[test]
 fn filter_names() {
     use dsd2pcm::{convert_file, Filter, PcmOptions, PcmRate};
-    let d = dir("filter");
+    let (_t, d) = dir("filter");
     // Material the filters tell apart: a pseudo-random bitstream, not the idle pattern.
     let inp = d.join("in.dsf");
     small_dsf(&inp);
@@ -199,14 +198,13 @@ fn filter_names() {
     let help = String::from_utf8_lossy(&o.stdout);
     assert!(help.contains("--filter precise|fast|pysacd"), "{help}");
     assert!(help.contains("lower CPU, lower quality"), "{help}");
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// `--threads N`: the same bytes as all cores and `--single-thread` for every N from 1 to the
 /// cap; 0, a count above 256 and a non-number are usage errors.
 #[test]
 fn threads_count() {
-    let d = dir("threads");
+    let (_t, d) = dir("threads");
     // Six channels of eight blocks of a pseudo-random bitstream, so the conversion splits
     // into many pieces.
     let (ch, blocks, block) = (6u64, 8u64, 4096u64);
@@ -270,7 +268,6 @@ fn threads_count() {
     }
     let o = run(&d, &os(&["--help"]));
     assert!(String::from_utf8_lossy(&o.stdout).contains("--threads N"));
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// `--salvage`: a damaged (truncated) file is refused by default; with the option it is
@@ -278,7 +275,7 @@ fn threads_count() {
 /// still exits 0.
 #[test]
 fn salvage() {
-    let d = dir("salvage");
+    let (_t, d) = dir("salvage");
     small_dsf(&d.join("ok.dsf"));
     let whole = std::fs::read(d.join("ok.dsf")).unwrap();
     std::fs::write(d.join("cut.dsf"), &whole[..whole.len() - 100]).unwrap();
@@ -314,13 +311,12 @@ fn salvage() {
         "{e}"
     );
     assert!(d.join("two.wav").is_file());
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[cfg(not(feature = "flac-encode"))]
 #[test]
 fn flac_is_refused_without_the_feature() {
-    let d = dir("flac-off");
+    let (_t, d) = dir("flac-off");
     small_dsf(&d.join("a.dsf"));
     for args in [
         &["a.dsf", "a.flac"][..],
@@ -336,7 +332,7 @@ fn flac_is_refused_without_the_feature() {
 
 #[test]
 fn format_bits_and_compression_values_are_checked() {
-    let d = dir("flac-values");
+    let (_t, d) = dir("flac-values");
     small_dsf(&d.join("a.dsf"));
     for (args, word) in [
         (&["--format", "ogg"][..], "wav or flac"),
@@ -367,7 +363,7 @@ fn format_bits_and_compression_values_are_checked() {
 #[cfg(feature = "flac-encode")]
 #[test]
 fn flac_level_is_checked() {
-    let d = dir("flac-level");
+    let (_t, d) = dir("flac-level");
     small_dsf(&d.join("a.dsf"));
     for v in ["9", "-1", "x", ""] {
         let o = run(&d, &os(&["--compression", v, "a.dsf", "a.flac"]));
@@ -382,7 +378,7 @@ fn flac_level_is_checked() {
 #[test]
 fn flac_decodes_to_the_wav_with_flac_d() {
     let have = Command::new("flac").arg("--version").output().is_ok();
-    let d = dir("flac-e2e");
+    let (_t, d) = dir("flac-e2e");
     small_dsf(&d.join("a.dsf"));
     let wav = run(&d, &os(&["--single-thread", "a.dsf", "a.wav"]));
     assert_eq!(wav.status.code(), Some(0), "{}", stderr(&wav));
