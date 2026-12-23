@@ -98,7 +98,9 @@ Known limits of the fast tier:
 
 ### Time limits of the lab fast jobs
 
-Measured on 23 Dec 2026 from the first to the last line of each job's log, over the 35 finished pull-request runs of that day from 12:28 to 16:34 UTC. Passed jobs only, without the ones that skipped their work on a Markdown-only change. All of them are cold builds, so there is no warm column. Waiting for a runner is not included. Raise a limit when a recorded duration passes about two thirds of it.
+Measured on 23 Dec 2026 from the first to the last line of each job's log, over the 35 finished pull-request runs of that day from 12:28 to 16:34 UTC. Passed jobs only, without the ones that skipped their work on a Markdown-only change. All of them are cold builds, so there is no warm column. Waiting for a runner is not included.
+
+A job on `lab-fast` may not have a limit above 10 minutes (the `fast-lane` check enforces it), so a job that outgrows the limit moves to `lab-container` or is split. `msrv` has the thinnest margin: its longest run used just over two thirds of the limit. Move or split it if a run passes 8 minutes.
 
 | Job | Limit | Runs | Median | Longest |
 | --- | --- | --- | --- | --- |
@@ -107,7 +109,7 @@ Measured on 23 Dec 2026 from the first to the last line of each job's log, over 
 | `lint` | 10 min | 31 | 1 min 21 s | 3 min 7 s |
 | `capi` | 10 min | 32 | 1 min 22 s | 3 min 31 s |
 | `capi-src` | 10 min | 32 | 36 s | 1 min 35 s |
-| `msrv` | 15 min (10 when measured) | 32 | 3 min 0 s | 6 min 51 s |
+| `msrv` | 10 min | 32 | 3 min 0 s | 6 min 51 s |
 | `deny` | 10 min | 32 | 17 s | 54 s |
 | `docs` | 10 min | 35 | 14 s | 33 s |
 | `cross-check` | 10 min | 32 | 35 s | 2 min 12 s |
