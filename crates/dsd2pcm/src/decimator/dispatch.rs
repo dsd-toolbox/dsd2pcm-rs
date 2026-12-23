@@ -14,8 +14,8 @@
 //! same order per output (the compiler never fuses or reorders floating-point operations on
 //! its own), a fused multiply-add gives the same result as a product and an addition when
 //! both are exact, and the lanes do the same operations per output in the same order as the
-//! ordered kernels, on another data layout. On x86-64 the fused level runs plans whose every
-//! stage is proven exact in lanes.
+//! ordered kernels, on another data layout. The fused level runs plans whose every stage is
+//! proven exact in lanes.
 //!
 //! This is the only module of the crate with `unsafe`: calling a `#[target_feature]`
 //! function is `unsafe`. Every call is made with an [`Isa`] whose level is at most the one
@@ -275,8 +275,8 @@ pub(crate) fn interp2_odd(isa: Isa, s: &Sym, w: &[f64], out: &mut [f64]) {
     }
 }
 
-/// Whether passes may run in lanes ([`lanes::run`]) at `isa`: x86-64 with AVX2 and FMA, and
-/// the `sse2` and `neon` levels (on 32-bit x86 the AVX2 levels run the ordered kernels).
+/// Whether passes may run in lanes ([`lanes::run`]) at `isa`: with AVX2 and FMA, and at the
+/// `sse2` and `neon` levels.
 pub(super) fn lanes_level(isa: Isa) -> bool {
     matches!(
         isa.0,
@@ -285,15 +285,17 @@ pub(super) fn lanes_level(isa: Isa) -> bool {
 }
 
 /// Whether passes run in lanes from fewer outputs at `isa` (`super::LANES_MIN_SHORT`): at
-/// the `sse2` and `neon` levels.
+/// the `sse2` and `neon` levels, and on 32-bit x86 with AVX2 and FMA too, where the ordered
+/// kernels have neither the paired tables nor registers for their blocks.
 pub(super) fn short_lanes(isa: Isa) -> bool {
     matches!(isa.0, SimdLevel::Sse2 | SimdLevel::Neon)
         || (cfg!(target_arch = "x86") && isa.0 == SimdLevel::Avx2Fma)
 }
 
-/// The layout of the S1 tables at `isa`: bytes on 32-bit targets below AVX2 (small
-/// in-order cores, whose level-1 cache holds the byte tables but not the wide ones), else
-/// the wide chunks.
+/// The layout of the S1 tables at `isa` for input `mult` times DSD64's rate: rows on 32-bit
+/// x86 where DSD64 runs in lanes; else bytes on 32-bit targets below AVX2 (small in-order
+/// cores, whose level-1 cache holds the byte tables but not the wide ones), else the wide
+/// chunks.
 pub(super) fn s1_layout(isa: Isa, mult: usize) -> S1Layout {
     if cfg!(target_arch = "x86") && mult == 1 && lanes_level(isa) {
         S1Layout::Rows
@@ -306,7 +308,7 @@ pub(super) fn s1_layout(isa: Isa, mult: usize) -> S1Layout {
 
 /// Whether the lanes take S1 from the paired tables ([`lanes::S1Pair`]: 18 KiB, or
 /// 26 KiB for the wide filter, of 64-bit entries): not on 32-bit targets, where each 64-bit
-/// addition takes two instructions; there S1 uses the byte tables of the ordered kernels.
+/// addition takes two instructions; there S1 uses the tables of the ordered kernels.
 pub(super) fn lanes_pair() -> bool {
     cfg!(target_pointer_width = "64")
 }

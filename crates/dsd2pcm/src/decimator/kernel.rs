@@ -66,12 +66,12 @@ pub(super) enum S1Layout {
     /// for S1's window, which stay in the level-1 cache of small in-order cores (which stall
     /// on every table read from the level-2 cache), and no 64-bit shifts (a register pair
     /// and two instructions on 32-bit targets). Used on 32-bit targets at the levels below
-    /// AVX2.
+    /// AVX2 where [`S1Layout::Rows`] is not.
     Byte,
     /// One row per byte value, holding the byte's contribution to every output whose window
     /// it lies in, so that [`G`] neighbouring outputs add one vector per byte ([`s1_rows`]).
     /// Only for DSD64's windows (8, 12 and 16 bytes) and outputs one byte apart. Used on
-    /// 32-bit x86 with SSE2.
+    /// 32-bit x86 at the levels that run lanes (`sse2` and `avx2fma`).
     Rows,
 }
 

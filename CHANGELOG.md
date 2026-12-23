@@ -9,6 +9,12 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+### Changed
+
+- 32-bit x86: faster conversion of DSD64 with `fast` and `precise`, at the SIMD levels `sse2` and
+  `avx2fma`. The first stage computes four outputs per set of table lookups, and `avx2fma` runs in
+  lanes, as on x86-64. The output bytes are unchanged, and so are the kernels of other targets.
+
 ## 0.3.1 - 2026-12-23
 
 The first public release of the 0.3 line. It contains everything listed under 0.3.0 below, which was
