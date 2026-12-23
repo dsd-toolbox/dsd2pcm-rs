@@ -375,8 +375,12 @@ fn s1_rows<'a, R: Row, const B: usize, const N: usize, O>(
             }
         }
     }
-    let rest = &bytes[start + G * groups..];
-    for (o, w) in out.zip(rest.windows(B).step_by(stride)) {
+    let Some(last) = out.len().checked_sub(1) else {
+        return;
+    };
+    let at = start + G * groups;
+    let windows = bytes[at..at + stride * last + B].windows(B).step_by(stride);
+    for (o, w) in out.zip(windows) {
         let sum = w.iter().enumerate().fold(0i32, |acc, (k, &b)| {
             acc.wrapping_add(t[usize::from(b)].get()[row_at(B, k)])
         });
