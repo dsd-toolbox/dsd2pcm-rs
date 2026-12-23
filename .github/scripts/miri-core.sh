@@ -41,24 +41,16 @@ set -euo pipefail
 # logs of a candidate gate run (docs/testing.md, "Miri"); `--check-shards` fails on a name that
 # no longer exists.
 weights='
-lib decimator::tests::longest_pass_bounds_every_buffer_fast::at_88200 5
-lib decimator::tests::longest_pass_bounds_every_buffer_fast::at_176400 8
-lib decimator::tests::longest_pass_bounds_every_buffer_fast::at_352800 8
-lib decimator::tests::longest_pass_bounds_every_buffer_precise::at_88200 11
-lib decimator::tests::longest_pass_bounds_every_buffer_precise::at_176400 17
-lib decimator::tests::longest_pass_bounds_every_buffer_precise::at_352800 17
-lib decimator::tests::dsd128_plans_are_exact::at_88200 3.5
-lib decimator::tests::dsd128_plans_are_exact::at_176400 5
-lib decimator::tests::dsd128_plans_are_exact::at_352800 5
-lib decimator::tests::dsd128_plans_refuse_the_rest::at_88200 5
-lib decimator::tests::dsd128_plans_refuse_the_rest::at_176400 7.5
-lib decimator::tests::dsd128_plans_refuse_the_rest::at_352800 7.5
-lib decimator::tests::dsd256_plans_are_exact::at_88200 11
-lib decimator::tests::dsd256_plans_are_exact::at_176400 17
-lib decimator::tests::dsd256_plans_are_exact::at_352800 17
-lib decimator::tests::dsd256_plans_refuse_the_rest::at_88200 11
-lib decimator::tests::dsd256_plans_refuse_the_rest::at_176400 17
-lib decimator::tests::dsd256_plans_refuse_the_rest::at_352800 17
+lib decimator::tests::longest_pass_bounds_every_buffer_fast_low 8
+lib decimator::tests::longest_pass_bounds_every_buffer_fast_standard 8
+lib decimator::tests::longest_pass_bounds_every_buffer_fast_wide 9
+lib decimator::tests::longest_pass_bounds_every_buffer_precise_low 16
+lib decimator::tests::longest_pass_bounds_every_buffer_precise_standard 16
+lib decimator::tests::longest_pass_bounds_every_buffer_precise_wide 16
+lib decimator::tests::dsd128_plans_are_exact 5.5
+lib decimator::tests::dsd128_plans_are_exact_wide 8.5
+lib decimator::tests::dsd256_plans_are_exact 15
+lib decimator::tests::dsd256_plans_are_exact_wide 27
 lib decimator::tests::high_rate_plans_match_reference 21
 lib file::tests::ranges_equal_sequential_reads 4
 lib filters::pysacd::tests::scale_matches_pow 1.2
@@ -68,8 +60,8 @@ containers dsd128_input_converts_to_352800_with_the_precise_filter_only 13
 containers dsd128_input_converts_to_352800_wide_with_the_precise_filter_only 13
 containers dsd256_input_converts_to_88200_with_the_precise_filter_only 12
 containers dsd256_input_converts_to_176400_with_the_precise_filter_only 22.5
-containers dsd256_input_converts_to_352800_with_the_precise_filter_only 20
-containers dsd256_input_converts_to_352800_wide_with_the_precise_filter_only 20
+containers dsd256_input_converts_to_352800_with_the_precise_filter_only 19
+containers dsd256_input_converts_to_352800_wide_with_the_precise_filter_only 27
 containers dsf_round_trip_all_rates_and_channels 14
 capi tests::frames_edges_and_empty_run 18
 capi tests::frames_convert_rejects_bad_arguments 14

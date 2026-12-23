@@ -216,7 +216,9 @@ longest first, each to the shard with the least so far. The list decides only wh
 never whether it runs (`miri-core.sh --check-shards` proves that every test is in exactly one
 shard). When a shard of the gate gets too long, read each test's time from the time stamps in the
 shard's log and correct the list; a test that is too long alone is split into tests with the same
-cases, as more shards do not shorten it.
+cases, as more shards do not shorten it. Split it so that each part builds other S1 tables: they
+are built once in each process, and under Miri that can be most of a test's time. The longest
+shards are those with the wide filter's DSD256 table, about 27 minutes.
 
 Until 0.2.0 Miri ran on pull requests only when they touched the C interface, and with
 0.2.0's tests the core job hit its 150-minute limit.
