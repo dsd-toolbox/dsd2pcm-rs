@@ -97,9 +97,17 @@ def pr_cancels(node, tag_path):
     return v is True and not tag_path
 
 
+# Documented exception (owner, 23 Dec 2026): the default branch gets a verdict on every commit, so its runs are never cancelled.
+# `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}` still cancels every other branch, which is what the budget rule is for.
+KEEP_MAIN = re.compile(r"\$\{\{\s*github\.ref\s*!=\s*['\"]refs/heads/main['\"]\s*\}\}")
+
+
 def cancels(node):
     c = node.get("concurrency") if isinstance(node, dict) else None
-    return isinstance(c, dict) and c.get("cancel-in-progress") is True
+    if not isinstance(c, dict):
+        return False
+    v = c.get("cancel-in-progress")
+    return v is True or (isinstance(v, str) and bool(KEEP_MAIN.fullmatch(v.strip())))
 
 
 def macos_job(job):
