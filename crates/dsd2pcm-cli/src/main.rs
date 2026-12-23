@@ -262,6 +262,18 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
     Ok((inp, out, opts, out_opts))
 }
 
+/// What to do about `clipped` samples at `gain_db`: 0 dB if the gain was raised, else 3 dB less.
+fn clip_advice(clipped: u64, gain_db: f64) -> Option<String> {
+    if clipped == 0 {
+        return None;
+    }
+    let lower = if gain_db > 0.0 { 0.0 } else { gain_db - 3.0 };
+    Some(format!(
+        "warning: the recording is louder than full scale at this gain, and {clipped} samples were \
+         clipped; convert it again with a lower gain, for example --gain {lower}"
+    ))
+}
+
 fn main() -> ExitCode {
     #[cfg(windows)]
     if windows::this_process() == windows::Action::Pause {
@@ -307,6 +319,9 @@ fn main() -> ExitCode {
                 total,
                 rep.clipped
             );
+            if let Some(advice) = clip_advice(total, opts.gain_db) {
+                eprintln!("dsd2pcm: {advice}");
+            }
             if rep.gaps.is_empty() {
                 ExitCode::SUCCESS
             } else {
