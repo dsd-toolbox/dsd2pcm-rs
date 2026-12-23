@@ -14,7 +14,7 @@ The lab runs fast checks before each merge and the full release candidate gate b
 | `test-x86_64` (every SIMD level, short soak with the FLAC writer, consumer release profile) | Lab (`ci.yml`) and GitHub (`ci.yml` `test-linux`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge); candidate gate `tests` and `soak` (1 h) |
 | `test-linux` (`aarch64-linux`) | GitHub (`ci.yml`) and lab ARM chain (`candidate-gate.yml` `arm-test`, `arm-capi`, `arm-musl`; `nightly-arm.yml`) | GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags; Lab: `v*-rc*` tags and RC-tag dispatches only (advisory; skipped on nightly dispatches of `main`), `nightly-arm.yml` by hand only | Candidate gate `arm-report` (advisory) and `release.yml` Linux `aarch64` build |
 | `test-i686` (32-bit x86) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Candidate gate `tests` |
-| `test-other` (`aarch64-macos`, `x86_64-windows`) | GitHub (`ci.yml`) | Nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | `release.yml` macOS and Windows builds and byte-identity check |
+| `test-other` (`aarch64-macos`, `x86_64-windows`) | GitHub (`ci.yml`) | Push to `main` (every merge), nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | `release.yml` macOS and Windows builds and byte-identity check |
 | `profile-ab` (speed in a consumer's release profile) | GitHub (`ci.yml`) | `workflow_dispatch` only | Candidate gate `perf` |
 | `capi` (C library, header, ASan/LSan/UBSan leak loop, no-claxon check) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge); candidate gate `capi` (1000 iterations) |
 | `capi-src` (offline source archive, `unshare -rn`) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | `release.yml` offline source archive |
@@ -69,3 +69,7 @@ GitHub's hosted runners measured, as one job each: the C interface 22 to 27 minu
 - [Development](development.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
+
+## Fast tier of a pull request
+
+Every job of the lab `ci.yml` on a pull request is part of the fast tier; the single required check is `fast-ok` (job `fast-ok`), which needs all of them: `private-names`, `lint`, `filter-tables`, `test-x86_64`, `test-i686`, `capi`, `capi-src`, `msrv`, `deny`, `docs` and `cross-check` (`fuzz-smoke` and `miri-short` run on every code pull request but stay advisory, as before) (cargo check of `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`). A job added to `ci.yml` is gated by adding it to the `needs` of `fast-ok`. Jobs of 3 minutes or less run on `lab-fast`; the test legs stay on `lab-container`. A pull request whose files are all Markdown skips the compile jobs (`doc-only.sh`); any other change, including `Cargo.lock`, toolchain files, workflows and build scripts, runs everything. `.github/scripts/ci-cache.sh` turns on sccache when the image has it. The long tier (full Miri, fuzz, soak, perf, ARM, sanitizers) is the candidate gate and the nightly gate.
