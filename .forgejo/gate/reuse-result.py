@@ -53,7 +53,14 @@ def decide(fetch, repo, sha, job, workflow="ci.yml", step=STEP):
         except Exception:
             continue
         for j in jobs:
-            if j.get("name") == job and proved(j, step):
+            if j.get("name") != job or j.get("status") != "success":
+                continue
+            try:  # the list of a run has no steps on this server (checked live, 23 Dec 2026): the single job has them
+                if "steps" not in j:
+                    j = fetch(f"/repos/{repo}/actions/jobs/{j['id']}")
+            except Exception:
+                continue
+            if proved(j, step):
                 return True, f"run={r['index_in_repo']} commit={c[:12]} tree={tree[:12]}"
     return False, f"no successful {job} of {workflow} on tree {tree[:12]}"
 
@@ -66,11 +73,13 @@ def self_test():
             if "/actions/runs?" in p:
                 return {"workflow_runs": runs}
             if p.endswith("/jobs"):
-                return jobs[p.split('/')[-2]]
+                return [{k: v for k, v in j.items() if k != "steps"} for j in jobs[p.split('/')[-2]]]
+            if "/actions/jobs/" in p:
+                return next(j for js in jobs.values() for j in js if j["id"] == int(p.rsplit('/', 1)[1]))
             raise KeyError(p)
         return f
     run = lambda i, c, w="ci.yml": {"id": i, "index_in_repo": i, "commit_sha": c, "workflow_id": w}
-    ok = lambda s, st="success": [{"name": "test-i686", "status": s, "steps": [{"name": "Documentation-only pull request", "conclusion": "success"}, {"name": STEP, "conclusion": st}]}]
+    ok = lambda s, st="success": [{"id": 7, "name": "test-i686", "status": s, "steps": [{"name": "Documentation-only pull request", "conclusion": "success"}, {"name": STEP, "conclusion": st}]}]
     t = {"tag": "T", "pr": "T", "old": "U"}
     assert decide(mk(t, [run(1, "pr")], {"1": ok("success")}), "r", "tag", "test-i686")[0]
     assert not decide(mk(t, [run(1, "pr")], {"1": ok("failure")}), "r", "tag", "test-i686")[0]
@@ -80,13 +89,13 @@ def self_test():
     assert not decide(mk(t, [], {}), "r", "tag", "test-i686")[0]
     # documentation-only run: job success, the CLI step skipped (or absent): never a reuse
     assert not decide(mk(t, [run(1, "pr")], {"1": ok("success", "skipped")}), "r", "tag", "test-i686")[0]
-    doc = [{"name": "test-i686", "status": "success", "steps": [{"name": "Documentation-only pull request", "conclusion": "success"}]}]
+    doc = [{"id": 8, "name": "test-i686", "status": "success", "steps": [{"name": "Documentation-only pull request", "conclusion": "success"}]}]
     assert not decide(mk(t, [run(1, "pr")], {"1": doc}), "r", "tag", "test-i686")[0]
-    assert not decide(mk(t, [run(1, "pr")], {"1": [{"name": "test-i686", "status": "success"}]}), "r", "tag", "test-i686")[0]
+    assert not decide(mk(t, [run(1, "pr")], {"1": [{"id": 7, "name": "test-i686", "status": "success"}]}), "r", "tag", "test-i686")[0]
     # a docs-only run of the same tree does not hide a later code run
     assert decide(mk(t, [run(2, "pr"), run(1, "pr")], {"2": doc, "1": ok("success")}), "r", "tag", "test-i686") == (True, "run=1 commit=pr tree=T")
     assert not decide(mk(t, [dict(run(1, "pr"), event="push")], {"1": ok("success")}), "r", "tag", "test-i686")[0]
-    assert not decide(mk(t, [run(1, "pr")], {"1": [{"name": "x", "status": "success"}]}), "r", "tag", "test-i686")[0]
+    assert not decide(mk(t, [run(1, "pr")], {"1": [{"id": 7, "name": "x", "status": "success"}]}), "r", "tag", "test-i686")[0]
     def boom(p): raise OSError("down")
     assert decide(boom, "r", "tag", "test-i686") == (False, "unreadable: OSError")
     print("OK reuse-result self-test")
