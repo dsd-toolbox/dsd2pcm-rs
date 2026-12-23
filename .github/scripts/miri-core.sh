@@ -18,8 +18,9 @@
 #     .github/scripts/miri-core.sh units              every test of `all` and `capi`, one "PART<TAB>TEST" per line
 #     .github/scripts/miri-core.sh unit PART TEST     that one test
 #
-# PART:K/N runs shard K of N (1 <= K <= N): the sorted list of the tests that part would
-# run, every Nth one from the Kth. The N shards together run exactly that part, each test
+# PART:K/N runs shard K of N (1 <= K <= N): the tests that part would run, shared out by
+# their measured time (`weights` below), the longest first, each to the shard with the least
+# so far. The N shards together run exactly that part, each test
 # once (`lib:list` prints the library list and runs nothing). `short` is the pre-merge
 # subset: the ID3 parser, the decimator dispatch and the FLAC writer's argument checks, in one library build. `flac-frames`
 # is flac and frames together, which the release candidate gate still runs as one part.
@@ -35,6 +36,67 @@
 #
 # Each part prints how long it took ("miri-core: PART took N s"), for sizing the jobs.
 set -euo pipefail
+
+# Minutes of the long tests under Miri, one per line: PART TEST MINUTES. They only decide which
+# shard runs a test, never whether it runs: a test not listed counts as half a minute, and a
+# wrong number makes a shard long, not incomplete. Measured from the time stamps in the shard
+# logs of a candidate gate run (docs/testing.md, "Miri"); `--check-shards` fails on a name that
+# no longer exists.
+weights='
+lib decimator::tests::longest_pass_bounds_every_buffer_fast_low 8
+lib decimator::tests::longest_pass_bounds_every_buffer_fast_standard 8
+lib decimator::tests::longest_pass_bounds_every_buffer_fast_wide 9
+lib decimator::tests::longest_pass_bounds_every_buffer_precise_low 16
+lib decimator::tests::longest_pass_bounds_every_buffer_precise_standard 16
+lib decimator::tests::longest_pass_bounds_every_buffer_precise_wide 16
+lib decimator::tests::dsd128_plans_are_exact 5.5
+lib decimator::tests::dsd128_plans_are_exact_wide 8.5
+lib decimator::tests::dsd256_plans_are_exact 15
+lib decimator::tests::dsd256_plans_are_exact_wide 27
+lib decimator::tests::high_rate_plans_match_reference 21
+lib file::tests::ranges_equal_sequential_reads 4
+lib filters::pysacd::tests::scale_matches_pow 1.2
+containers dsd128_input_converts_to_88200_with_the_precise_filter_only 16
+containers dsd128_input_converts_to_176400_with_the_precise_filter_only 16
+containers dsd128_input_converts_to_352800_with_the_precise_filter_only 13
+containers dsd128_input_converts_to_352800_wide_with_the_precise_filter_only 13
+containers dsd256_input_converts_to_88200_with_the_precise_filter_only 12
+containers dsd256_input_converts_to_176400_with_the_precise_filter_only 22.5
+containers dsd256_input_converts_to_352800_with_the_precise_filter_only 19
+containers dsd256_input_converts_to_352800_wide_with_the_precise_filter_only 27
+containers dsf_round_trip_all_rates_and_channels 14
+capi tests::frames_edges_and_empty_run 18
+capi tests::frames_convert_rejects_bad_arguments 14
+capi tests::frames_convert_rejects_misaligned_i32_output 14
+capi tests::busy_and_poisoned_handles 7
+capi tests::frames_convert_rejects_overlapping_buffers 4.5
+capi tests::struct_size_is_checked 2
+flac decodes_every_bit_depth_exactly 12.5
+flac short_stream_is_an_error 5
+flac trailing_id3v1_tag 3.5
+flac matches_wav_of_the_same_samples 2.5
+flac channel_mask_from_vorbis_comment 2
+flac rejects_unsupported_streams 1.2
+flac unknown_length_is_counted 1
+'
+
+# pick K/N PART: of the test names on standard input, those of shard K of N.
+pick() {
+    WEIGHTS=$weights awk -v part="$2" '
+        BEGIN {
+            count = split(ENVIRON["WEIGHTS"], lines, "\n")
+            for (i = 1; i <= count; i++) if (split(lines[i], f, " ") == 3 && f[1] == part) w[f[2]] = f[3]
+        }
+        NF { print (($0 in w) ? w[$0] : 0.5) "\t" $0 }' |
+        LC_ALL=C sort -t $'\t' -k1,1nr -k2,2 |
+        awk -F '\t' -v k="${1%/*}" -v n="${1#*/}" '
+            {
+                m = 1
+                for (i = 2; i <= n; i++) if (load[i] + 0 < load[m] + 0) m = i
+                load[m] += $1
+                if (m == k) print $2
+            }'
+}
 
 if [[ ${1:-} == --self-test ]]; then
     fail=0
@@ -63,9 +125,11 @@ if [[ ${1:-} == --self-test ]]; then
     for bad in 'lib:0/5' 'lib:6/5' 'no-such' 'flac-frames:1/2'; do
         if MIRI_CORE_PARSE=1 "$0" "$bad" >/dev/null 2>&1; then echo "FAIL $bad was accepted"; fail=1; else echo "ok   reject $bad"; fi
     done
-    s1=$(printf '%s\n' a b c d e | awk '(NR - 1) % 2 == 0')
-    s2=$(printf '%s\n' a b c d e | awk '(NR - 1) % 2 == 1')
-    [[ $s1 == $'a\nc\ne' && $s2 == $'b\nd' ]] && echo "ok   shard split" || { echo "FAIL shard split [$s1] [$s2]"; fail=1; }
+    # `d` (5 minutes) fills one shard, the others share the second; the weight of another part is not used.
+    weights=$'t d 5\nt b 1.5\nother a 9'
+    s1=$(printf '%s\n' a b c d e | pick 1/2 t)
+    s2=$(printf '%s\n' a b c d e | pick 2/2 t)
+    [[ $s1 == d && $s2 == $'b\na\nc\ne' ]] && echo "ok   shard split" || { echo "FAIL shard split [$s1] [$s2]"; fail=1; }
     exit "$fail"
 fi
 
@@ -95,13 +159,12 @@ if [[ ${1:-} == --check-shards ]]; then
     fail=0
     # PART SHARDS SKIP-NAMES-OR-- CARGO-ARGS...
     check_part() {
-        local name=$1 n=$2 skips=$3 all k got want gate
+        local name=$1 n=$2 skips=$3 all k got want gate sk
         shift 3
         if [[ $skips == -- ]]; then skips=""; fi
         all=$(cargo miri test --locked "$@" -- --list --format terse 2>/dev/null | sed -n 's/: test$//p' | LC_ALL=C sort) \
             || { echo "FAIL listing $name failed"; fail=1; return; }
         if [[ -n $skips ]]; then
-            local sk
             while IFS= read -r sk; do
                 if ! printf '%s\n' "$all" | grep -qxF "$sk"; then echo "FAIL $name: the skip name $sk is not in the listing"; fail=1; return; fi
             done <<<"$skips"
@@ -110,7 +173,10 @@ if [[ ${1:-} == --check-shards ]]; then
         all=$(printf '%s\n' "$all" | sed '/^$/d')
         if [[ -z $all ]]; then echo "FAIL $name: the listing has no tests"; fail=1; return; fi
         if (($(printf '%s\n' "$all" | wc -l) < n)); then echo "FAIL $name: $(printf '%s\n' "$all" | wc -l) tests for $n shards, a shard would be empty"; fail=1; return; fi
-        got=$(for ((k = 1; k <= n; k++)); do printf '%s\n' "$all" | awk -v k="$k" -v n="$n" '(NR - 1) % n == k - 1'; done | LC_ALL=C sort)
+        while IFS= read -r sk; do
+            if ! printf '%s\n' "$all" | grep -qxF "$sk"; then echo "FAIL $name: the weight of $sk names no test of this part"; fail=1; return; fi
+        done < <(printf '%s\n' "$weights" | awk -v part="$name" '$1 == part { print $2 }')
+        got=$(for ((k = 1; k <= n; k++)); do printf '%s\n' "$all" | pick "$k/$n" "$name"; done | LC_ALL=C sort)
         want=$(printf '%s\n' "$all" | LC_ALL=C sort)
         if [[ $got != "$want" ]]; then echo "FAIL $name: the $n shards are not the unsharded list"; fail=1; return; fi
         if [[ -n $(printf '%s\n' "$got" | uniq -d) ]]; then echo "FAIL $name: a test is listed twice"; fail=1; return; fi
@@ -122,8 +188,9 @@ if [[ ${1:-} == --check-shards ]]; then
     }
     skips=$(printf '%s\n' "${lib_skips[@]}")
     check_part lib 12 "$skips" -p dsd2pcm --lib
-    check_part containers 4 output_counts_past_32_bits_do_not_panic -p dsd2pcm --test containers
-    check_part capi 3 -- -p dsd2pcm-capi
+    check_part containers 9 output_counts_past_32_bits_do_not_panic -p dsd2pcm --test containers
+    check_part flac 2 -- -p dsd2pcm --test flac
+    check_part capi 4 -- -p dsd2pcm-capi
     exit "$fail"
 fi
 
@@ -149,7 +216,6 @@ timed() {
     "$@"
     echo "miri-core: $name took $((SECONDS - t0)) s"
 }
-pick() { awk -v k="${1%/*}" -v n="${1#*/}" '(NR - 1) % n == k - 1'; }
 
 export DSD2PCM_SIMD=generic
 # Miri isolates the program from the host environment; let the level through.
@@ -173,7 +239,7 @@ run_tests() {
         listed=$(printf '%s\n' "$listed" | grep -vxF -f <(printf '%s\n' "${skip_names[@]}") || true)
     fi
     local names=()
-    mapfile -t names < <(printf '%s\n' "$listed" | sed '/^$/d' | pick "$shard")
+    mapfile -t names < <(printf '%s\n' "$listed" | sed '/^$/d' | pick "$shard" "$name")
     [[ ${#names[@]} -gt 0 ]] || { echo "$0: shard $shard of $name has no tests" >&2; exit 1; }
     echo "miri-core: $name shard $shard: ${#names[@]} tests"
     timed "$name $shard" cargo miri test --locked "$@" -- --exact "${names[@]}"
