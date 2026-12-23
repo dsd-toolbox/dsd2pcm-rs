@@ -498,6 +498,8 @@ mod avx2fma {
     /// Output vectors per block of the lanes (one AVX register each): 8 sums on x86-64; 4
     /// on 32-bit x86, whose 8 registers also hold the tap and the inputs.
     const SV: usize = if cfg!(target_arch = "x86") { 4 } else { 8 };
+    /// Whether the lanes load whole windows (`lanes::pairs`): on 32-bit x86 only.
+    const WHOLE: bool = cfg!(target_arch = "x86");
 
     #[target_feature(enable = "avx2,fma")]
     pub(super) unsafe fn fir1(s: &Sym, x: &[f64], out: &mut [f64]) {
@@ -520,7 +522,7 @@ mod avx2fma {
         pad: usize,
         bufs: &'b mut lanes::Bufs,
     ) -> &'b [lanes::Lanes] {
-        lanes::run::<Fused, SV, SV, false>(p, pad, bufs)
+        lanes::run::<Fused, SV, SV, WHOLE>(p, pad, bufs)
     }
 }
 

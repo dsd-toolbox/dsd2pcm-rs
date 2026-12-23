@@ -109,6 +109,9 @@ pub(super) enum S1Tables {
 /// Outputs per group of [`s1_rows`]: one SSE2 vector of sums.
 const G: usize = 4;
 
+/// Groups per block of [`s1_rows`].
+const ROW_GROUPS: usize = 16;
+
 /// The entries that a row for windows of `b` bytes needs: the window position of a byte
 /// falls by one from an output to the next, and `G - 1` zeros on either side stand for the
 /// outputs of a group whose windows the byte is not in.
@@ -358,21 +361,30 @@ fn s1_rows<'a, R: Row, const B: usize, const N: usize, O>(
     let mut out = out.into_iter();
     let groups = if stride == 1 { out.len() / G } else { 0 };
     if groups > 0 {
-        let windows = bytes[start..start + G * (groups - 1) + N]
+        let mut windows = bytes[start..start + G * (groups - 1) + N]
             .windows(N)
             .step_by(G);
-        for w in windows {
-            let mut acc = [0i32; G];
-            for (i, &b) in w.iter().enumerate() {
-                // Byte `i` is at position `i - j` of output `j`'s window.
-                let row = &t[usize::from(b)].get()[N - 1 - i..][..G];
-                for (a, &r) in acc.iter_mut().zip(row) {
-                    *a = a.wrapping_add(r);
+        // The sums of a block go to a buffer first: only stores next to each other make the
+        // compiler keep a group in a vector, and the outputs may lie apart (the lanes).
+        let mut left = groups;
+        while left > 0 {
+            let n = left.min(ROW_GROUPS);
+            let mut sums = [[0i32; G]; ROW_GROUPS];
+            for (acc, w) in sums[..n].iter_mut().zip(windows.by_ref()) {
+                let mut a = [0i32; G];
+                for (i, &b) in w.iter().enumerate() {
+                    // Byte `i` is at position `i - j` of output `j`'s window.
+                    let row = &t[usize::from(b)].get()[N - 1 - i..][..G];
+                    for (a, &r) in a.iter_mut().zip(row) {
+                        *a = a.wrapping_add(r);
+                    }
                 }
+                *acc = a;
             }
-            for (o, a) in out.by_ref().take(G).zip(acc) {
+            for (&a, o) in sums[..n].iter().flatten().zip(out.by_ref()) {
                 *o = f64::from(a);
             }
+            left -= n;
         }
     }
     let Some(last) = out.len().checked_sub(1) else {
