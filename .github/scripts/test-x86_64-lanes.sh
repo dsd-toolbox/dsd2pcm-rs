@@ -1,15 +1,18 @@
 #!/bin/bash
 # The x86_64 tests of a pull request in one job: three lanes at the same time, each its own build directory or profile, so the job costs the
 # slowest lane and not the sum (the lanes were three jobs, which cost more runner minutes in all than the one job before them):
-#   levels  every SIMD level, test binaries built once, levels run side by side (test-simd-levels.sh with DSD2PCM_PARALLEL=1);
-#   release the workspace tests in a consumer's release profile;
-#   flac    short soak, then the FLAC output tests (features flac-encode, a build directory of their own).
+#   levels  every SIMD level one after the other (test-simd-levels.sh), in the default build directory;
+#   release the workspace tests in a consumer's release profile, in a build directory of its own;
+#   flac    short soak, then the FLAC output tests (features flac-encode), in a build directory of its own.
+# Each lane has its own build directory because the tests write fixed paths under CARGO_TARGET_TMPDIR (target/tmp/...): two lanes or two levels
+# in one build directory at the same time overwrite each other's files (cli no_clobber failed that way when the levels ran side by side).
 # Every command of the job before the split is in exactly one lane. Each lane's output is printed whole afterwards; one failed lane fails the job.
 set -uo pipefail
 logdir=$(mktemp -d)
 
-levels() { DSD2PCM_PARALLEL=1 .github/scripts/test-simd-levels.sh; }
+levels() { .github/scripts/test-simd-levels.sh; }
 release() {
+    export CARGO_TARGET_DIR=target-release
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true \
         cargo test --workspace --locked --release
 }

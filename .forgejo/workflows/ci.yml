@@ -186,7 +186,6 @@ jobs:
           printf 'int main(void) { return 0; }\n' > m32.c
           gcc -m32 -o m32 m32.c && ./m32
       - if: needs.changes.outputs.code != 'false'
-        env: {DSD2PCM_PARALLEL: "1"}
         run: .github/scripts/test-simd-levels.sh --target "$TARGET"
       - name: The CLI is a 32-bit x86 program
         if: needs.changes.outputs.code != 'false'
