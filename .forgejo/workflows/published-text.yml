@@ -32,14 +32,13 @@ jobs:
           # The mirror reads every commit it publishes, so a line a later commit removes still refuses (devsys issue 2479): read the patch of EVERY commit of the pull request, not only its net diff.
           curl -fsS -H "Authorization: token $TOKEN" -o "$d/pr.diff" "$API/repos/$REPO/pulls/$PR.patch"
           # Commit messages come from the commit records, not the patch (a message line "diff --git" would end message mode, a diffstat line would read as text).
-          # The server caps a page (50), so read page after page until an empty one: a pull request with more commits is scanned in full (devsys issue 2487).
-          echo '[]' > "$d/pr-commits.json"
-          page=1
-          while :; do
-            curl -fsS -H "Authorization: token $TOKEN" -o "$d/pr-page.json" "$API/repos/$REPO/pulls/$PR/commits?limit=50&page=$page"
-            n=$(python3 -I -B -c 'import json,sys; a=json.load(open(sys.argv[1])); b=json.load(open(sys.argv[2])); b+=a; json.dump(b,open(sys.argv[2],"w")); print(len(a))' "$d/pr-page.json" "$d/pr-commits.json")
-            [ "$n" -gt 0 ] || break
-            page=$((page+1))
-            [ "$page" -le 100 ] || { echo "published-text: more than 100 pages of commits"; exit 1; }
-          done
+          # The commit list is paged by a program read from the base branch too (fetch_commits.py), so the loop cannot be edited by the change under review
+          # (dsd-measure-work commit 0a71ed18, taken in devsys issue 2509). When the base does not carry it yet (the pull request that brings it in),
+          # the commit-message check is skipped with a notice; the file-line check still runs.
+          code=$(curl -sS -H "Authorization: token $TOKEN" -o "$d/fetch_commits.py" -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/fetch_commits.py?ref=$BASE")
+          if [ "$code" = 404 ]; then echo "published-text: the base branch has no commit-list program yet; commit messages are not checked"; echo '[]' > "$d/pr-commits.json"
+          else
+            [ "$code" = 200 ] || { echo "published-text: commit-list program fetch failed (HTTP $code)"; exit 1; }
+            python3 -I -B "$d/fetch_commits.py" "$d/pr-commits.json"
+          fi
           python3 -I -B "$d/published_text.py" "$d/internal-text.txt" "$d/pr-commits.json" < "$d/pr.diff"

@@ -365,7 +365,7 @@ def already_known(api, repo, branch, token, now=time.time):
         sha = ((soft(api, token, "GET", f"/repos/{repo}/branches/{branch}") or {}).get("commit") or {}).get("id")
         if not sha:
             return False
-        d = soft(api, token, "GET", f"/repos/{repo}/actions/runs?head_sha={sha}&limit=50")
+        d = soft(api, token, "GET", f"/repos/{repo}/actions/runs?head_sha={sha}&limit=50&page=1")
         if not isinstance(d, dict):
             return False
         verdict = known_verdict(d.get("workflow_runs"), sha, now())
