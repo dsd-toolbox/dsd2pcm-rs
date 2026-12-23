@@ -540,12 +540,13 @@ libunwind. The way to a marked shared library is to link it against the system's
   DSD128 and DSD256 input, see the rows below) it reads 32-bit words (a 64-bit shift takes
   a register pair there) with byte tables, as scarletbook-pcm does: 8 KiB for S1's window,
   which stays in the level-1 cache of small in-order cores such as Atom, where every table
-  read from the level-2 cache stalls the core. The ordered AVX2 levels keep the 13-bit chunks on 32-bit targets too (CPUs with large
-  caches, where fewer lookups win). `s1_chunks_match_bytes` checks both layouts.
+  read from the level-2 cache stalls the core. The ordered AVX2 levels keep the 13-bit
+  chunks on 32-bit targets too (CPUs with large caches, where fewer lookups win).
+  `s1_chunks_match_bytes` checks every layout.
 - The FIR kernels compute blocks of independent outputs (16 generic, 32 with AVX2; the
   generic Fir1 8 on 32-bit x86, whose SSE2 has 8 vector registers), so the compiler puts
   them in vector lanes; each output keeps its own sum in tap order.
-- Lanes (`decimator/lanes.rs`; x86-64 with AVX2 and FMA, plans whose every stage is proven
+- Lanes (`decimator/lanes.rs`; here x86-64 with AVX2 and FMA, plans whose every stage is proven
   exact, passes of at least 4096 outputs: below that, each run's own filter margins cost
   more than the lanes gain, e.g. one frame at 88.2 or 176.4 kHz). The ordered kernels load
   unaligned input vectors, many of them across cache lines. A pass in lanes splits its
@@ -587,11 +588,11 @@ libunwind. The way to a marked shared library is to link it against the system's
   whose window it lies in, so 4 neighbouring outputs add one vector per byte of their joint
   window: 11 lookups for 4 outputs of S1's 8-byte window (15 for 12 bytes), where the byte
   tables take 32 (48). The rows take 16 KiB (8-byte window), 20 KiB (12) or 24 KiB (16).
-  Passes run in lanes from 1024 outputs (2048 with the wide filter): one frame at 88.2 kHz, and at 176.4 kHz wide, is
-  faster in lanes there. Level `avx2fma` runs in lanes on 32-bit x86 too, from the same
-  lengths, with blocks of 4 output vectors for its 8 registers; `avx2` and the generic
-  level keep the ordered kernels. An SSSE3 build measured within noise of SSE2 (only the 24-bit packing
-  could use `pshufb`), so there is no SSSE3 level.
+  Passes run in lanes from 1024 outputs (2048 with the wide filter): one frame at 88.2 kHz,
+  and at 176.4 kHz wide, is faster in lanes there. Level `avx2fma` runs in lanes on 32-bit
+  x86 too, from the same lengths, with blocks of 4 output vectors for its 8 registers;
+  `avx2` and the generic level keep the ordered kernels. An SSSE3 build measured within
+  noise of SSE2 (only the 24-bit packing could use `pshufb`), so there is no SSSE3 level.
 - Lanes on x86-64 without AVX2 (level `sse2`, e.g. the Goldmont and Tremont cores of
   Celeron and Pentium NAS chips): the same loop as on 32-bit x86, with blocks of 4 output
   vectors (8 sums in the 16 SSE2 registers) in every stage, the paired S1 tables and the
