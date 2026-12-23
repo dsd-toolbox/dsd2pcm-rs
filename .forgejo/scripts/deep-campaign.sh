@@ -4,17 +4,27 @@
 #
 #   deep-campaign.sh fuzz [SECONDS]   every cargo-fuzz target (fuzz/), in parallel, SECONDS each (default 7200);
 #                                     -rss_limit_mb per process = min(4096, 80 % of the job's memory limit / processes)
-#   deep-campaign.sh --self-test      checks the memory sizes of the fuzz suite, runs nothing
-#   deep-campaign.sh miri             cargo miri test --lib over the workspace (nightly)
+#   deep-campaign.sh --self-test      checks the memory sizes, the shard split and the summary; builds nothing
+#   deep-campaign.sh miri             the tests of .github/scripts/miri-core.sh, with its flags, one test per Miri run (nightly)
 #   deep-campaign.sh asan             cargo test --lib with AddressSanitizer (nightly)
 #   deep-campaign.sh lsan             cargo test --lib with LeakSanitizer (nightly)
-#   deep-campaign.sh valgrind         every unit-test binary under valgrind memcheck
+#   deep-campaign.sh valgrind         the unit tests under valgrind memcheck, one test per run
 #   deep-campaign.sh deny             cargo deny check (advisories, bans, licences, sources)
 #   deep-campaign.sh mutants          cargo mutants: mutation score (a trend, never red on missed mutants)
 #   deep-campaign.sh tsan             cargo test (lib + integration) with ThreadSanitizer and -Zbuild-std
+#   deep-campaign.sh plan SUITE [N]   lists the suite's units once per run, for at most N shards (default 8, at most 16):
+#                                     DEEP_PLAN (default deep-plan/) gets units.txt, shards.json and valgrind's test binaries
+#   deep-campaign.sh summary SUITE DIR SHARDS RESULT
+#                                     puts the shards' results under DIR together. SHARDS is shards.json's text, RESULT the
+#                                     state of the shard jobs. Exit 0 only when every shard and every planned unit passed
 #
-# Output: deep-out/<suite>.log and deep-out/<suite>.result (PASS/FAIL line). Exit 0 = pass, 1 = findings, 2 = broken
-# (the suite could not run: that is a failure of the campaign, never a pass).
+# Small units: DEEP_SHARD=i/N (default 1/1) runs every N-th unit from the i-th. A unit is one test, for mutants cargo-mutants'
+# own --shard; fuzz and deny are not split. A unit counts only if it finished: one that timed out, was never started or ran
+# no test makes the shard UNFINISHED. Tests that are #[ignore]d in the suite's build are not units; the plan's log names them.
+#
+# Output: deep-out/<suite>[-i].log, .result (one line: verdict, suite, shard, host, duration) and -units.tsv (test, scope,
+# status, host, duration). Exit 0 = pass, 1 = findings or unfinished units, 2 = broken (the suite could not run: that is a
+# failure of the campaign, never a pass).
 set -uo pipefail
 # fuzz_memory BYTES PROCESSES: the memory limit of one fuzzing process and the size of AddressSanitizer's quarantine
 # (freed memory it holds back to catch a use after free), both in MB. All processes together get 80 % of the job's memory.
@@ -27,6 +37,42 @@ fuzz_memory() {
   [ "$rss" -ge 1024 ] || quarantine=$(( rss / 4 ))
   echo "$rss $quarantine"
 }
+# pick I N: every N-th line of standard input from the I-th.
+pick() { awk -v i="$1" -v n="$2" '(NR - 1) % n == i - 1'; }
+# shards_json N: ["1/N","2/N",...]
+shards_json() { seq 1 "$1" | sed "s#.*#\"&/$1\"#" | paste -sd, | sed 's/.*/[&]/'; }
+# summary SUITE DIR SHARDS RESULT: see the head of the file. Writes OUT/summary.txt, and OUT/SUITE.result when red.
+summary() {
+  local suite="$1" dir="$2" shards="$3" state="$4" out="${DEEP_OUT:-deep-out}" bad=0 s line f missing
+  mkdir -p "$out"; : > "$out/summary.txt"; : > "$out/bad.txt"
+  # A plan that could not list the units says why.
+  find "$dir" -name plan.result -exec cat {} + >> "$out/bad.txt"
+  while read -r s; do
+    [ -n "$s" ] || continue
+    line=$(find "$dir" -name "$suite*.result" -exec grep -hF -- " $suite shard=$s " {} + | head -1)
+    [ -n "$line" ] || line="UNFINISHED $suite shard=$s host=? duration=? no result: the job did not run to its end"
+    echo "$line" >> "$out/summary.txt"
+  done < <(printf '%s\n' "$shards" | tr -d '[]" ' | tr ',' '\n')
+  [ -s "$out/summary.txt" ] || echo "BROKEN $suite the plan gave no shards" >> "$out/bad.txt"
+  grep -v '^PASS ' "$out/summary.txt" >> "$out/bad.txt"
+  find "$dir" -name "$suite*-units.tsv" -exec cat {} + | LC_ALL=C sort > "$out/units.tsv"
+  # Every planned unit must have ended ok in some shard, whatever the shards say of themselves.
+  f=$(find "$dir" -name units.txt | head -1)
+  if [ -n "$f" ]; then
+    missing=$(LC_ALL=C comm -23 <(LC_ALL=C sort -u "$f") <(awk -F'\t' '$3 == "ok" {print $2 "\t" $1}' "$out/units.tsv" | LC_ALL=C sort -u))
+    if [ -n "$missing" ]; then
+      echo "UNFINISHED $suite $(printf '%s\n' "$missing" | wc -l) of $(wc -l < "$f") planned units did not pass: $(printf '%s\n' "$missing" | cut -f2 | head -5 | paste -sd' ')" >> "$out/bad.txt"
+    fi
+  fi
+  [ "$state" = success ] || echo "UNFINISHED $suite the shard jobs ended as '$state'" >> "$out/bad.txt"
+  if [ -s "$out/units.tsv" ]; then echo "units (test, scope, status, host, duration):"; cat "$out/units.tsv"; fi
+  echo "shards:"; cat "$out/summary.txt"
+  if [ -s "$out/bad.txt" ]; then
+    bad=1; echo "SUITE RED:" | tee -a "$out/summary.txt"; tee -a "$out/summary.txt" < "$out/bad.txt"; head -20 "$out/bad.txt" > "$out/$suite.result"
+  else echo "SUITE GREEN: every shard and every unit finished and passed" | tee -a "$out/summary.txt"; fi
+  rm -f "$out/bad.txt"
+  return "$bad"
+}
 if [ "${1:-}" = --self-test ]; then
   rc=0
   while read -r bytes procs want; do
@@ -38,7 +84,30 @@ if [ "${1:-}" = --self-test ]; then
 137438953472 15 4096 256
 1073741824 15 256 64
 CASES
+  want() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got [$2] want [$3]"; rc=1; fi; }
+  want "shards_json 3" "$(shards_json 3)" '["1/3","2/3","3/3"]'
+  want "pick 2 of 3" "$(seq 7 | pick 2 3 | paste -sd,)" 2,5
+  t=$(mktemp -d); mkdir -p "$t/in/plan" "$t/in/a" "$t/in/b"
+  try_summary() { if DEEP_OUT="$t/out" summary miri "$t/in" "$1" "$2" >/dev/null; then echo green; else echo red; fi; }
+  printf 'lib\tx::a\nlib\tx::b\n' > "$t/in/plan/units.txt"
+  printf 'x::a\tlib\tok\th\t1s\n' > "$t/in/a/miri-1-units.tsv"; echo "PASS miri shard=1/2 host=h duration=1s ok=1" > "$t/in/a/miri-1.result"
+  want "summary: a shard without a result is red" "$(try_summary '["1/2","2/2"]' success)" red
+  echo "PASS miri shard=2/2 host=h duration=1s ok=1" > "$t/in/b/miri-2.result"
+  want "summary: a planned unit that no shard ran is red" "$(try_summary '["1/2","2/2"]' success)" red
+  printf 'x::b\tlib\tunfinished\th\t1s\n' > "$t/in/b/miri-2-units.tsv"
+  want "summary: an unfinished unit is red" "$(try_summary '["1/2","2/2"]' success)" red
+  printf 'x::b\tlib\tok\th\t1s\n' > "$t/in/b/miri-2-units.tsv"
+  want "summary: every unit passed is green" "$(try_summary '["1/2","2/2"]' success)" green
+  want "summary: a failed shard job is red" "$(try_summary '["1/2","2/2"]' failure)" red
+  want "summary: no shards is red" "$(try_summary '' skipped)" red
+  echo "SKIP miri shard=2/2 host=h duration=1s" > "$t/in/b/miri-2.result"
+  want "summary: a skipped shard is red" "$(try_summary '["1/2","2/2"]' success)" red
+  rm -rf "$t"
   exit "$rc"
+fi
+if [ "${1:-}" = summary ]; then
+  [ $# -eq 5 ] || { echo "usage: deep-campaign.sh summary SUITE DIR SHARDS RESULT" >&2; exit 2; }
+  summary "$2" "$3" "$4" "$5"; exit
 fi
 SUITE="${1:-}"; ARG="${2:-}"
 # DEEP_DIR: the Cargo root when it is not the repository root (e.g. crates/dsd-measure-core); output stays at the top.
@@ -47,19 +116,142 @@ NIGHTLY="${DEEP_NIGHTLY:-nightly-2026-11-01}"
 TRIPLE="x86_64-unknown-linux-gnu"
 JOBS="${DEEP_JOBS:-$(( $(nproc) > 16 ? 16 : $(nproc) ))}"
 OUT="${DEEP_OUT:-$TOP/deep-out}"; mkdir -p "$OUT"
-LOG="$OUT/$SUITE.log"
+PLAN="${DEEP_PLAN:-$TOP/deep-plan}"
+SHARD="${DEEP_SHARD:-1/1}"; SI="${SHARD%%/*}"; SN="${SHARD#*/}"
+[[ "$SHARD" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]] && [ "$SI" -le "$SN" ] || { echo "bad DEEP_SHARD '$SHARD' (want i/N, 1 <= i <= N)" >&2; exit 2; }
+TAG="$SUITE"; [ "$SN" -eq 1 ] || TAG="$SUITE-$SI"
+HOST=$(hostname -s 2>/dev/null || uname -n); START=$(date +%s)
+LOG="$OUT/$TAG.log"
 log() { printf '[deep %s] %s\n' "$(date -u +%H:%M:%SZ)" "$*" | tee -a "$LOG" >&2; }
-result() { printf '%s %s %s\n' "$1" "$SUITE" "${2:-}" | tee "$OUT/$SUITE.result"; }
+result() { printf '%s %s shard=%s host=%s duration=%ss %s\n' "$1" "$SUITE" "$SHARD" "$HOST" "$(( $(date +%s) - START ))" "${2:-}" | tee "$OUT/$TAG.result"; }
 broken() { log "BROKEN: $*"; result BROKEN "$*"; exit 2; }
 ws() { if grep -q '^\[workspace\]' Cargo.toml 2>/dev/null; then echo --workspace; fi; }
 # Crates that need a live FUSE mount, audio hardware or a GUI toolkit are excluded by the product in
 # .forgejo/deep-campaign.exclude (one package name per line); --exclude needs --workspace.
 excl() { [ -f "$TOP/.forgejo/deep-campaign.exclude" ] && [ -n "$(ws)" ] && grep -vE '^\s*(#|$)' "$TOP/.forgejo/deep-campaign.exclude" | sed 's/^/--exclude /' | tr '\n' ' '; }
+# The build of a sanitizer suite: san_cargo SUITE ARGS... runs cargo test ARGS with the flags of that suite.
+san_cargo() {
+  local suite="$1" san extra="" std=""; shift
+  case "$suite" in asan) san=address; extra="-C link-arg=-shared-libasan";; lsan) san=leak;; tsan) san=thread; std=-Zbuild-std;; esac
+  # shellcheck disable=SC2046,SC2086
+  RUSTFLAGS="-Zsanitizer=$san -C linker=clang $extra" RUSTDOCFLAGS="-Zsanitizer=$san" CARGO_TARGET_DIR="target/deep-$suite" \
+    ASAN_OPTIONS="detect_leaks=1:abort_on_error=1" TSAN_OPTIONS="halt_on_error=1" \
+    timeout -k 60 "${DEEP_TIMEOUT:-7200}" nice -n 10 cargo +"$NIGHTLY" test $std $(ws) $(excl) --target "$TRIPLE" -j "$JOBS" "$@"
+}
+# not_ignored SCOPE CMD...: the tests CMD lists with --list, without the #[ignore]d ones, as "SCOPE<TAB>test".
+not_ignored() {
+  local scope="$1" all ign; shift
+  all=$("$@" --list --format terse </dev/null 2>>"$LOG") && ign=$("$@" --list --ignored --format terse </dev/null 2>>"$LOG") || return 1
+  all=$(sed -n 's/: test$//p' <<<"$all" | LC_ALL=C sort -u); ign=$(sed -n 's/: test$//p' <<<"$ign" | LC_ALL=C sort -u)
+  [ -z "$ign" ] || log "not units, #[ignore]d in this build: $(paste -sd' ' <<<"$ign")"
+  LC_ALL=C comm -23 <(printf '%s\n' "$all") <(printf '%s\n' "$ign") | sed "/^\$/d; s#^#$scope\t#"
+}
+# The unit-test binaries of the workspace, relative to the current directory. Optimised as in the lab's test jobs: without it
+# one binary did not end within an hour under valgrind.
+build_bins() {
+  # shellcheck disable=SC2046
+  CARGO_PROFILE_DEV_OPT_LEVEL=2 cargo test $(ws) $(excl) --lib --no-run --message-format=json -j "$JOBS" 2>>"$LOG" | python3 -I -c 'import json,os,sys
+for l in sys.stdin:
+    try: m=json.loads(l)
+    except ValueError: continue
+    if m.get("reason")=="compiler-artifact" and m.get("executable") and m.get("profile",{}).get("test"): print(os.path.relpath(m["executable"]))'
+}
+# list_units SUITE: the suite's units as its own build sees them, one "scope<TAB>test" per line. Fails if a listing fails.
+list_units() {
+  local b
+  case "$1" in
+    miri) RUSTUP_TOOLCHAIN="$NIGHTLY" "$MIRI_CORE" units 2>>"$LOG" </dev/null;;
+    asan|lsan) not_ignored lib san_cargo "$1" --lib --;;
+    tsan) not_ignored lib+tests san_cargo tsan --lib --tests --;;
+    valgrind) while read -r b; do not_ignored "$b" "./$b" || return 1; done < "$PLAN/valgrind-bins.txt";;
+  esac
+}
+# make_plan SUITE: units.txt (and valgrind's binaries) into PLAN. Called by `plan`, or by a suite that runs without one.
+make_plan() {
+  mkdir -p "$PLAN"
+  if [ "$1" = valgrind ]; then
+    build_bins > "$PLAN/valgrind-bins.txt" && [ -s "$PLAN/valgrind-bins.txt" ] || broken "the test binaries were not built (see log)"
+    ! grep -qE '^(/|\.\./)' "$PLAN/valgrind-bins.txt" || broken "a test binary is outside the workspace"
+    tar -czf "$PLAN/valgrind-bins.tar.gz" -T "$PLAN/valgrind-bins.txt" || broken "cannot pack the test binaries"
+  fi
+  list_units "$1" > "$PLAN/units.txt" || broken "could not list the tests of $1 (see log)"
+  [ -s "$PLAN/units.txt" ] || broken "the list of the tests of $1 is empty"
+  log "plan: $(wc -l < "$PLAN/units.txt") units of $1"
+}
+# own_units: this shard's units into OUT/TAG-units.sel.
+own_units() {
+  [ -s "$PLAN/units.txt" ] || make_plan "$SUITE"
+  SEL="$OUT/$TAG-units.sel"; TSV="$OUT/$TAG-units.tsv"; : > "$TSV"
+  pick "$SI" "$SN" < "$PLAN/units.txt" > "$SEL"
+  [ -s "$SEL" ] || broken "shard $SHARD has no units"
+  log "shard $SHARD: $(wc -l < "$SEL") of $(wc -l < "$PLAN/units.txt") units"
+}
+# run_units SECONDS RUNNER: each unit of the shard by itself, as RUNNER LIMIT SCOPE TEST. SECONDS is for the whole shard, so
+# the shard always ends with a result line inside the job's limit; one unit gets at most DEEP_UNIT_TIMEOUT (default 3600).
+run_units() {
+  local end=$(( START + $1 )) runner="$2" scope name t0 cap rc st
+  while IFS=$'\t' read -r scope name; do
+    t0=$(date +%s); cap="${DEEP_UNIT_TIMEOUT:-3600}"; [ "$cap" -le $(( end - t0 )) ] || cap=$(( end - t0 ))
+    st=unfinished
+    if [ "$cap" -gt 0 ]; then
+      "$runner" "$cap" "$scope" "$name" >"$OUT/unit.log" 2>&1 </dev/null; rc=$?
+      case "$rc" in
+        # Exit 0 without a passed test (the name matched nothing) proves nothing.
+        0) if grep -qE '^test result: ok\. [1-9][0-9]* passed' "$OUT/unit.log"; then st=ok; else st=skipped; fi;;
+        124|125|126|127|137) ;;
+        *) st=FAILED;;
+      esac
+      cat "$OUT/unit.log" >>"$LOG"; [ "$st" = ok ] || log "$st (exit $rc): $name"
+    fi
+    printf '%s\t%s\t%s\t%s\t%ss\n' "$name" "$scope" "$st" "$HOST" "$(( $(date +%s) - t0 ))" | tee -a "$TSV" >&2
+  done < "$SEL"
+  rm -f "$OUT/unit.log"
+}
+# batch_units: the status of each unit of a suite that runs all of a shard's tests in one go, from the log.
+batch_units() {
+  local ran="$OUT/ran.tsv"
+  sed -n -E 's/^test (.*) \.\.\. (ok|FAILED)$/\1\t\2/p' "$LOG" | sed 's/ - should panic\t/\t/' > "$ran"
+  awk -F'\t' -v OFS='\t' -v h="$HOST" 'FILENAME == ARGV[1] {if (st[$1] != "FAILED") st[$1] = $2; next}
+    {print $2, $1, ($2 in st ? st[$2] : "unfinished"), h, "-"}' "$ran" "$SEL" > "$TSV"
+  rm -f "$ran"
+}
+# finish_units [RC]: the shard's verdict from the units' states and, for a suite in one go, cargo's exit code.
+finish_units() {
+  local rc="${1:-0}" ok failed open sum
+  ok=$(cut -f3 "$TSV" | grep -cx ok); failed=$(cut -f3 "$TSV" | grep -cx FAILED); open=$(cut -f3 "$TSV" | grep -cxE 'unfinished|skipped')
+  sum="ok=$ok failed=$failed unfinished=$open of $(wc -l < "$SEL") units rc=$rc"
+  [ "$failed" -eq 0 ] || { result FAIL "$sum"; exit 1; }
+  [ "$open" -eq 0 ] || { result UNFINISHED "$sum"; exit 1; }
+  [ "$rc" -eq 0 ] || { result FAIL "$sum"; exit 1; }
+  result PASS "$sum"
+}
+MIRI_CORE="$TOP/.github/scripts/miri-core.sh"
+miri_unit() { RUSTUP_TOOLCHAIN="$NIGHTLY" timeout -k 60 "$1" nice -n 10 "$MIRI_CORE" unit "$2" "$3"; }
+# 99 is a memcheck error, 101 a failing test. 1 is valgrind's own fatal exit: the test did not run to its end.
+valgrind_unit() {
+  timeout -k 60 "$1" valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite "./$2" --test-threads=1 --exact "$3"
+  local rc=$?; [ "$rc" -ne 1 ] || rc=125; return "$rc"
+}
 : > "$LOG"
 command -v cargo >/dev/null || broken "cargo not found"
 log "suite=$SUITE repo=$(git rev-parse --short HEAD 2>/dev/null || echo ?) jobs=$JOBS"
 
 case "$SUITE" in
+  plan)
+    n="${3:-8}"; [[ "$n" =~ ^[1-9][0-9]?$ ]] || broken "the number of shards must be 1 to 16, got '${n:0:20}'"
+    [ "$n" -le 16 ] || n=16
+    rm -rf "$PLAN"; mkdir -p "$PLAN"
+    case "$ARG" in
+      fuzz|deny) n=1;;
+      mutants) command -v cargo-mutants >/dev/null || broken "cargo-mutants is not in this image: no mutant can be tested";;
+      miri|asan|lsan|tsan|valgrind)
+        make_plan "$ARG"
+        # No shard without units.
+        units=$(wc -l < "$PLAN/units.txt"); [ "$n" -le "$units" ] || n=$units;;
+      *) broken "unknown suite '${ARG:0:40}'";;
+    esac
+    shards_json "$n" > "$PLAN/shards.json"; log "shards of $ARG: $(cat "$PLAN/shards.json")"
+    ;;
   fuzz)
     secs="${ARG:-7200}"
     [ -d fuzz ] || { log "no fuzz/ directory: nothing to fuzz"; result SKIP "no fuzz targets"; exit 0; }
@@ -116,67 +308,27 @@ case "$SUITE" in
     result PASS "$execs execs;$summary"
     ;;
   miri)
+    # The product's own Miri runner has the flags, the generic kernel level and the tests that are left out (an hour or more
+    # each, #438). One test per run: a slow one cannot hide the others.
     cargo +"$NIGHTLY" miri --version >/dev/null 2>&1 || broken "miri missing for $NIGHTLY"
-    if [ -f "$TOP/.github/scripts/miri-core.sh" ]; then
-      # The product's own Miri runner: it skips the tests that need an hour or more under Miri and runs the
-      # rest at the generic kernel level (a plain `cargo miri test --lib` timed out after 4 h, #438).
-      # all = library, containers, flac, frames; capi is a part of its own.
-      # The whole-suite run measured 214 min in the candidate gate, so this branch has a 21600 s cap.
-      MIRI_CAP="${DEEP_TIMEOUT:-21600}"
-      ( export RUSTUP_TOOLCHAIN="$NIGHTLY"; cd "$TOP" || exit 2
-        timeout -k 60 "$MIRI_CAP" nice -n 10 bash -c \
-          'bash "$1/.github/scripts/miri-core.sh" all && bash "$1/.github/scripts/miri-core.sh" capi' _ "$TOP" ) >>"$LOG" 2>&1; rc=$?
-    else
-      MIRI_CAP="${DEEP_TIMEOUT:-14400}"
-      # shellcheck disable=SC2046
-      MIRIFLAGS="${MIRIFLAGS:--Zmiri-disable-isolation}" timeout -k 60 "$MIRI_CAP" nice -n 10 \
-        cargo +"$NIGHTLY" miri test $(ws) $(excl) --lib -j "$JOBS" >>"$LOG" 2>&1; rc=$?
-    fi
-    passed=$(grep -cE '^test .* \.\.\. ok$' "$LOG"); failed=$(grep -cE '^test .* \.\.\. FAILED$' "$LOG")
-    [ "$rc" -eq 124 ] && broken "timed out after ${MIRI_CAP}s ($passed passed so far)"
-    [ $(( passed + failed )) -gt 0 ] || broken "miri ran no tests (rc=$rc)"
-    if [ "$rc" -ne 0 ]; then result FAIL "rc=$rc passed=$passed failed=$failed"; exit 1; fi
-    result PASS "passed=$passed"
+    own_units; run_units "${DEEP_TIMEOUT:-14400}" miri_unit; finish_units
     ;;
-  asan|lsan)
-    san=$([ "$SUITE" = asan ] && echo address || echo leak)
-    extra=$([ "$SUITE" = asan ] && echo "-C link-arg=-shared-libasan" || true)
-    # shellcheck disable=SC2046
-    RUSTFLAGS="-Zsanitizer=$san -C linker=clang $extra" RUSTDOCFLAGS="-Zsanitizer=$san" \
-      ASAN_OPTIONS="detect_leaks=1:abort_on_error=1" CARGO_TARGET_DIR="target/deep-$SUITE" \
-      timeout -k 60 "${DEEP_TIMEOUT:-7200}" nice -n 10 cargo +"$NIGHTLY" test $(ws) $(excl) --lib --target "$TRIPLE" -j "$JOBS" >>"$LOG" 2>&1; rc=$?
-    passed=$(grep -cE '^test .* \.\.\. ok$' "$LOG")
-    [ "$passed" -gt 0 ] || [ "$rc" -ne 0 ] || broken "no tests ran"
-    if grep -qE 'ERROR: (AddressSanitizer|LeakSanitizer)' "$LOG"; then result FAIL "sanitizer report (see log)"; exit 1; fi
-    [ "$passed" -gt 0 ] || broken "build or run failed before any test (rc=$rc)"
-    if [ "$rc" -ne 0 ]; then result FAIL "rc=$rc"; exit 1; fi
-    result PASS "passed=$passed"
+  asan|lsan|tsan)
+    # tsan: races in threaded code; std is rebuilt with TSan, else it reports false races.
+    own_units; mapfile -t names < <(cut -f2 "$SEL")
+    args=(--lib); [ "$SUITE" != tsan ] || args+=(--tests)
+    san_cargo "$SUITE" "${args[@]}" --no-fail-fast -- --exact "${names[@]}" >>"$LOG" 2>&1; rc=$?
+    batch_units
+    if grep -qE '(ERROR|WARNING): (Address|Leak|Thread)Sanitizer' "$LOG"; then result FAIL "sanitizer report (see log)"; exit 1; fi
+    finish_units "$rc"
     ;;
   valgrind)
     command -v valgrind >/dev/null || broken "valgrind missing"
-    # shellcheck disable=SC2046
-    cargo test $(ws) $(excl) --lib --no-run --message-format=json -j "$JOBS" 2>>"$LOG" \
-      | python3 -I -c 'import json,sys
-for l in sys.stdin:
-    try: m=json.loads(l)
-    except ValueError: continue
-    if m.get("reason")=="compiler-artifact" and m.get("executable") and m.get("profile",{}).get("test"): print(m["executable"])' > "$OUT/valgrind-bins.txt"
-    [ -s "$OUT/valgrind-bins.txt" ] || broken "no test binaries built"
-    bad=0; n=0
-    while read -r b; do
-      n=$((n+1)); log "valgrind $b"
-      timeout -k 60 3600 valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite \
-        "$b" --test-threads=1 >>"$LOG" 2>&1; rc=$?
-      # Only 0 is clean. 99 is a memcheck error, 101 a failing test: findings. 124/137 the time limit, 1 valgrind's own fatal exit, 126/127 a binary
-      # that cannot start: nothing was proven about this binary, so the suite is broken, never a pass.
-      case "$rc" in
-        0) ;;
-        1|124|126|127|137) broken "valgrind did not run $b to its end (exit $rc), after $n binaries, $bad with findings" ;;
-        *) bad=$((bad+1)); log "valgrind: exit $rc in $b" ;;
-      esac
-    done < "$OUT/valgrind-bins.txt"
-    if [ "$bad" -gt 0 ]; then result FAIL "$bad of $n binaries with memcheck errors or failing tests"; exit 1; fi
-    result PASS "$n binaries clean"
+    # The plan's binaries, built once for all shards. Without a plan own_units has just built them here.
+    if [ -s "$PLAN/units.txt" ]; then
+      tar -xzf "$PLAN/valgrind-bins.tar.gz" || broken "cannot unpack the plan's test binaries"
+    fi
+    own_units; run_units "${DEEP_TIMEOUT:-10800}" valgrind_unit; finish_units
     ;;
   deny)
     command -v cargo-deny >/dev/null || broken "cargo-deny missing"
@@ -185,28 +337,21 @@ for l in sys.stdin:
     if [ "$rc" -ne 0 ]; then result FAIL "rc=$rc"; exit 1; fi
     result PASS ""
     ;;
-  tsan)
-    # Races in threaded code (FUSE handlers, audio threads). std is rebuilt with TSan, else it reports false races.
-    # shellcheck disable=SC2046
-    RUSTFLAGS="-Zsanitizer=thread -C linker=clang" RUSTDOCFLAGS="-Zsanitizer=thread" TSAN_OPTIONS="halt_on_error=1" \
-      CARGO_TARGET_DIR="target/deep-tsan" timeout -k 60 "${DEEP_TIMEOUT:-7200}" nice -n 10 \
-      cargo +"$NIGHTLY" test -Zbuild-std $(ws) $(excl) --lib --tests --target "$TRIPLE" -j "$JOBS" >>"$LOG" 2>&1; rc=$?
-    passed=$(grep -cE '^test .* \.\.\. ok$' "$LOG")
-    if grep -q 'WARNING: ThreadSanitizer' "$LOG"; then result FAIL "ThreadSanitizer report (see log)"; exit 1; fi
-    [ "$passed" -gt 0 ] || broken "build or run failed before any test (rc=$rc)"
-    if [ "$rc" -ne 0 ]; then result FAIL "rc=$rc passed=$passed"; exit 1; fi
-    result PASS "passed=$passed"
-    ;;
   mutants)
     command -v cargo-mutants >/dev/null || broken "cargo-mutants is not in this image: no mutant was tested"
     # shellcheck disable=SC2046
     timeout -k 60 "${DEEP_TIMEOUT:-16200}" nice -n 10 cargo mutants $( [ -n "$(ws)" ] && echo --workspace ) \
-      -j "$(( JOBS / 2 > 0 ? JOBS / 2 : 1 ))" --timeout-multiplier 3 --output "$OUT" -- --lib >>"$LOG" 2>&1; rc=$?
+      $( [ "$SN" -eq 1 ] || echo "--shard $(( SI - 1 ))/$SN" ) -j "$(( JOBS / 2 > 0 ? JOBS / 2 : 1 ))" --timeout-multiplier 3 --output "$OUT" -- --lib >>"$LOG" 2>&1; rc=$?
     caught=$(wc -l < "$OUT/mutants.out/caught.txt" 2>/dev/null || echo 0); missed=$(wc -l < "$OUT/mutants.out/missed.txt" 2>/dev/null || echo 0)
-    [ "$rc" -eq 124 ] && broken "timed out (caught=$caught missed=$missed so far)"
+    # 0 all caught, 2 some missed, 3 some timed out: cargo-mutants ran to its end. Anything else did not.
+    case "$rc" in
+      0|2|3) ;;
+      124|137) result UNFINISHED "stopped by the time limit (caught=$caught missed=$missed so far)"; exit 1;;
+      *) broken "cargo mutants ended with exit $rc (caught=$caught missed=$missed so far)";;
+    esac
     [ $(( caught + missed )) -gt 0 ] || broken "no mutants tested (rc=$rc)"
     # A score that is tracked over time, not a red issue per missed mutant (equivalent mutants never die).
     result PASS "score=$(( 100 * caught / (caught + missed) ))% caught=$caught missed=$missed (missed list in mutants.out/missed.txt)"
     ;;
-  *) echo "usage: deep-campaign.sh fuzz [SECONDS]|miri|asan|lsan|tsan|valgrind|deny|mutants" >&2; exit 2 ;;
+  *) echo "usage: deep-campaign.sh fuzz [SECONDS]|miri|asan|lsan|tsan|valgrind|deny|mutants|plan SUITE [N]|summary SUITE DIR SHARDS RESULT" >&2; exit 2 ;;
 esac

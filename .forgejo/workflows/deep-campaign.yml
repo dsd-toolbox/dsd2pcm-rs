@@ -6,6 +6,10 @@
 # The job image is the repository variable CI_DEEP_IMAGE (Settings, Actions, Variables) when set, else localhost/lab/ci-dsd2pcm:1.
 # Only a repository administrator sets the variable; it may name any registry the job runner can pull from, so keep it to images you control.
 # tsan is runnable by dispatch (needs nightly rust-src) but is left out of the line on purpose: the backfill does not run it until it is proven.
+# Small units: `plan` lists the tests of the suite once, `deep` runs them as up to `shards` jobs (DEEP_SHARD=i/N) spread over
+# the runners, `summary` puts the results together. A unit counts only if it finished: `summary` is red, and opens the
+# issue, unless every shard and every planned unit passed; it lists scope, host and duration of each. fuzz (time-boxed per
+# target) and deny (seconds) are one unit.
 name: deep-campaign
 on:
   workflow_dispatch:
@@ -17,24 +21,67 @@ on:
         description: 'fuzz only: seconds per target'
         required: false
         default: '7200'
+      shards:
+        description: 'miri, asan, lsan, tsan, valgrind, mutants: jobs the suite is split into (1 to 16)'
+        required: false
+        default: '8'
 # One run per product at a time: two fuzz runs would restore and then force-push deep-corpus together (the last push
 # wins, the other corpus is lost), and a suite holds a runner slot for hours.
 concurrency:
   group: deep-campaign-${{ github.repository }}
   cancel-in-progress: false
 jobs:
-  deep:
+  plan:
     runs-on: lab-container-rust
     container: {image: "${{ vars.CI_DEEP_IMAGE || 'localhost/lab/ci-dsd2pcm:1' }}"}
-    # Worst case (fuzz, default 7200 s): build + (7200+600 s) fuzz + 1800 s parallel cmin + corpus save, about 3 h;
-    # miri 21600 s (14400 s without miri-core.sh) and mutants 16200 s stay below. 420 min is the runners' limit.
-    timeout-minutes: 420
-    env:
-      DEEP_DIR: ""
+    timeout-minutes: 60
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: List the units of the suite (for valgrind, build the test binaries once)
+        id: plan
+        env:
+          SUITE: ${{ inputs.suite }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          set -eu
+          bash .forgejo/scripts/deep-campaign.sh plan "$SUITE" "$SHARDS"
+          echo "shards=$(cat deep-plan/shards.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v3
+        with:
+          name: deep-plan
+          path: deep-plan
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: deep-${{ inputs.suite }}-plan
+          path: deep-out
+  deep:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 2   # the campaign is backfill: it leaves the other runners to the pull requests
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    runs-on: lab-container-rust
+    container: {image: "${{ vars.CI_DEEP_IMAGE || 'localhost/lab/ci-dsd2pcm:1' }}"}
+    # Worst case (fuzz, default 7200 s): build + (7200+600 s) fuzz + 1800 s parallel cmin + corpus save, about 3 h. Per shard:
+    # miri 14400 s, valgrind 10800 s, mutants 16200 s, the sanitizers 7200 s. Each ends with a result line before this limit.
+    timeout-minutes: 360
+    env:
+      DEEP_DIR: ""
+      DEEP_SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v3
+        with:
+          name: deep-plan
+          path: deep-plan
       - name: Restore the fuzz corpus from the branch deep-corpus (kept between runs)
         if: inputs.suite == 'fuzz'
         env:
@@ -71,6 +118,37 @@ jobs:
           cd "$w"; git init -q -b deep-corpus; git add -A
           git -c user.name="deep campaign" -c user.email="deep-campaign@noreply.invalid" commit -q -m "corpus after run $RUN_NUMBER"
           git -c http.extraHeader="Authorization: token $TOKEN" push -q -f "$URL" HEAD:refs/heads/deep-corpus && echo "saved ${size} MB corpus"
+      - name: Shard number for the artifact's name
+        id: idx
+        if: always()
+        run: echo "i=${DEEP_SHARD%/*}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: deep-${{ inputs.suite }}-${{ steps.idx.outputs.i }}
+          path: deep-out
+  summary:
+    needs: [plan, deep]
+    if: always()
+    runs-on: lab-container-rust
+    container: {image: "${{ vars.CI_DEEP_IMAGE || 'localhost/lab/ci-dsd2pcm:1' }}"}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v3
+        continue-on-error: true   # no artifacts at all: the summary is red by itself
+        with:
+          path: deep-all
+      - name: Summary of the units (red unless every shard and every unit finished and passed)
+        env:
+          SUITE: ${{ inputs.suite }}
+          SHARDS: ${{ needs.plan.outputs.shards }}
+          RESULT: ${{ needs.deep.result }}
+        run: |
+          mkdir -p deep-all
+          bash .forgejo/scripts/deep-campaign.sh summary "$SUITE" deep-all "$SHARDS" "$RESULT"
       - name: Open or update the issue for a red suite
         if: failure()
         env:
@@ -109,5 +187,5 @@ jobs:
       - uses: actions/upload-artifact@v3
         if: always()
         with:
-          name: deep-${{ inputs.suite }}
+          name: deep-${{ inputs.suite }}-summary
           path: deep-out
