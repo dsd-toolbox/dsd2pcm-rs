@@ -382,7 +382,7 @@ jobs:
         run: lychee --no-progress --offline --config .github/lychee.toml README.md CHANGELOG.md SECURITY.md PROVENANCE.md AGENTS.md 'docs/**/*.md'
   cross-check:
     # Linux-only check that the Windows and macOS targets still compile (cargo check, no linker needed); the full
-    # Windows and macOS builds run on every merge to main (platforms.yml).
+    # Windows and macOS builds run on every merge to main (the `test-other` job of ci.yml).
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (!cancelled() && needs.changes.outputs.code != 'false') }}
     runs-on: lab-fast
@@ -417,7 +417,8 @@ jobs:
           python3 -I - <<'PY'
           import json, os, sys
           needs = json.loads(os.environ["NEEDS"])
-          doc_only = needs["changes"]["outputs"].get("code") == "false"
+          # fail closed: a skip is accepted only when `changes` succeeded AND said the change is Markdown-only
+          doc_only = needs["changes"]["result"] == "success" and needs["changes"]["outputs"].get("code") == "false"
           optional = {"cross-check"}
           bad = []
           for name, n in sorted(needs.items()):
