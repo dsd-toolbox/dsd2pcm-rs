@@ -4,6 +4,7 @@
 # The idle backfill finds this file on the default branch by itself and runs the suites listed in the deep-suites line.
 # deep-suites: fuzz miri asan lsan valgrind deny mutants
 # The job image is the repository variable CI_DEEP_IMAGE (Settings, Actions, Variables) when set, else localhost/lab/ci-dsd2pcm:1.
+# Only a repository administrator (the lab operator) sets the variable; it may name any registry the lab runner can pull from, so keep it to lab-controlled images.
 # tsan is runnable by dispatch (needs nightly rust-src) but is left out of the line on purpose: the backfill does not run it until it is proven.
 name: deep-campaign
 on:
