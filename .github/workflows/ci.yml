@@ -20,7 +20,10 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A push of main is never cancelled, so a run of main is not cut short by the next merge. GitHub keeps only one pending
+  # run per group: in a burst of merges the middle pending runs are replaced, so the latest merge is always tested, not every one.
+  # The main jobs have timeout-minutes, so a hung run cannot hold the later ones for GitHub's 360 minute default. Other refs replace a run still going.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -40,6 +43,7 @@ jobs:
   private-names:
     name: no private names
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest.
       image: registry.access.redhat.com/ubi10/ubi@sha256:1e9193f051ac70582821c8a941325c5053488c54c75cd0c31b577d871ac29dba
@@ -68,6 +72,7 @@ jobs:
   lint:
     name: fmt + clippy + docs
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest.
       image: registry.access.redhat.com/ubi10/ubi@sha256:1e9193f051ac70582821c8a941325c5053488c54c75cd0c31b577d871ac29dba
@@ -234,6 +239,7 @@ jobs:
     name: tests (${{ matrix.name }})
     # Every push of main (a merge), so a Windows or macOS break shows on the commit that caused it; also nightly, dispatch and tags.
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
