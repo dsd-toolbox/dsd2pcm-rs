@@ -6,8 +6,9 @@ With --fetch each argument is a public GitHub repository: its `.github/workflows
 and judged, and the messages name `owner/repo:` and the file.
 
 Rule (docs/pipeline-products.md, "GitHub Actions budget"): a job that runs on a macOS runner and is started by a
-push of a branch must have `concurrency` with `cancel-in-progress: true` on the workflow or on the job, so a newer
-push replaces the run still going. A workflow that does not trigger on push is not judged. A push whose only filter
+push of a branch must have `concurrency` with `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}` on the workflow or on
+the job, so a newer push replaces the run still going on every branch but main. (A literal `true` still passes this rule; the third
+rule warns about it when main starts the workflow.) A workflow that does not trigger on push is not judged. A push whose only filter
 is `tags` is the release-tag path (macOS is meant to run there) and is not judged: cancel-in-progress on a release
 would drop the publish. A job whose `if` excludes `push` is not judged. Other runners are not judged: Windows,
 coverage, CodeQL, fuzz, sharded Miri and ARM stay off the push path by the written rule, and this check is the
@@ -18,9 +19,17 @@ on the workflow (or on every job) whose `group` names the pull request (`github.
 `github.ref`) and whose `cancel-in-progress` is `true`, or an expression that names the `pull_request` event (for a workflow that
 also runs on push or tags: `${{ github.event_name == 'pull_request' }}`). A workflow that also triggers on tags, or on release,
 must use that expression: a literal `true` there could cancel a release run and drop the publish. This only removes superseded
-runs; no check is added, removed or loosened.
+runs; no check is added, removed or loosened. `${{ github.ref != 'refs/heads/main' }}` is accepted too where no tag path exists: the
+ref of a pull-request run is never main.
+
+Third rule (devsys#2917): a push of the default branch is never cancelled, because a release candidate needs the checks of its own
+commit after main has moved on. A workflow (or job) that such a push starts may have no `cancel-in-progress`, `false`, or one of the
+two expressions above. Anything else is reported as WARN and does not change the exit code: this program judges every workflow file
+of a product on each of its pull requests, so a refusal before the products are repaired would stop all of them. When they are,
+`REFUSE_MAIN_CANCEL = True` makes it a failure.
 `on` is read both as the string key and as the boolean key YAML 1.1 gives it.
 """
+import fnmatch
 import os
 import re
 import shutil
@@ -86,6 +95,11 @@ def has_tag_path(on):
     return False
 
 
+# Documented exception (owner, 23 Dec 2026): the default branch gets a verdict on every commit, so its runs are never cancelled.
+# `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}` still cancels every other branch, which is what the budget rule is for.
+KEEP_MAIN = re.compile(r"\$\{\{\s*github\.ref\s*!=\s*['\"]refs/heads/main['\"]\s*\}\}")
+
+
 def pr_cancels(node, tag_path):
     """concurrency of `node` is keyed on the pull request and cancels (for the pull-request event only where a tag path exists)."""
     c = node.get("concurrency") if isinstance(node, dict) else None
@@ -94,12 +108,7 @@ def pr_cancels(node, tag_path):
     v = c.get("cancel-in-progress")
     if isinstance(v, str) and PR_ONLY.fullmatch(v.strip()):
         return True
-    return v is True and not tag_path
-
-
-# Documented exception (owner, 23 Dec 2026): the default branch gets a verdict on every commit, so its runs are never cancelled.
-# `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}` still cancels every other branch, which is what the budget rule is for.
-KEEP_MAIN = re.compile(r"\$\{\{\s*github\.ref\s*!=\s*['\"]refs/heads/main['\"]\s*\}\}")
+    return not tag_path and (v is True or (isinstance(v, str) and bool(KEEP_MAIN.fullmatch(v.strip()))))
 
 
 def cancels(node):
@@ -108,6 +117,47 @@ def cancels(node):
         return False
     v = c.get("cancel-in-progress")
     return v is True or (isinstance(v, str) and bool(KEEP_MAIN.fullmatch(v.strip())))
+
+
+REFUSE_MAIN_CANCEL = False  # devsys#2917: True once no product cancels a push run of main
+
+
+def pushed_default(on):
+    """The default branch ("main" or "master") whose push starts this workflow, or None."""
+    if not pushes_branches(on):
+        return None
+    spec = on["push"] if isinstance(on, dict) and isinstance(on["push"], dict) else {}
+
+    def hit(key, branch):
+        v = spec.get(key) or []
+        return any(fnmatch.fnmatchcase(branch, str(x)) for x in ([v] if isinstance(v, str) else v))
+    for branch in ("main", "master"):
+        if hit("branches", branch) if spec.get("branches") else not hit("branches-ignore", branch):
+            return branch
+    return None
+
+
+def may_cancel_default(node, branch):
+    """concurrency of `node` is not one of the forms known to leave a push of the default branch alone."""
+    c = node.get("concurrency")
+    v = c.get("cancel-in-progress", False) if isinstance(c, dict) else False
+    if v is False or v is None:
+        return False
+    if isinstance(v, str) and PR_ONLY.fullmatch(v.strip()):
+        return False
+    return not (branch == "main" and isinstance(v, str) and KEEP_MAIN.fullmatch(v.strip()))
+
+
+def main_cancels(path, doc):
+    """Third rule: one message per workflow or job that may cancel a push run of the default branch."""
+    branch = pushed_default(on_block(doc))
+    if not branch:
+        return []
+    nodes = [("the workflow", doc)] + [("job %s" % k, j) for k, j in (doc.get("jobs") or {}).items() if isinstance(j, dict) and not not_on_push(j)]
+    # the form that also passes the other two rules: a tag run is never cancelled, and KEEP_MAIN names main only
+    form = "github.event_name == 'pull_request'" if branch != "main" or has_tag_path(on_block(doc)) else "github.ref != 'refs/heads/main'"
+    return ["%s: %s may cancel a push run of %s; write `cancel-in-progress: ${{ %s }}` (devsys#2917)" % (path, where, branch, form)
+            for where, n in nodes if may_cancel_default(n, branch)]
 
 
 def macos_job(job):
@@ -139,12 +189,17 @@ def lint(path):
         tag_path = has_tag_path(on)
         if not pr_cancels(doc, tag_path) and not (jobs and all(pr_cancels(j, tag_path) for _, j in jobs)):
             errs.append("%s: pull_request workflow without concurrency (group with the PR number or ref, cancel-in-progress true%s) so a newer push replaces the run (docs/ci-waste.md superseded)" % (path, " as `${{ github.event_name == 'pull_request' }}` because the workflow also runs for tags or releases" if tag_path else ""))
+    for m in main_cancels(path, doc):
+        if REFUSE_MAIN_CANCEL:
+            errs.append(m)
+        else:
+            print("WARN " + m)
     if not pushes_branches(on) or cancels(doc):
         return True, errs
     for jid, job in (doc.get("jobs") or {}).items():
         if not isinstance(job, dict) or not macos_job(job) or not_on_push(job) or cancels(job):
             continue
-        errs.append("%s: job %s is a push-triggered macOS job without concurrency cancel-in-progress (GitHub Actions budget)" % (path, jid))
+        errs.append("%s: job %s is a push-triggered macOS job without concurrency `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}` (GitHub Actions budget)" % (path, jid))
     return True, errs
 
 

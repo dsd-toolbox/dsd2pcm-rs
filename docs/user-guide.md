@@ -87,6 +87,24 @@ SINAD at 88.2 kHz), the same bytes on every CPU and SIMD level; 88.2 and 176.4 k
 with a fixed response (leave `--cutoff` at the default). [design.md](design.md) gives the
 reasons for each filter.
 
+## Gain and clipping
+
+The default gain, 0 dB, puts the SACD reference level at -6 dBFS and the loudest peak the
+standard allows (+3.1 dB SACD) at -2.9 dBFS, so a recording within the standard converts
+without clipping. Some recordings are mastered louder. Above about +6 dB SACD the samples
+pass full scale: they are clamped there and counted, and the tool prints a warning. Other
+converters may lower the level by 6 dB instead, so their files of the same recording can be
+quieter and free of clipping.
+
+If the tool warns, convert again with `--gain -3`; if it still warns, with `--gain -6`:
+
+- Use one gain for all tracks of an album, or their loudness changes against each other.
+- 6 dB costs one of the 24 bits. That is far below a DSD64 recording's own noise
+  ([levels and headroom](pcm-quality.md#levels-and-headroom)).
+- Leave the gain at 0 dB when nothing clips. A gain above 0 dB uses the headroom up.
+
+In Rust the option is `PcmOptions::gain_db`, in C `gain_db`; both report the clipped samples per channel.
+
 ## Output
 
 Within a release, the output is deterministic: every sample of `precise` and `fast` is an
@@ -364,8 +382,8 @@ over 4 GiB is written as RF64, which most current audio software reads).
 | `invalid argument: output is the input file` | The output path names the input file (also through a link). |
 | `invalid argument: output path names a directory, not a file` | Give a file name, not a folder. |
 
-A non-zero clipped count means the filter's output exceeded full scale on those samples;
-a negative `--gain` (for example `--gain -3`) avoids it.
+A non-zero clipped count means that the recording is too loud for the gain:
+see [Gain and clipping](#gain-and-clipping).
 
 ## See also
 
