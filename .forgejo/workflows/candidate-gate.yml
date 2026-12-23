@@ -81,7 +81,8 @@ jobs:
           path: gate-out
           if-no-files-found: warn
   fuzz:
-    runs-on: lab-container
+    # Runs for a fixed time: not on a label the perf host serves, and not on the low-weight lab-long.
+    runs-on: lab-soak
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 150
@@ -132,6 +133,10 @@ jobs:
       - name: 3. Fuzzing, every target at once, 1800 seconds each
         run: |
           RTP_JOBS=10 .github/scripts/release-test.sh fuzz 1800 2>&1 | tee gate-out/fuzz.log; test "$(tail -n1 gate-out/fuzz.log)" = 'PASS fuzz'; cp -r target/rtp-fuzz-logs gate-out/ || true
+      - name: CPUs and peak memory (information only)
+        if: always()
+        run: |
+          echo "CPUs $(nproc), peak memory $(cat /sys/fs/cgroup/memory.peak) of $(cat /sys/fs/cgroup/memory.max) bytes" | tee gate-out/fuzz-resources.txt || true
       - if: failure()
         run: cp -r fuzz/artifacts gate-out/ || true
       - uses: actions/upload-artifact@v3
@@ -141,7 +146,8 @@ jobs:
           path: gate-out
           if-no-files-found: warn
   soak:
-    runs-on: lab-container
+    # Runs for a fixed time: not on a label the perf host serves, and not on the low-weight lab-long.
+    runs-on: lab-soak
     needs: [resolve, tests]
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 180
@@ -191,6 +197,10 @@ jobs:
       - name: 4. Leak soak, one hour
         run: |
           .github/scripts/release-test.sh soak 3600 2>&1 | tee gate-out/soak.log; test "$(tail -n1 gate-out/soak.log)" = 'PASS soak'
+      - name: CPUs and peak memory (information only)
+        if: always()
+        run: |
+          echo "CPUs $(nproc), peak memory $(cat /sys/fs/cgroup/memory.peak) of $(cat /sys/fs/cgroup/memory.max) bytes" | tee gate-out/soak-resources.txt || true
       - uses: actions/upload-artifact@v3
         if: always()
         with:
