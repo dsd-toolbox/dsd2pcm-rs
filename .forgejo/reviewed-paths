@@ -3,3 +3,9 @@
 .forgejo/
 .github/
 Containerfile
+# Hash-pinned gate files and the documents that hold their pins (devsys#2610): a changed hash is a changed check, read again by a Reviewer on the exact head.
+crates/dsd2pcm/tests/baseline_published.rs
+crates/dsd2pcm/tests/golden_files.rs
+crates/dsd2pcm/tests/high_rate.rs
+crates/dsd2pcm/tests/identity.rs
+crates/dsd2pcm/tests/pysacd-ref/
