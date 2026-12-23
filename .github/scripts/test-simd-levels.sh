@@ -26,6 +26,15 @@ case "$target" in
     *) levels=(generic) ;;
 esac
 
+# DSD2PCM_LEVELS="generic sse2" runs only those levels (a CI shard); a name this target does not have is an error, so a shard cannot silently test nothing.
+if [[ -n "${DSD2PCM_LEVELS:-}" ]]; then
+    want=($DSD2PCM_LEVELS)
+    for w in "${want[@]}"; do
+        [[ " ${levels[*]} " == *" $w "* ]] || { echo "::error::level $w is not a level of $target (${levels[*]})"; exit 1; }
+    done
+    levels=("${want[@]}")
+fi
+
 if [[ "${levels[1]:-}" == sse2 && -r /proc/cpuinfo ]]; then
     for f in sse2 avx2 fma; do
         grep -qw "$f" /proc/cpuinfo || { echo "::error::this CPU has no $f: cannot test every SIMD level"; exit 1; }

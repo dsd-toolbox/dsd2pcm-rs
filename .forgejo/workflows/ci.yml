@@ -137,7 +137,13 @@ jobs:
           "$HOME/venv/bin/pip" install --require-hashes --only-binary=:all: -r tools/filters/requirements.txt
       - if: needs.changes.outputs.code != 'false'
         run: '"$HOME/venv/bin/python" -I tools/filters/design_precise.py --check'
-  test-x86_64:
+  test-x86_64-shard:
+    # The x86_64 tests split by measured duration (a 7 min job became shards of 2-3 min): the four SIMD levels in two halves, and the soak, release-profile and FLAC tests. Every step of the old job runs in exactly one shard.
+    name: test-x86_64-shard (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [simd-generic-sse2, simd-avx2, soak-release-flac]
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
@@ -150,26 +156,43 @@ jobs:
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
         run: 'echo "documentation only: this job does not compile or test"'
-      - name: Tests at every SIMD level
-        if: needs.changes.outputs.code != 'false'
+      - name: Tests at SIMD levels generic and sse2
+        if: needs.changes.outputs.code != 'false' && matrix.shard == 'simd-generic-sse2'
+        env: {DSD2PCM_LEVELS: "generic sse2"}
+        run: .github/scripts/test-simd-levels.sh
+      - name: Tests at SIMD levels avx2 and avx2fma
+        if: needs.changes.outputs.code != 'false' && matrix.shard == 'simd-avx2'
+        env: {DSD2PCM_LEVELS: "avx2 avx2fma"}
         run: .github/scripts/test-simd-levels.sh
       - name: Soak test, short
-        if: needs.changes.outputs.code != 'false'
+        if: needs.changes.outputs.code != 'false' && matrix.shard == 'soak-release-flac'
         env: {DSD2PCM_SOAK_ITERATIONS: "1000"}
         run: cargo test --locked -p dsd2pcm --features flac-encode --test soak -- --ignored --nocapture --test-threads=1
       - name: Tests in a consumer's release profile
-        if: needs.changes.outputs.code != 'false'
+        if: needs.changes.outputs.code != 'false' && matrix.shard == 'soak-release-flac'
         env:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
         run: cargo test --workspace --locked --release
       - name: FLAC output (libFLAC), round trip and the reference flac tool
-        if: needs.changes.outputs.code != 'false'
+        if: needs.changes.outputs.code != 'false' && matrix.shard == 'soak-release-flac'
         run: |
           cargo test --locked -p dsd2pcm --features flac-encode --lib flac_write
           cargo test --locked -p dsd2pcm-capi --features flac-encode --lib output_format
           cargo test --locked -p dsd2pcm-cli --features flac-encode --test args
+  test-x86_64:
+    # The required check name of the old single job; passes only when every shard passed.
+    needs: [test-x86_64-shard]
+    if: ${{ github.event_name == 'pull_request' && always() }}
+    runs-on: pipeline-small
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.test-x86_64-shard.result }}
+        run: |
+          [ "$RESULT" = success ] || { echo "::error::the x86_64 test shards ended $RESULT"; exit 1; }
   test-i686:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
