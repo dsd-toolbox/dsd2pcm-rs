@@ -19,8 +19,8 @@
 # Coverage: every filter at every output rate it supports.
 #   precise  the default from 0.2.0 (`default` is another name for it): cutoff 40 at
 #            88200, 176400 and 352800; cutoff wide at 176400 and 352800. Its figures are
-#            compared with the previous release's precise filter. Its null test is against
-#            the previous release's fast filter, at the same cutoff and rate.
+#            compared with the previous release's precise filter, and so is its null test,
+#            at the same cutoff and rate.
 #   fast     cutoff 40 at 88200, 176400 and 352800; cutoff wide at 176400 and 352800 (the
 #            only rates that have it). The default of 0.1.x; from 0.2.0 it is named `fast`
 #            and `default` means precise. While the old build is 0.1.x its "old fast"

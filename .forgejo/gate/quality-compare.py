@@ -7,14 +7,14 @@ candidate ("new ...") with those of the previous release ("old ...") and read th
 A figure worse by 0.01 dB or more, or a null that is not identical between old and new fast (same
 filter, cutoff and rate), exits 1. So does a new device without an old one, or a pair without a figure
 to compare: nothing was compared then, and that is not a pass (aclater/dsd2pcm-work#512). Changes for the
-better, and the precise filter against the old fast one, are listed. An accepted regression goes in docs/quality/X.Y.Z.md; the gate does not accept it."""
+better are listed, and so is a precise or pysacd null that is not identical: it is a fault only if a figure is worse. An accepted regression goes in docs/quality/X.Y.Z.md; the gate does not accept it."""
 import json, sys, pathlib
 
 if sys.argv[1:] == ["--self-test"]:
     import subprocess, tempfile
 
-    def case(old, new):
-        """Exit code of a comparison of one precise device; OLD/NEW: SINAD, or None for no device."""
+    def case(old, new, tier="identical"):
+        """Exit code of a comparison of one precise device; OLD/NEW: SINAD, or None for no device; TIER: the null's verdict."""
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
             for name, v in (("old", old), ("new", new)):
@@ -26,12 +26,13 @@ if sys.argv[1:] == ["--self-test"]:
                 (d / "results.json").write_text(json.dumps({"metrics": m}))
             d = t / "null" / "p"
             d.mkdir(parents=True)
-            (d / "results.json").write_text(json.dumps({"pairs": [{"a": "old precise 40", "b": "new precise 40", "verdict": {"tier": "identical", "depth_db": 300}}]}))
+            (d / "results.json").write_text(json.dumps({"pairs": [{"a": "old precise 40", "b": "new precise 40", "verdict": {"tier": tier, "depth_db": 300}}]}))
             return subprocess.run([sys.executable, "-I", __file__, str(t / "report"), str(t / "null"), str(t / "o.md")], capture_output=True).returncode
 
     cases = [("the same", 141.75, 141.75, 0), ("better", 141.75, 142.0, 0), ("worse", 141.75, 141.70, 1),
-             ("no old device", None, 141.75, 1), ("no figures", 0, 0, 1)]
-    failed = [n for n, o, w, want in cases if case(o, w) != want]
+             ("no old device", None, 141.75, 1), ("no figures", 0, 0, 1),
+             ("null differs, same figures", 141.75, 141.75, 0, "differs"), ("null differs, worse", 141.75, 141.70, 1, "differs")]
+    failed = [n for n, o, w, want, *tier in cases if case(o, w, *tier) != want]
     print("quality-compare self-test:", "FAILED " + ", ".join(failed) if failed else "ok, %d cases" % len(cases))
     sys.exit(bool(failed))
 
@@ -89,6 +90,8 @@ for d in sorted(nulls.iterdir()) if nulls.is_dir() else []:
         if fast_pair and tier != "identical":
             flag = "NOT IDENTICAL (fast vs fast)"
             nbad += 1
+        elif tier != "identical":
+            flag = "not identical (listed, no fault by itself)"
         nrows.append(f"| {p['a']} vs {p['b']} | {tier} | {p['verdict'].get('depth_db', 0):.1f} dB | {flag} |")
 text = ["# Quality comparison, candidate against the previous release", "",
         "| device | " + " | ".join(l for l, _, _ in FIG) + " |", "|---|---|---|---|---|", *rows, "",

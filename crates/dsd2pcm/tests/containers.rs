@@ -773,6 +773,34 @@ fn dff_partial_last_turn_is_not_read() {
     assert_eq!(read_all(&mut r, 7), data);
 }
 
+/// The specification requires `FVER`; a file whose `FVER` is missing, or damaged in its name
+/// (and so skipped as an unknown chunk), still has its audio intact and is read. An `FVER`
+/// that is present must say version 1.
+#[test]
+fn dff_without_fver_is_read() {
+    let data = pattern(2, 501);
+    let good = dff_bytes(&data, 2_822_400);
+    assert_eq!(&good[16..20], b"FVER");
+    let mut renamed = good.clone();
+    renamed[16] ^= 1;
+    let mut absent = good.clone();
+    absent.drain(16..32);
+    let form = absent.len() as u64 - 12;
+    absent[4..12].copy_from_slice(&form.to_be_bytes());
+    let mut version_2 = good.clone();
+    version_2[28] = 2;
+    assert!(matches!(
+        DffReader::new(Cursor::new(version_2)),
+        Err(Error::Unsupported(_))
+    ));
+    let want = DffReader::new(Cursor::new(good)).unwrap().info();
+    for (what, f) in [("renamed", renamed), ("absent", absent)] {
+        let mut r = DffReader::new(Cursor::new(f)).unwrap();
+        assert_eq!(r.info(), want, "{what}");
+        assert_eq!(read_all(&mut r, 64), data, "{what}");
+    }
+}
+
 /// A DSF tag larger than `MAX_METADATA` is not loaded: the audio reads, `metadata` is
 /// `None` and `skipped_metadata_len` gives its size. One of exactly that size is loaded.
 #[test]
