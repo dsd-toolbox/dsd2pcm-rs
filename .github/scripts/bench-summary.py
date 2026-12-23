@@ -26,8 +26,8 @@ def parse(path, kind):
         if kind in ("bench", "flac"):  # rate cutoff sb ours-1 ours-threads; rate level tool ours sizes
             key = (int(f[0]), f[1])
             sb, ours = float(f[2]), float(f[3])
-        else:  # rate cutoff mode... sb ours ratio; mode is "run N" or "area"
-            mode = "area" if f[2] == "area" else f"run {f[3]}"
+        else:  # rate cutoff mode... sb ours ratio; mode is "run N", "pool" or "area"
+            mode = f"run {f[3]}" if f[2] == "run" else f[2]
             key = (int(f[0]), f[1], mode)
             sb, ours = float(f[-3]), float(f[-2])
         rows[key] = (sb, ours)
