@@ -15,7 +15,10 @@ what to do when a conversion fails. Every option is listed in [options.md](optio
   ([performance](performance.md)).
 - **`fast` for lower CPU, at lower quality.** `--filter fast` is scarletbook-pcm 0.7.0's
   filter and byte-identical to it. On x86-64 it runs at 1.11 to 1.25 times scarletbook-pcm's
-  speed (Intel Core i9-13900H); on aarch64 the two are level. Its stopband limits SINAD to
+  speed (Intel Core i9-13900H); on aarch64 with `neon` it runs at 1.77 to 2.29 times
+  scarletbook-pcm's speed on Linux (`ubuntu-24.04-arm`, indicative) and 1.46 to 2.03 times on
+  macOS (Apple M1, indicative) ([performance](performance.md#aarch64-neon-level-github-hosted-runners-indicative)).
+  Its stopband limits SINAD to
   122 dB (116 dB with `wide`) with the same quiet source, and alias rejection to 111 to 115 dB.
 - **Deterministic.** Within a release, the same input and settings give the same bytes on
   every CPU and SIMD level (with SSE2 floating point on x86). Output may change between
@@ -28,7 +31,7 @@ what to do when a conversion fails. Every option is listed in [options.md](optio
 176.4 kHz with the 40 kHz filter, on all cores. With the tool on the `PATH` (`cargo install
 dsd2pcm-cli`, or the release archive of the [Quick start](../README.md#quick-start)):
 
-<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.2.1/dsd2pcm-0.2.1-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.2.1-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.2.1-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
+<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.1/dsd2pcm-0.3.1-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.3.1-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.3.1-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
 ```sh
 dsd2pcm "01 - Track.dsf" "01 - Track.wav"
 ```
@@ -98,7 +101,7 @@ On x86 this assumes SSE2 floating point, as on x86_64 and Rust's i686 targets (t
 builds); targets that use the x87 unit (i586 and older) are not covered.
 With the precise and fast filters the DSD idle pattern (0x69) converts to exact zeros; the pysacd filter's dither leaves ±1 LSB. On x86 the filters use AVX2 and FMA
 when the CPU has them, chosen at run time, with the same output; the environment variable
-`DSD2PCM_SIMD` (`generic`, `sse2` on x86 and x86_64, `avx2` or `avx2fma`) caps the level.
+`DSD2PCM_SIMD` (`generic`, `neon` on aarch64, `sse2` on x86 and x86_64, `avx2` or `avx2fma`) caps the level.
 `dsd2pcm --version` prints the version and the level in use (`simd: avx2fma`); put both lines in a bug report.
 
 One intended difference: a DSF file whose sample count is not a multiple of 8 ends in a
@@ -120,6 +123,43 @@ samples, with K at most `ceil(context_bytes / k) + 1` (`k` input bytes per outpu
 | pysacd | 88.2 kHz | 40 | 55 |
 | pysacd | 176.4 kHz | 40 | 27 |
 
+## FLAC output
+
+A build with the `flac-encode` feature (off by default; it builds libFLAC and needs `cmake`
+and a C compiler: `cargo install dsd2pcm-cli --features flac-encode`) writes 24-bit FLAC:
+
+```sh
+dsd2pcm "01 - Track.dsf" "01 - Track.flac"                    # the name chooses FLAC
+dsd2pcm --format flac --compression 8 "01 - Track.dsf" out.flac # or say so
+```
+
+The samples are the same as the WAV's: `flac -d` of the result equals the WAV data. The
+channel mask is stored as the tag `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, as the `flac` tool does.
+`--compression 0` to `8` trades speed for size (default 5); it does not change the audio.
+`--bits 24` is accepted and the only size: 16 is refused. A build without the feature
+refuses `--format flac` and a name ending in `.flac` with exit status 2 and writes nothing.
+The interruption and no-clobber rules of [output files](#output-files-and-interruptions) hold.
+
+## Salvage mode
+
+By default damaged DSF and DFF input is refused with a clear error. `--salvage` on the command
+line, `PcmOptions::salvage` (`with_salvage`) in Rust and `dsd2pcm_file_options.salvage` in C
+convert as much of it as possible instead, for when most of a track is better than nothing:
+
+- a file that ends early is converted up to its last complete block;
+- a stretch in the middle that cannot be read (an I/O error) becomes silence of the same
+  length, so the timing and the track length stay right;
+- the damage is never hidden: `Report::gaps` lists every gap (`Gap`: position and length in input
+  samples per channel, and a `GapReason`), the command-line tool prints them with a warning
+  on standard error and exits with status 3 (converted, with damage) rather than 0, and the C
+  call returns `DSD2PCM_SALVAGED`.
+
+The headers must be intact: a file whose header is damaged, or that holds not one complete block,
+is still refused. The bounds on memory and work are those of normal reading, and a file with
+more than 65,536 damaged stretches is refused. The undamaged parts convert to the same bytes as in
+a normal conversion, apart from the filter's ramp-in around each gap. With the library's readers,
+`DsfReader::new_salvage` and `DffReader::new_salvage` do the same and `DsdRead::gaps` lists the gaps.
+
 ## Output files and interruptions
 
 `convert_file` and `convert_file_with` (and the `dsd2pcm` tool) check the input, its rate,
@@ -127,7 +167,7 @@ the options, the output size and the output path before writing. They refuse an 
 is the input (by path, symbolic link or, on Unix, hard link), a directory or a path ending
 in a separator, an existing device, FIFO or socket, an existing file that is not writable,
 and a directory that cannot be written. The WAV goes to a temporary file
-`.dsd2pcm-PID-N.tmp` in the output's directory, which is renamed over the output only on
+`.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's directory, which is renamed over the output only on
 success and given the permissions of the file it replaces (not its owner, ACLs or extended
 attributes). On any error or cancel an existing output is left as it was and no partial
 file remains. A symbolic link at the output path is replaced, not followed.
@@ -140,21 +180,30 @@ when the result is put in place, which never replaces a file that appeared meanw
 The `dsd2pcm` tool treats Ctrl-C, SIGINT and SIGTERM (on Windows Ctrl-C and Ctrl-Break) as a
 cancel: an interrupted conversion leaves no file and an existing output as it was, and the
 tool exits with status 130 (SIGINT) or 143 (SIGTERM); a second signal ends it at once. If the
-process is killed outright (SIGKILL, a crash, power loss), a hidden `.dsd2pcm-PID-N.tmp` file
+process is killed outright (SIGKILL, a crash, power loss), a hidden `.dsd2pcm-XXXXXX.tmp` file
 may remain next to the output; it is safe to delete. The library installs no signal handlers.
 
 ## Formats
 
 - Reads DSF and DFF (DSDIFF, uncompressed; DST-compressed files are rejected with a clear
-  error) at DSD64 to DSD1024, WAV (16/24/32-bit integer, 32/64-bit float) and FLAC
+  error) at DSD64 to DSD1024, WAV and RF64 (16/24/32-bit integer, 32/64-bit float), AIFF and
+  AIFF-C (1 to 6 channels; 8 to 32-bit big-endian integer, `sowt` little-endian integer,
+  `fl32`/`fl64` IEEE float), and FLAC
   (8/12/16/20/24-bit, 1 to 6 channels, optionally after an ID3v2 tag). A WAV
   `data` size left at 0 or 0xFFFFFFFF (streaming writers, some encoders past 4 GiB) reads
   to the end of the file; if other chunks follow it, the file is rejected. FLAC and WAV of
   the same samples read identically. FLAC reading is the cargo feature `flac` (on by
-  default; `--no-default-features` builds without it and its one dependency, `claxon`).
-- Writes DSF, DFF and WAV. WAV files with more than 16 bits, float samples or more than two
-  channels use `WAVE_FORMAT_EXTENSIBLE` with the channel mask of the channel count (SACD
-  order: FL FR FC LFE BL BR), or one given to `WavWriter::with_channel_mask`.
+  default; `--no-default-features` builds without it and its dependency, `claxon`).
+  The library also provides random-access channel/bit reading of DSF and DFF (`file::DsdFile`),
+  an ID3v2.2/2.3/2.4 text-frame reader and minimal v2.4 writer (`id3`), a deterministic
+  requantiser (`quantize::Quantizer`, 16-bit TPDF and 24-bit rounded), and open `PcmRead` and
+  `DsdWrite` traits.
+- Writes DSF, DFF, WAV (including RF64 via `WavOptions::with_rf64` and plain headers via
+  `HeaderStyle::Plain`) and AIFF (16, 24 or 32-bit big-endian integer). WAV files with more
+  than 16 bits, float samples or more than two channels use `WAVE_FORMAT_EXTENSIBLE` with the
+  channel mask of the channel count (SACD order: FL FR FC LFE BL BR), or one given to
+  `WavOptions::with_mask` (`WavWriter::with_channel_mask`). `convert_file` and the CLI turn
+  RF64 on automatically when a WAV output passes 4 GiB.
 - Channel layouts: `DsdRead::channel_mask` gives the speakers a DSD file declares: the DSF
   channel type (specification 1.01: 1 mono C, 2 FL FR, 3 FL FR C, 4 FL FR BL BR, 5 FL FR C
   LFE, 6 FL FR C BL BR, 7 FL FR C LFE BL BR) when it matches the channel count, or the
@@ -166,8 +215,8 @@ may remain next to the output; it is safe to delete. The library installs no sig
   DSF type from a mask (the type of the count when no type has that mask). A DSD to WAV
   conversion writes the input's layout as the WAV channel mask (since 0.2), or the mask of
   the channel count when the input declares none.
-- Converts DSD64, DSD128 and DSD256 to PCM (DSD128 and DSD256 with the precise filter at the
-  standard and 30 kHz cutoffs). The command-line tool converts DSF and DFF only; WAV and FLAC
+- Converts DSD64, DSD128 and DSD256 to PCM (DSD128 and DSD256 with the precise filter at every
+  cutoff). The command-line tool converts DSF and DFF only; WAV and FLAC
   input is read by the library.
 
 ## Use the library
@@ -198,19 +247,26 @@ neighbours gives the bytes of that run in a whole-area conversion. One converter
 thread; it sizes its buffers when it is made, so a call that succeeds allocates nothing,
 whatever the run.
 
-`convert_file_with` and `dsd64_to_pcm_with` take a progress hook: it gets the output
-samples done and the total at each block, on the calling thread, and stops the conversion
-with `Error::Cancelled` when it returns `ControlFlow::Break`.
+`convert_file_with`, `convert_file_to` and `dsd_to_pcm_with` take a `progress: &mut impl
+prodash::Progress` and a `cancel: &AtomicBool` (the old `dsd64_to_pcm` and `dsd64_to_pcm_with`
+names remain as deprecated aliases). Progress is initialised with the total output samples per
+channel and updated before the first block and after each block on the calling thread; worker
+threads update its shared counter (`Count::counter`). Setting the cancel flag stops the
+conversion with `Error::Cancelled` at the next block boundary. Pass
+`&mut dsd2pcm::prodash::progress::Discard` and `&AtomicBool::new(false)` for none, or use
+`progress::FnProgress` to wrap a callback.
 
 Errors: `Error::Format`, `Error::Unsupported` and `Error::InvalidArgument` carry a kind to
 match on and a message for people (`FormatErrorKind`, `UnsupportedKind`, `ArgumentKind`;
 `kind()` and `message()`), for example to tell a file cut short
 (`FormatErrorKind::Truncated`) from one that is not audio at all
-(`FormatErrorKind::NotRecognised`). `Error`, the kinds and most structs are
+(`FormatErrorKind::NotRecognised`). `Error::format`, `Error::unsupported` and `Error::invalid`
+are public so custom readers and writers can construct them. `Error`, the kinds, `Input`,
+`id3::Frame` and most structs are
 `#[non_exhaustive]`: match with a wildcard arm and build the structs with their
 constructors, so that later versions can add to them.
 
-A project that depends on the crate gets the best speed with the build settings in
+From 0.2.0, default release build settings keep the crate's speed; for 0.1.2 see
 [options.md](options.md#build-settings-for-consumers). The API reference is on
 [docs.rs](https://docs.rs/dsd2pcm); the C library is described in [c-api.md](c-api.md).
 
@@ -225,7 +281,7 @@ Unzip the release archive to a folder of your choice, for example `C:\Tools`:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-Expand-Archive dsd2pcm-0.2.1-x86_64-windows.zip -DestinationPath C:\Tools
+Expand-Archive dsd2pcm-0.3.1-x86_64-windows.zip -DestinationPath C:\Tools
 ```
 
 To run it as `dsd2pcm` from any folder, add its folder to your user `PATH` (no
@@ -233,7 +289,7 @@ administrator rights needed), then open a new PowerShell window:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\dsd2pcm-0.2.1-x86_64-windows", "User")
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\dsd2pcm-0.3.1-x86_64-windows", "User")
 ```
 
 Each release unzips to a folder named after its version; after an update, change the `PATH`
@@ -257,7 +313,7 @@ To run the tool by a quoted path, put the call operator `&` first:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-& "C:\Tools\dsd2pcm-0.2.1-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.wav"
+& "C:\Tools\dsd2pcm-0.3.1-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.wav"
 ```
 
 Tab completion adds the quotes, and the `&`, by itself.
@@ -282,14 +338,15 @@ PowerShell instead.
 
 ### The C library
 
-The C library for Windows is a separate archive, `libdsd2pcm-0.2.1-x86_64-windows.zip` for
+The C library for Windows is a separate archive, `libdsd2pcm-0.3.1-x86_64-windows.zip` for
 MSVC (and, from 0.2.0, an archive for MinGW-w64 gcc): see
 [C interface](c-api.md#binary-releases).
 
 ## Limits
 
 Limits of this version: DSD64, DSD128 and DSD256 input for PCM output (above DSD64 only with
-`--filter precise` and `--cutoff` 30 or 40); WAV output up to 4 GiB.
+`--filter precise`); WAV output of any size (a WAV
+over 4 GiB is written as RF64, which most current audio software reads).
 [plan.md](plan.md) lists what comes next.
 
 ## Troubleshooting
@@ -300,14 +357,12 @@ Limits of this version: DSD64, DSD128 and DSD256 input for PCM output (above DSD
 | `invalid argument: the wide filter is not available at 88.2 kHz` | `--cutoff wide` needs `--rate 176400` or `--rate 352800`. |
 | `invalid argument: the pysacd filter has 88.2 and 176.4 kHz only` | `--filter pysacd` needs `--rate 88200` or `--rate 176400`. |
 | `invalid argument: gain 30 dB is outside -120 to +24 dB` | `--gain` takes -120 to +24. |
-| `unsupported: PCM output from 22579200 Hz DSD (DSD64, DSD128 and DSD256 only)` | The input is DSD512 or DSD1024: the files are read, but only DSD64, DSD128 and DSD256 convert. |
+| `unsupported: PCM output from 22579200 Hz DSD (44.1 kHz-family DSD64, DSD128 and DSD256 only; 48 kHz-family DSD is not converted yet)` | The input is DSD512 or DSD1024, or a 48 kHz-family file (3 072 000, 6 144 000 or 12 288 000 Hz): the files are read, but only 44.1 kHz-family DSD64, DSD128 and DSD256 convert. |
 | `unsupported: only the precise filter converts DSD128 and DSD256` | `--filter fast` needs DSD64 input; use `--filter precise` (the default). |
 | `unsupported: the pysacd filter converts DSD64 only` | Use `--filter precise`, or DSD64 input. |
-| `unsupported: the wide filter is not available for DSD128 and DSD256 yet` | Use `--cutoff 40` (the default) or 30 for DSD128 and DSD256 input. |
 | `unsupported: DST-compressed DSDIFF; decompress it first` | The DFF file is DST-compressed; decompress it to plain DFF or DSF first. |
 | `invalid argument: output is the input file` | The output path names the input file (also through a link). |
 | `invalid argument: output path names a directory, not a file` | Give a file name, not a folder. |
-| `unsupported: WAV output over 4 GiB (RF64 is not supported yet)` | Split the input, or use a lower rate. |
 
 A non-zero clipped count means the filter's output exceeded full scale on those samples;
 a negative `--gain` (for example `--gain -3`) avoids it.

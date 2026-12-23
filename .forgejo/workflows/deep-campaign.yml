@@ -1,0 +1,112 @@
+# Deep deterministic test campaign (devsys #2524): long fuzzing, Miri, ASan, LSan, valgrind, cargo-deny.
+# Dispatched by the idle backfill (one suite per run) whenever runners are idle; never a merge gate.
+# A red suite opens or updates one issue "Deep campaign: <suite> red" in this repository.
+# The idle backfill finds this file on the default branch by itself and runs the suites listed in the deep-suites line.
+# deep-suites: fuzz miri asan lsan valgrind deny mutants
+# The job image is the repository variable CI_DEEP_IMAGE (Settings, Actions, Variables) when set, else localhost/lab/ci-dsd2pcm:1.
+# tsan is runnable by dispatch (needs nightly rust-src) but is left out of the line on purpose: the backfill does not run it until it is proven.
+name: deep-campaign
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'fuzz | miri | asan | lsan | tsan | valgrind | deny | mutants'
+        required: true
+      seconds:
+        description: 'fuzz only: seconds per target'
+        required: false
+        default: '7200'
+# One run per product at a time: two fuzz runs would restore and then force-push deep-corpus together (the last push
+# wins, the other corpus is lost), and a suite holds a runner slot for hours.
+concurrency:
+  group: deep-campaign-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  deep:
+    runs-on: lab-container-rust
+    container: {image: "${{ vars.CI_DEEP_IMAGE || 'localhost/lab/ci-dsd2pcm:1' }}"}
+    # Worst case (fuzz, default 7200 s): build + (7200+600 s) fuzz + 1800 s parallel cmin + corpus save, about 3 h;
+    # miri 21600 s (14400 s without miri-core.sh) and mutants 16200 s stay below. 420 min is the runners' limit.
+    timeout-minutes: 420
+    env:
+      DEEP_DIR: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore the fuzz corpus from the branch deep-corpus (kept between runs)
+        if: inputs.suite == 'fuzz'
+        env:
+          TOKEN: ${{ github.token }}
+          URL: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          set -eu
+          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 "$URL" deep-corpus 2>/dev/null || { echo "no saved corpus yet (first run)"; exit 0; }
+          d="${DEEP_DIR:-.}/fuzz/corpus"; mkdir -p "$d"
+          git archive FETCH_HEAD corpus | tar -x --strip-components=1 -C "$d"
+          echo "restored $(find "$d" -type f | wc -l) corpus files"
+      - name: Run the suite (exit 1 = findings, 2 = the suite could not run; both are red)
+        id: run
+        env:
+          SUITE: ${{ inputs.suite }}
+          SECS: ${{ inputs.seconds }}
+        run: |
+          set +e
+          bash .forgejo/scripts/deep-campaign.sh "$SUITE" "$SECS"
+          rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+      - name: Save the minimised fuzz corpus to the branch deep-corpus
+        if: always() && inputs.suite == 'fuzz'
+        env:
+          TOKEN: ${{ github.token }}
+          URL: ${{ github.server_url }}/${{ github.repository }}.git
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -eu
+          d="${DEEP_DIR:-.}/fuzz/corpus"; [ -d "$d" ] || exit 0
+          size=$(du -sm "$d" | cut -f1); [ "$size" -le 300 ] || { echo "::warning::corpus is ${size} MB (> 300): not saved"; exit 0; }
+          w=$(mktemp -d); mkdir -p "$w/corpus"; cp -r "$d"/. "$w/corpus/"
+          cd "$w"; git init -q -b deep-corpus; git add -A
+          git -c user.name="deep campaign" -c user.email="deep-campaign@noreply.invalid" commit -q -m "corpus after run $RUN_NUMBER"
+          git -c http.extraHeader="Authorization: token $TOKEN" push -q -f "$URL" HEAD:refs/heads/deep-corpus && echo "saved ${size} MB corpus"
+      - name: Open or update the issue for a red suite
+        if: failure()
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          SUITE: ${{ inputs.suite }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, urllib.request
+          api, repo, suite = os.environ["API"], os.environ["REPO"], os.environ["SUITE"]
+          def call(method, path, body=None):
+              req = urllib.request.Request(api + path, method=method, data=json.dumps(body).encode() if body else None,
+                    headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  return json.load(r)
+          try:
+              res = open(f"deep-out/{suite}.result").read().strip()
+          except OSError:
+              res = "no result line (the job failed before the suite ended)"
+          title = f"Deep campaign: {suite} red"
+          text = f"{res}\n\nRun: {os.environ['RUN_URL']} (logs and fuzz artifacts are attached to the run)."
+          found, page = [], 1
+          while not found:
+              batch = call("GET", f"/repos/{repo}/issues?state=open&type=issues&page={page}&limit=50")
+              found = [i for i in batch if i["title"] == title]
+              if len(batch) < 50:
+                  break
+              page += 1
+          if found:
+              call("POST", f"/repos/{repo}/issues/{found[0]['number']}/comments", {"body": text})
+          else:
+              call("POST", f"/repos/{repo}/issues", {"title": title, "body": text + "\n\nFiled by the deep test campaign (devsys #2524)."})
+          PY
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: deep-${{ inputs.suite }}
+          path: deep-out

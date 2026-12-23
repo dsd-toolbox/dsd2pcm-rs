@@ -4,7 +4,8 @@ name: tag
 # and the manifest and CHANGELOG already name the version. Else it opens an issue.
 # Triggers: a push to the default branch (decides, may create the rc tag); the rc tag push that starts the gate (this run then waits for the
 # gate verdict and the public checks, polling the API every minute, and tags when they are green; a newer run cancels an older waiting one);
-# a manual run; and one daily run as a safety net for a waiter that timed out or died. There is no 15-minute schedule.
+# a manual run; and one run a day (04:17 UTC), which goes on where a waiter stopped.
+# The job runs on `pipeline-wait` (six seats on uranus, limit 11 h, issues 572 and 1428), not on `pipeline-small`, whose runner stops every job at 30 minutes.
 on:
   push:
     branches: [main]
@@ -17,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   tag:
-    runs-on: pipeline-small
+    runs-on: pipeline-wait
     timeout-minutes: 300
     steps:
       - name: tag by rule
@@ -25,17 +26,26 @@ jobs:
           TOKEN: ${{ secrets.BOT_TOKEN }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
+          BRANCH: main
         run: |
           set -eu
-          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=${{ github.event.repository.default_branch }}"
-          # one decision per minute while the answer is "wait" (gate running, public checks running), at most about 4.5 hours
-          for i in $(seq 1 270); do
+          # No BOT_TOKEN on this repository (the host cannot set it until it has the owner's token, devsys issue 350): nothing can tag, and a red run
+          # on every push says nothing new. Say it in the log and end green; with the secret set the step below runs as before.
+          if [ -z "$TOKEN" ]; then echo "tag: repository secret BOT_TOKEN is not set; no tag is made (see docs/pipeline-products.md, Credential)"; exit 0; fi
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=$BRANCH"
+          # one decision per minute while the answer is "wait" (gate running, public checks running), until a wall-clock deadline of 285 minutes (the job limit is 300)
+          deadline=$(( $(date +%s) + 285 * 60 ))
+          while [ "$(date +%s)" -lt "$deadline" ]; do
             # no pipe: the step takes python's own exit status, a failed decision must turn the job red
             python3 -I -B /tmp/pipeline.py tag > /tmp/out || { cat /tmp/out; exit 1; }
             cat /tmp/out
             grep -q '^wait ' /tmp/out || exit 0
             sleep 60
           done
-          echo "still waiting after 4.5 hours; the daily run or a manual run continues"
-          # non-zero on purpose: a gate or check that never settles must not look like a pass
+          # Waiting only for the mirror (the commit is not on public main: the product's mirror switch is off or behind) is the owner's switch, not a fault of
+          # this repository: end green, say so, and the daily run goes on. The text is only for that case: a `github-checks` status from another account reads
+          # differently and ends red, and so does an absent status after 2 days of mirror silence, counted from the oldest unmirrored commit, not the tip (issue 2153). Any other wait that ran out ends red so the run is seen (devsys issue 2145).
+          if grep -q 'the commit is not on public main yet' /tmp/out; then echo "still waiting for the mirror after 285 minutes; the daily run continues"; exit 0; fi
+          # the wait ran out: end red so the run is seen; the daily run or a manual run goes on
+          echo "still waiting after 285 minutes; the daily run or a manual run continues"
           exit 1

@@ -11,11 +11,23 @@ cargo-fuzz = true
 [dependencies]
 arbitrary = { version = "1", features = ["derive"] }
 libfuzzer-sys = "0.4"
-dsd2pcm = { path = "../crates/dsd2pcm" }
+# flac-encode: the flac_write target needs the FLAC writer (libFLAC, built with cmake).
+dsd2pcm = { path = "../crates/dsd2pcm", features = ["flac-encode"] }
 
 # Not part of the main workspace: build with `cargo fuzz` from this directory.
 [workspace]
 members = ["."]
+
+# The same unsafe policy as the main workspace (see its Cargo.toml).
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[lints]
+workspace = true
 
 [profile.release]
 debug = 1
@@ -52,6 +64,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "flac_write"
+path = "fuzz_targets/flac_write.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "round_trip"
 path = "fuzz_targets/round_trip.rs"
 test = false
@@ -68,6 +87,62 @@ bench = false
 [[bin]]
 name = "open_buffered"
 path = "fuzz_targets/open_buffered.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "aiff_read"
+path = "fuzz_targets/aiff_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "id3_read"
+path = "fuzz_targets/id3_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "range_read"
+path = "fuzz_targets/range_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "salvage_dsf"
+path = "fuzz_targets/salvage_dsf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frames_convert"
+path = "fuzz_targets/frames_convert.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "salvage_dff"
+path = "fuzz_targets/salvage_dff.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "convert_stream"
+path = "fuzz_targets/convert_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "capi_frames"
+path = "fuzz_targets/capi_frames.rs"
 test = false
 doc = false
 bench = false

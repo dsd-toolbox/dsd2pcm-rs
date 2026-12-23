@@ -5,9 +5,9 @@ kind = "library"            # a Rust crate on crates.io: the README carries a do
 default_branch = "main"
 
 [readme]
-# The derived set without Scorecard: its badge goes in once api.scorecard.dev has data for
-# this repository (it answered 404 on 2026-11-24; see the comment in README.md).
-badges = ["ci", "codeql", "version", "docsrs", "msrv", "licence"]
+# The derived set (Scorecard included: api.scorecard.dev has data for
+# this repository since the badge went into the README on 2026-12-12).
+badges = ["ci", "codeql", "scorecard", "version", "docsrs", "msrv", "licence"]
 
 [lint]
 # The release steps live in docs/release.md, and the post-release audit block with them. The

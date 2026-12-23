@@ -6,8 +6,6 @@
 #   - lint: page and README shape, spelling, terminology, placeholders, the release step.
 #   - links: every Markdown file's relative links, anchors and links into this repository,
 #     offline; on the weekly run and by hand also every external URL.
-#   - touched (pull requests): a change to code, options or behaviour also changes the docs, or
-#     the pull request says "Docs: none needed — <reason>".
 #   - facts: the marked facts regions (versions, install lines) equal their sources. Read-only.
 #   - commands (weekly and by hand): the marked command blocks of README.md and docs/ run in a
 #     fresh container, against the published release or (checkout=1) a copy of this commit; the
@@ -17,24 +15,23 @@
 #   SECURITY.md, PROVENANCE.md, AGENTS.md and docs/, external URLs with retries
 #   (.github/lychee.toml), on every run. Kept next to the shared links check because it also
 #   checks #fragments on external pages, which the shared tool does not.
-# - quick start: the README's Quick start block, run literally (.github/scripts/readme-quick-start.sh),
-#   on every pull request; between a version bump and its tag it passes with a notice.
+# - quick start: the README's Quick start block, run literally (.github/scripts/readme-quick-start.sh);
+#   between a version bump and its tag it passes with a notice.
 # - versions: .github/scripts/check-doc-versions.py (Cargo.toml, the lock files, CHANGELOG.md,
 #   CITATION.cff and the release references in the docs).
-# Linux only; no secrets.
+# Linux only; no secrets. Never runs on pull_request or push to main.
 name: docs
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "17 6 * * 3"  # Wednesdays, 06:17 UTC
+    - cron: "17 6 * * 3"  # Wednesdays, 06:17 UTC (odd minute, staggered)
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -56,12 +53,6 @@ jobs:
     with:
       tools_ref: 33e1b0308e4bb9890701d5e3bb857c9ce9fe110f
       external: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-
-  touched:
-    if: github.event_name == 'pull_request'
-    uses: dsd-toolbox/dsd-toolbox/.github/workflows/docs-touched.yml@33e1b0308e4bb9890701d5e3bb857c9ce9fe110f
-    with:
-      tools_ref: 33e1b0308e4bb9890701d5e3bb857c9ce9fe110f
 
   facts:
     uses: dsd-toolbox/dsd-toolbox/.github/workflows/docs-facts.yml@33e1b0308e4bb9890701d5e3bb857c9ce9fe110f
@@ -117,7 +108,17 @@ jobs:
           "$RUNNER_TEMP/lychee" --version
       - name: External links (with retries)
         run: |
-          "$RUNNER_TEMP/lychee" --no-progress --config .github/lychee.toml \
+          # This repository's own release page of the version in Cargo.toml does not exist until the
+          # tag is pushed (the README and the changelog name it first): those links are skipped
+          # while the page is missing, and checked again as soon as it exists.
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          config=.github/lychee.toml
+          if ! curl -fsS -o /dev/null "https://github.com/$GITHUB_REPOSITORY/releases/tag/v$version"; then
+            # lychee takes the exclude list from the command line or the file, not both: a copy of the file with one more entry.
+            config="$RUNNER_TEMP/lychee.toml"
+            sed "s|^exclude = \[|exclude = [\n  '^https://github\\\\.com/$GITHUB_REPOSITORY/releases/(tag\|download)/v$version([/#?].*)?\$',|" .github/lychee.toml > "$config"
+          fi
+          "$RUNNER_TEMP/lychee" --no-progress --config "$config" \
             README.md CHANGELOG.md SECURITY.md PROVENANCE.md AGENTS.md 'docs/**/*.md'
 
   quick-start:

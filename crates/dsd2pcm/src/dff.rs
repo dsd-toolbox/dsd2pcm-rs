@@ -10,7 +10,8 @@ use crate::error::{
     format_err, unsupported, ArgumentKind, FormatErrorKind, Result, UnsupportedKind,
 };
 use crate::io::{
-    check_dsd_rate, read_exact_arr, seek_to, skip, DsdInfo, DsdRead, DsdWrite, MAX_CHUNKS,
+    check_dsd_rate, push_gap, read_exact_arr, seek_to, skip, DsdInfo, DsdRead, DsdWrite, Gap,
+    GapReason, MAX_CHUNKS, SALVAGE_PIECE,
 };
 use std::io::{Read, Seek, SeekFrom, Write};
 
@@ -57,6 +58,8 @@ fn channel_mask_of_ids(ids: &[u8]) -> Option<u32> {
 /// leaves: those last bytes (fewer than the channel count, so under 8 samples of some
 /// channels) are not read, and every channel gets `length / channels` bytes. The file is
 /// otherwise read as usual, since its audio is intact.
+///
+/// [`DffReader::new_salvage`] opens a damaged file for salvage mode: see there.
 #[derive(Debug)]
 pub struct DffReader<R> {
     r: R,
@@ -64,11 +67,51 @@ pub struct DffReader<R> {
     channel_mask: Option<u32>,
     remaining: u64,
     buf: Vec<u8>,
+    salvage: bool,
+    gaps: Vec<Gap>,
+    /// File offset of the next audio byte.
+    pos: u64,
+    /// Bytes per channel delivered so far, for gap positions.
+    done: u64,
+}
+
+impl<R> DffReader<R> {
+    /// Where the audio starts, for [`crate::file::DsdFile`].
+    pub(crate) fn data_start(&self) -> u64 {
+        self.pos
+    }
+
+    /// The reader's source.
+    pub(crate) fn into_inner(self) -> R {
+        self.r
+    }
 }
 
 impl<R: Read + Seek> DffReader<R> {
     /// Parses the headers and positions the reader at the first audio byte.
-    pub fn new(mut r: R) -> Result<Self> {
+    pub fn new(r: R) -> Result<Self> {
+        Self::open(r, false)
+    }
+
+    /// Like [`DffReader::new`], for salvage mode: damage the headers can survive does not
+    /// refuse the file.
+    ///
+    /// - A `DSD ` chunk that runs past the end of the file is read up to the last complete
+    ///   turn of channel bytes that is there ([`DsdInfo::samples`] is what is there); the
+    ///   missing end is reported as a [`GapReason::Truncated`] gap. The chunk must hold at
+    ///   least one byte per channel.
+    /// - A stretch that cannot be read (an I/O error) is delivered as the idle pattern
+    ///   `0x69`, silence of the same length, and reported as a [`GapReason::Unreadable`]
+    ///   gap.
+    ///
+    /// The headers before the audio must still be intact. The gaps are available from
+    /// [`DsdRead::gaps`]; there are at most [`crate::io::MAX_GAPS`], more is an error. The
+    /// limits on chunk counts and memory are those of [`DffReader::new`].
+    pub fn new_salvage(r: R) -> Result<Self> {
+        Self::open(r, true)
+    }
+
+    fn open(mut r: R, salvage: bool) -> Result<Self> {
         let file_len = r.seek(SeekFrom::End(0))?;
         r.seek(SeekFrom::Start(0))?;
         let hdr: [u8; 12] = read_exact_arr(&mut r)?;
@@ -113,11 +156,33 @@ impl<R: Read + Seek> DffReader<R> {
             let id = &ck[0..4];
             match id {
                 b"DSD " => {
-                    let Some(end) = end else {
-                        return format_err(
-                            FormatErrorKind::Truncated,
-                            "DSDIFF 'DSD ' chunk runs past the end of the file",
-                        );
+                    let mut gaps = Vec::new();
+                    let end = match end {
+                        Some(end) => end,
+                        None if salvage => {
+                            // The declared audio, and what the file holds of it.
+                            let present = form_end.saturating_sub(body);
+                            let per_ch = present / u64::from(channels.unwrap_or(1).max(1));
+                            let declared = size / u64::from(channels.unwrap_or(1).max(1));
+                            if per_ch == 0 {
+                                return format_err(
+                                    FormatErrorKind::Truncated,
+                                    "DSDIFF 'DSD ' chunk holds no complete audio",
+                                );
+                            }
+                            gaps.push(Gap::new(
+                                per_ch.saturating_mul(8),
+                                declared.saturating_sub(per_ch).saturating_mul(8),
+                                GapReason::Truncated,
+                            ));
+                            form_end
+                        }
+                        None => {
+                            return format_err(
+                                FormatErrorKind::Truncated,
+                                "DSDIFF 'DSD ' chunk runs past the end of the file",
+                            )
+                        }
                     };
                     let (Some(rate), Some(ch)) = (rate, channels) else {
                         return format_err(
@@ -149,6 +214,10 @@ impl<R: Read + Seek> DffReader<R> {
                         channel_mask,
                         remaining: per_ch,
                         buf: Vec::new(),
+                        salvage,
+                        gaps,
+                        pos: body,
+                        done: 0,
                     });
                 }
                 b"DST " => {
@@ -302,6 +371,40 @@ impl<R: Read + Seek> DffReader<R> {
     }
 }
 
+impl<R: Read + Seek> DffReader<R> {
+    /// Salvage mode: fills `self.buf` with `n` bytes per channel, trying all at once and
+    /// then piece by piece when that fails; a piece that cannot be read becomes the idle
+    /// pattern and a gap.
+    fn read_salvage(&mut self, n: usize) -> Result<()> {
+        let ch = usize::from(self.info.channels);
+        let start = self.pos;
+        self.pos += self.buf.len() as u64;
+        if self.r.seek(SeekFrom::Start(start)).is_ok() && self.r.read_exact(&mut self.buf).is_ok() {
+            return Ok(());
+        }
+        let mut at = 0;
+        while at < n {
+            let len = (n - at).min(SALVAGE_PIECE);
+            let part = &mut self.buf[at * ch..(at + len) * ch];
+            let ok = self
+                .r
+                .seek(SeekFrom::Start(start + (at * ch) as u64))
+                .is_ok()
+                && self.r.read_exact(part).is_ok();
+            if !ok {
+                part.fill(crate::dsf::IDLE);
+                let pos = (self.done + at as u64) * 8;
+                push_gap(
+                    &mut self.gaps,
+                    Gap::new(pos, len as u64 * 8, GapReason::Unreadable),
+                )?;
+            }
+            at += len;
+        }
+        Ok(())
+    }
+}
+
 impl<R: Read + Seek> DsdRead for DffReader<R> {
     fn info(&self) -> DsdInfo {
         self.info
@@ -320,12 +423,21 @@ impl<R: Read + Seek> DsdRead for DffReader<R> {
             return Ok(0);
         }
         self.buf.resize(n * ch, 0);
-        self.r.read_exact(&mut self.buf)?;
+        if self.salvage {
+            self.read_salvage(n)?;
+        } else {
+            self.r.read_exact(&mut self.buf)?;
+        }
         for (c, o) in out.iter_mut().enumerate() {
             o.extend(self.buf.iter().skip(c).step_by(ch));
         }
         self.remaining -= n as u64;
+        self.done += n as u64;
         Ok(n)
+    }
+
+    fn gaps(&self) -> &[Gap] {
+        &self.gaps
     }
 
     /// The mask of the `CHNL` chunk's channel IDs when each is a speaker (`SLFT`, `SRGT`,
@@ -417,8 +529,6 @@ impl<W: Write + Seek> DffWriter<W> {
         self.w
     }
 }
-
-impl<W: Write + Seek> crate::io::sealed::Sealed for DffWriter<W> {}
 
 impl<W: Write + Seek> DsdWrite for DffWriter<W> {
     fn write_bytes(&mut self, data: &[Vec<u8>]) -> Result<()> {

@@ -3,16 +3,15 @@
 name: cargo-deny
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "37 5 * * 1"  # weekly: new advisories appear without a code change
+    - cron: "37 5 * * *"  # nightly, 05:37 UTC (odd minute, staggered): new advisories appear without a code change
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

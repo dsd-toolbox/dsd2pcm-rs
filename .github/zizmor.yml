@@ -1,0 +1,9 @@
+# zizmor settings (.github/workflows/zizmor.yml runs zizmor on this folder).
+rules:
+  self-repository:
+    # The release jobs use the workspace-relative form of the composite action. The `$/` form
+    # (GitHub changelog 2026-07-30) needs runner 2.336.0 or newer and no release run can prove it
+    # before a tag, so the release keeps the form that has worked for every release so far.
+    ignore:
+      - release.yml:145
+      - release.yml:200

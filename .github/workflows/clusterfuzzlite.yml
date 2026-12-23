@@ -1,0 +1,99 @@
+# ClusterFuzzLite for the cargo-fuzz targets in fuzz/ (docs/ci.md). Runs nightly (3600 seconds),
+# on workflow_dispatch and on v* tags (300 seconds in total); never on pull_request or push to main.
+# Both run every target (batch), not only the files the commit touched.
+# The corpus is this workflow's artifacts, which the action reads and writes, and the
+# runner cache of fuzz/corpus, restored into the checkout. The build uses the action's default source path (the checkout), which holds .clusterfuzzlite/.
+# The token below is the automatic workflow token. This file sets no repository secret.
+# security-events: write is only the SARIF upload of a finding.
+# actions: write is only so the action can store the corpus and a crash input as artifacts.
+name: ClusterFuzzLite
+
+on:
+  push:
+    tags: ["v*"]
+  schedule:
+    - cron: "11 7 * * *" # nightly, 07:11 UTC (odd minute, staggered)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  short:
+    name: ClusterFuzzLite (short)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Corpus directory
+        run: mkdir -p fuzz/corpus
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] -- fuzz corpus only, publishes no release artifact
+        with:
+          path: fuzz/corpus
+          key: cfl-corpus-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            cfl-corpus-${{ runner.os }}-
+      - uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: rust
+          sanitizer: address
+          keep-unaffected-fuzz-targets: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: rust
+          sanitizer: address
+          mode: batch
+          fuzz-seconds: 300
+          parallel-fuzzing: true
+          output-sarif: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  nightly:
+    name: ClusterFuzzLite (nightly)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: write
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Corpus directory
+        run: mkdir -p fuzz/corpus
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] -- fuzz corpus only, publishes no release artifact
+        with:
+          path: fuzz/corpus
+          key: cfl-corpus-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            cfl-corpus-${{ runner.os }}-
+      - uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: rust
+          sanitizer: address
+          keep-unaffected-fuzz-targets: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: rust
+          sanitizer: address
+          mode: batch
+          fuzz-seconds: 3600
+          parallel-fuzzing: true
+          output-sarif: true
+          minimize-crashes: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}

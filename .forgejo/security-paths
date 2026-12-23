@@ -1,14 +1,12 @@
 # Security paths of dsd2pcm-rs: a change touching one of these needs the approval of the Security Reviewer (account reviewer-1) on its exact head; until 4 Dec 2026: two approvals (owner-approved list, 30 Nov 2026).
 # gitignore-like: * within a folder, ** any depth, trailing / = everything below. Read from the base branch, never from the pull request.
-# Reads untrusted audio files (DSF, DFF, WAV, FLAC) and command-line paths
-crates/dsd2pcm/src/dsf.rs         # DSF reader
-crates/dsd2pcm/src/dff.rs         # DFF (DSDIFF) reader
-crates/dsd2pcm/src/wav.rs         # WAV reader and writer
-crates/dsd2pcm/src/flac.rs        # FLAC reader/writer
-crates/dsd2pcm/src/decimator/dispatch.rs   # the crate's only unsafe code: CPU-feature (SIMD) dispatch; 44 unsafe
-crates/dsd2pcm-cli/src/**         # the command-line tool: paths, no-clobber, signals; 1 unsafe (Windows)
+# Reads untrusted audio files and command-line paths: every source file of the core crate, so a new parser is covered by default
+# (readers: dsf, dff, aiff, wav, flac, id3, file; shared helpers: io, frames; output-path safety: convert; unsafe: decimator/dispatch)
+crates/dsd2pcm/src/**             # the core crate: parsers, shared reader helpers, frame-run converter, output-path safety, SIMD dispatch (unsafe)
+fuzz/**                           # the fuzz targets that hold the parser guarantees
+crates/dsd2pcm-cli/src/**         # the command-line tool: paths, no-clobber, signals; unsafe on Windows
 # The C library (memory-unsafe boundary used by other programs)
-crates/dsd2pcm-capi/src/**        # C interface; 57 unsafe in non-test code (ffi.rs 55, lib.rs 2), 64 more in tests
+crates/dsd2pcm-capi/src/**        # C interface; unsafe code
 crates/dsd2pcm-capi/build.rs      # runs at build time
 # Release artefacts users install (publishing and signature check)
 .github/scripts/check-macos-signature.sh # checks the Apple signature

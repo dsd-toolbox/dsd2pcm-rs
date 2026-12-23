@@ -12,9 +12,10 @@ jobs:
           TOKEN: ${{ secrets.BOT_TOKEN }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
           ACTOR: ${{ github.actor }}
         run: |
           set -eu
           test "$ACTOR" = aclater || { echo "REFUSED: only the owner may release a major version (actor $ACTOR)"; exit 1; }
-          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=${{ github.event.repository.default_branch }}"
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=$BRANCH"
           python3 -I -B /tmp/pipeline.py major

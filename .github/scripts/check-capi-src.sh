@@ -2,7 +2,8 @@
 # Checks the C library's source archive that make-capi-src.sh made from COMMIT:
 #   1. making it again gives the same bytes (reproducible);
 #   2. it holds exactly the expected files, and its sources are the commit's byte for byte;
-#   3. its Cargo.lock lists dsd2pcm and dsd2pcm-capi only;
+#   3. its Cargo.lock lists the two crates and registry crates that vendor/ holds, with no
+#      claxon;
 #   4. unpacked in a fresh folder, `cargo build --offline --locked --release -p dsd2pcm-capi`
 #      builds it with an empty CARGO_HOME, without a network (in a network namespace of its
 #      own, `unshare -rn`, where the system allows it; with REQUIRE_NO_NETWORK=1 it must);
@@ -36,14 +37,14 @@ echo "== contents"
 tar -tzf "$archive" | sort > "$work/list"
 grep -v "^$name/" "$work/list" && fail "entries outside $name/"
 # Every source file of the two crates' src/, and nothing else under crates/ but the
-# manifests and build.rs.
+# manifests and build.rs; vendor/ is checked against the lock file below.
 {
-    printf '%s\n' Cargo.toml Cargo.lock README.md LICENSE-MIT LICENSE-APACHE NOTICE \
+    printf '%s\n' Cargo.toml Cargo.lock .cargo/config.toml README.md LICENSE-MIT LICENSE-APACHE NOTICE \
         include/dsd2pcm.h examples/minimal.c crates/dsd2pcm/Cargo.toml \
         crates/dsd2pcm-capi/Cargo.toml crates/dsd2pcm-capi/build.rs
     git ls-tree -r --name-only "$commit" -- crates/dsd2pcm/src crates/dsd2pcm-capi/src
 } | sed "s|^|$name/|" | sort > "$work/want"
-grep -v '/$' "$work/list" > "$work/files"
+grep -v '/$' "$work/list" | grep -v "^$name/vendor/" > "$work/files"
 diff -u "$work/want" "$work/files" || fail "the archive's files are not the expected ones"
 echo "$(wc -l < "$work/files") files"
 mkdir "$work/x"
@@ -57,12 +58,34 @@ git cat-file blob "$commit:crates/dsd2pcm-capi/tests/minimal.c" | cmp -s - "$src
 
 echo "== Cargo.lock"
 cat "$src/Cargo.lock"
-python3 -I - "$src/Cargo.lock" "$version" <<'EOF' || fail "Cargo.lock lists other packages"
+python3 -I - "$src/Cargo.lock" "$src/vendor" "$version" <<'EOF' || fail "Cargo.lock lists other packages"
 import sys, tomllib
+from pathlib import Path
 lock = tomllib.loads(open(sys.argv[1]).read())
-pkgs = sorted((p["name"], p["version"], "source" in p) for p in lock["package"])
-want = [("dsd2pcm", sys.argv[2], False), ("dsd2pcm-capi", sys.argv[2], False)]
-sys.exit(0 if pkgs == want else 1)
+vendor = Path(sys.argv[2])
+local = sorted((p["name"], p["version"]) for p in lock["package"] if "source" not in p)
+if local != [("dsd2pcm", sys.argv[3]), ("dsd2pcm-capi", sys.argv[3])]:
+    sys.exit(f"local packages: {local}")
+for p in lock["package"]:
+    if "source" not in p:
+        continue
+    if p["source"] != "registry+https://github.com/rust-lang/crates.io-index":
+        sys.exit(f"{p['name']}: source {p['source']}")
+    if p["name"] == "claxon":
+        sys.exit("claxon is in the lock file")
+    # cargo vendor names a crate's folder NAME, or NAME-VERSION when the lock holds two versions.
+    found = False
+    for d in (vendor / p["name"], vendor / f"{p['name']}-{p['version']}"):
+        m = d / "Cargo.toml"
+        if m.is_file() and tomllib.loads(m.read_text())["package"]["version"] == p["version"]:
+            found = True
+    if not found:
+        sys.exit(f"{p['name']} {p['version']} is not in vendor/")
+names = {p["name"] for p in lock["package"]}
+wanted = names | {f"{p['name']}-{p['version']}" for p in lock["package"]}
+extra = sorted(d.name for d in vendor.iterdir() if d.is_dir() and d.name not in wanted)
+if extra:
+    sys.exit(f"vendor/ holds crates the lock file does not list: {extra}")
 EOF
 
 echo "== offline build, empty CARGO_HOME"
@@ -78,7 +101,10 @@ else
     (cd "$src" && "${build[@]}")
 fi
 # Cargo leaves its lock files there (.package-cache, .global-cache); nothing else.
-[[ ! -e "$CARGO_HOME/registry" && ! -e "$CARGO_HOME/git" ]] || { ls -AR "$CARGO_HOME"; fail "the build fetched into CARGO_HOME"; }
+# Newer Cargo also makes an empty registry/ with a CACHEDIR.TAG, with no source replacement involved: only files
+# besides that tag, or a git/ directory, mean the build fetched something.
+fetched=$(find "$CARGO_HOME/registry" "$CARGO_HOME/git" -type f ! -name CACHEDIR.TAG 2> /dev/null | head -n 1 || true)
+[[ -z $fetched && ! -e "$CARGO_HOME/git" ]] || { ls -AR "$CARGO_HOME"; fail "the build fetched into CARGO_HOME"; }
 rel="$src/target/release"
 
 echo "== examples/minimal.c"

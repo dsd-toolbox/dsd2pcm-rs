@@ -19,14 +19,31 @@
 | DSF reader/writer | Sony, "DSF File Format Specification" v1.01 | Public specification | `dsf.rs` |
 | DSDIFF reader/writer | Philips, "DSDIFF File Format Specification" 1.5 | Public specification | `dff.rs` |
 | WAV reader/writer | Microsoft/IBM RIFF WAVE and `WAVE_FORMAT_EXTENSIBLE` documentation | Public specification | `wav.rs` |
+| AIFF and AIFF-C reader/writer, 80-bit extended float | Apple, "Audio Interchange File Format: AIFF" 1.3 and the AIFF-C draft; IEEE 754 extended precision layout | Public specification | `aiff.rs` |
+| RF64 (`ds64`) and the plain `fmt ` style | EBU Tech 3306 (RF64); Microsoft `WAVEFORMATEX` and the `fact` chunk. The plain style's header fields follow dsd-measure's writer (same authors); the byte comparison with it and with sacdfs's RF64 output belongs to their migration steps. Nothing is copied from a GPL source | Public specification | `wav.rs` |
+| ID3v2 reader and minimal v2.4 writer | id3.org: "ID3 tag version 2.4.0 - Main Structure" and "Native Frames", ID3v2.3.0 and ID3v2.2 informal standards. The writer is the 0.2.0 `id3.rs` of a sibling project (same authors, MIT OR Apache-2.0), moved here; the reader is new, from the specifications | Public specification | `id3.rs` |
+| Range reader for DSF and DSDIFF | New, on the header parsing of `dsf.rs` and `dff.rs`; its range logic follows the layouts of the two specifications. The same job as dsd-measure's `dsd.rs` (same authors, MIT OR Apache-2.0), written again here, not copied | Public specification | `file.rs` |
+| Channel layouts | Sony, "DSF File Format Specification" v1.01 (channel type); Microsoft `WAVE_FORMAT_EXTENSIBLE` channel mask bits | Public specification | `channels.rs` |
+| TPDF requantiser | xorshift64* (Vigna, 2014/2016, public algorithm); triangular dither as in any audio text | Public algorithm | `quantize.rs` |
 | FLAC container parsing | Xiph.Org FLAC format specification (RFC 9639); ID3v2.4 tag header (id3.org) | Public specification | `flac.rs` |
 
 scarletbook-pcm's own sources (listed in its README): Parks & McClellan 1972; Rabiner,
 McClellan & Parks 1975; Herrmann, Rabiner & Chan 1973; Crochiere & Rabiner 1981; Mintzer
 1982; Vaidyanathan & Nguyen 1987; Peled & Liu 1974; White 1989; Goldberg 1991.
 
-Dependencies: `claxon` 0.4.3 (Apache-2.0, optional, feature `flac`) decodes FLAC frames; no
-code is copied from it.
+Dependencies: `libflac-sys` 0.3.4 (BSD-3-Clause, optional, feature `flac-encode`, off by default) builds
+libFLAC 1.5.0 and libogg (both BSD-3-Clause) from source with cmake and encodes FLAC for
+`flac_write`; no code is copied from it. Its published source tree also holds the GPL command-line
+tools and documentation under other licences (`flac/src/flac`, `metaflac`, `COPYING.GPL`,
+`COPYING.LGPL`); they are not built and nothing from them reaches our libraries or binaries.
+Binary releases that link libFLAC must carry its copyright notice (BSD-3-Clause condition).
+Design: docs/flac-output-design.md. `claxon` 0.4.3 (Apache-2.0, optional, feature `flac`) decodes FLAC frames; no
+code is copied from it. Risk to watch: claxon's last release is 2020-08, so it fails the
+"released within 12 months" rule of the toolbox's dependency check; it is kept (pinned, decode
+only, fuzzed, bounded by `flac.rs`) until a maintained decoder gives identical samples, which
+the golden hashes would show. `prodash` 31 (MIT, default features off: only its `Progress`,
+`Count` and `Discard`) carries progress, and `tempfile` 3 (MIT OR Apache-2.0) the atomic output
+file; `thiserror` 2 (MIT OR Apache-2.0) derives `Error`'s `Display`, and `clap` 4.6 (MIT OR Apache-2.0, command-line tool only) splits the arguments; no code is copied from any of them.
 
 scarletbook-pcm 0.7.0 is also a dev-dependency: the tests check that the output samples
 are identical.

@@ -10,19 +10,24 @@ use std::fmt;
 /// Errors returned by readers, writers and the converter. No operation panics on bad input.
 ///
 /// New variants may be added in minor versions: match with a wildcard arm.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
     /// Underlying I/O failure.
-    Io(std::io::Error),
+    #[error("I/O error: {0}")]
+    Io(#[source] std::io::Error),
     /// The input is not a valid file of the expected container format.
+    #[error("invalid file: {0}")]
     Format(FormatError),
     /// The input is valid but uses a feature this version does not support
     /// (for example DST-compressed DFF or a 48 kHz-family rate).
+    #[error("unsupported: {0}")]
     Unsupported(UnsupportedError),
     /// A caller-supplied option is out of range.
+    #[error("invalid argument: {0}")]
     InvalidArgument(ArgumentError),
     /// The caller's progress hook asked to stop the conversion.
+    #[error("conversion cancelled")]
     Cancelled,
 }
 
@@ -62,7 +67,7 @@ pub enum UnsupportedKind {
     /// bit depth or stream feature).
     Encoding,
     /// A DSD rate the converter does not take (DSD512 and above), or a filter it does not take at
-    /// a rate (above DSD64 only the precise filter at the standard and low cutoffs).
+    /// a rate (above DSD64 only the precise filter).
     SampleRate,
     /// A channel count or layout the operation does not take.
     Channels,
@@ -90,6 +95,8 @@ pub enum ArgumentKind {
     Buffer,
     /// An output path that cannot be written: a directory, a device, the input itself.
     Output,
+    /// A tag key or value that cannot be written (empty key, NUL character, too large).
+    Tag,
 }
 
 macro_rules! detail {
@@ -148,40 +155,20 @@ detail!(
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
-    /// An [`Error::Format`].
-    pub(crate) fn format(kind: FormatErrorKind, msg: impl Into<Cow<'static, str>>) -> Error {
+    /// An [`Error::Format`]: for a reader or writer of your own that implements the traits of
+    /// [`crate::io`].
+    pub fn format(kind: FormatErrorKind, msg: impl Into<Cow<'static, str>>) -> Error {
         Error::Format(FormatError::new(kind, msg))
     }
 
-    /// An [`Error::Unsupported`].
-    pub(crate) fn unsupported(kind: UnsupportedKind, msg: impl Into<Cow<'static, str>>) -> Error {
+    /// An [`Error::Unsupported`], for implementors of the traits of [`crate::io`].
+    pub fn unsupported(kind: UnsupportedKind, msg: impl Into<Cow<'static, str>>) -> Error {
         Error::Unsupported(UnsupportedError::new(kind, msg))
     }
 
-    /// An [`Error::InvalidArgument`].
-    pub(crate) fn invalid(kind: ArgumentKind, msg: impl Into<Cow<'static, str>>) -> Error {
+    /// An [`Error::InvalidArgument`], for implementors of the traits of [`crate::io`].
+    pub fn invalid(kind: ArgumentKind, msg: impl Into<Cow<'static, str>>) -> Error {
         Error::InvalidArgument(ArgumentError::new(kind, msg))
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::Io(e) => write!(f, "I/O error: {e}"),
-            Error::Format(m) => write!(f, "invalid file: {m}"),
-            Error::Unsupported(m) => write!(f, "unsupported: {m}"),
-            Error::InvalidArgument(m) => write!(f, "invalid argument: {m}"),
-            Error::Cancelled => write!(f, "conversion cancelled"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Error::Io(e) => Some(e),
-            _ => None,
-        }
     }
 }
 

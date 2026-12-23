@@ -75,7 +75,7 @@ if the CPU lacks a level rather than testing a lower one). `i686` does the same 
 `i686-unknown-linux-gnu` in a Fedora container with the 32-bit C libraries, and checks that
 the tool is a 32-bit x86 program. `aarch64` builds for `aarch64-unknown-linux-gnu` in a
 Fedora container with the cross linker and glibc sysroot and runs every test under
-`qemu-aarch64-static`, at its one level, `generic`, built with `--release` plus debug
+`qemu-aarch64-static`, at its two levels, `generic` and `neon`, built with `--release` plus debug
 assertions and overflow checks (a debug build under emulation takes hours); the tool must
 be an aarch64 program. The CLI's tests start the tool as a child process, which the host
 kernel's `binfmt_misc` entry for aarch64 runs under qemu (Fedora's `qemu-user-static`
@@ -154,7 +154,7 @@ test counts.
 that the set has:
 
 - DSF and DFF, stereo and 5.1, the longest tracks at hand (over 25 minutes), and at least
-  one file over the 4 GiB WAV limit at 352.8 kHz;
+  one file over the 4 GiB WAV limit at 352.8 kHz (written as RF64);
 - files that end in a partial 4704-byte frame;
 - 5.1 DFF files (made from 5.1 DSF rips when there are none) and a DSF made from a DFF rip:
 
@@ -205,9 +205,8 @@ Then the `pysacd` filter at 88.2 and 176.4 kHz (a WAV, the same bytes threaded a
 `--single-thread`), the default settings (the precise filter) threaded and with
 `--single-thread` (the same bytes), and each container pair (the same WAV, byte for byte).
 
-Pass: every line is `OK` or an expected refusal; the only refusal is a conversion whose
-WAV would pass 4 GiB, with exit status 1, the message "WAV output over 4 GiB" and no
-output file. Every odd-count copy passes with its padding converted as idle, and the
+Pass: every line is `OK` or an expected refusal; a conversion whose WAV passes
+4 GiB is written as RF64 and passes. Every odd-count copy passes with its padding converted as idle, and the
 silent-end copies end in zeros.
 
 ## 7. C interface under the sanitizers
@@ -296,7 +295,7 @@ RAM-backed tmpfs; the directory is removed at the end. With the release build of
   signalled): SIGINT exits 130 with "interrupted; no output written", SIGTERM exits 143;
   an existing output stays as it was, no output file is created and no temporary file
   remains. A second SIGINT ends the process at once (under 2 s), and SIGKILL cannot be
-  caught: then no output file is created, and at most a hidden `.dsd2pcm-PID-N.tmp`
+  caught: then no output file is created, and at most a hidden `.dsd2pcm-XXXXXX.tmp`
   remains, as the [user guide](user-guide.md#output-files-and-interruptions) documents;
 - refused up front, leaving everything as it was: a directory, a path ending in `/`, a
   FIFO (without blocking), a device (`/dev/null`), a socket, an existing read-only file,
@@ -314,7 +313,7 @@ Pass: every line is `ok`.
 ## 11. Quality comparison with the previous release
 
 Measures the candidate and the previous release with
-[dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.2 and
+[dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.4 and
 [suites/dsd2pcm.toml](../suites/dsd2pcm.toml), on one machine, and writes
 `docs/quality/X.Y.Z.md` ([how the comparison is made](quality/README.md)). Nothing is timed,
 so it runs in parallel with the other items. It needs Python 3.11 or later, a C compiler
@@ -328,15 +327,15 @@ Install the pinned measurement suite and build the two versions under `target/qu
 
 <!-- docs-run: checkout=1 -->
 ```sh
-pipx install git+https://github.com/dsd-toolbox/dsd-measure@3eaec2df13634f3bfc3968326a1dd7604ddfaf08
+pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
 dsd-measure --version
 cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
 # facts:release repo=dsd-toolbox/dsd2pcm-rs fmt="cargo install --locked --git https://github.com/{repo} --tag {tag} --root target/quality/old dsd2pcm-cli"
-cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag v0.1.2 --root target/quality/old dsd2pcm-cli
+cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag v0.2.1 --root target/quality/old dsd2pcm-cli
 # /facts
 ```
 
-`dsd-measure --version` must print `0.1.2`. Measure both, from the repository root:
+`dsd-measure --version` must print `0.1.4`. Measure both, from the repository root:
 
 <!-- docs-run: checkout=1 -->
 ```sh
@@ -347,7 +346,7 @@ Then the null test of each filter, rate and cutoff that both versions have, new 
 old, on the suite's multitone signal (`fast` is 0.1.x's default), and of the precise filter,
 the default from 0.2.0, against the previous release's default (fast) at the same cutoff and
 rate, until the previous release has the precise filter too. Its SHA-256 must be
-`100d1ba2cb46d98374ee5b8591b995712d12cd21c7d9370d50a1d68da3c030fc`:
+`f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65`:
 
 <!-- docs-run: checkout=1 -->
 ```sh

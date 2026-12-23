@@ -6,20 +6,22 @@
 name: msrv
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    tags: ["v*"]
+  schedule:
+    - cron: "41 5 * * *" # nightly, 05:41 UTC (odd minute, staggered)
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  RUST_STABLE: 1.100.0
 
 jobs:
   msrv:
@@ -48,12 +50,13 @@ jobs:
         env:
           MSRV: ${{ steps.msrv.outputs.msrv }}
         run: .github/scripts/rust-setup.sh "$MSRV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}  # PRs read main's cache, only main writes it
           prefix-key: v0-rust-ubi10-msrv
-      - run: cargo check --workspace --locked
-      - run: cargo build --workspace --locked --release
+      # The command-line tool declares rust-version 1.85 (clap), so it is built by the 1.85 step below.
+      - run: cargo check --workspace --exclude dsd2pcm-cli --locked
+      - run: cargo build --workspace --exclude dsd2pcm-cli --locked --release
       # In a container, without unshare -rn: offline by --offline and an empty CARGO_HOME. The
       # ci.yml job capi-src also takes the network away.
       - name: The C library's source archive builds offline (.github/scripts/check-capi-src.sh)
@@ -63,7 +66,74 @@ jobs:
       # The tests need a newer Rust than the crates: the test-only dependency
       # scarletbook-pcm 0.7.0 declares edition 2024 and rust-version 1.85. Build them with
       # that version, so a dependency update that raises it is noticed (docs/development.md).
-      - name: The tests build with Rust 1.85 (scarletbook-pcm's rust-version)
+      - name: The command-line tool and the tests build with Rust 1.85
         run: |
           rustup toolchain install 1.85.0 --profile minimal
+          cargo +1.85.0 build --workspace --locked --release
           cargo +1.85.0 test --workspace --locked --no-run
+
+  # The default features are the msrv job and the test jobs in ci.yml. These four jobs are
+  # the other combinations: the minimum Rust still checks and release-builds with the
+  # features off and with every feature on, and the pinned stable runs the library tests
+  # of those two sets. The flac feature is the only one (docs/ci.md).
+  features:
+    name: features (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: msrv-no-default, rust: msrv, what: check}
+          - {name: msrv-all, rust: msrv, what: check}
+          - {name: stable-no-default, rust: stable, what: test}
+          - {name: stable-all, rust: stable, what: test}
+    container:
+      # UBI 10 (ubi10/ubi 10.3), pinned by digest.
+      image: registry.access.redhat.com/ubi10/ubi@sha256:1e9193f051ac70582821c8a941325c5053488c54c75cd0c31b577d871ac29dba
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc gcc-c++ make cmake && dnf clean all
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust (.github/scripts/rust-setup.sh)
+        env:
+          RUST_KIND: ${{ matrix.rust }}
+        run: |
+          if [[ "$RUST_KIND" == msrv ]]; then
+            msrv=$(sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' Cargo.toml)
+            [[ "$msrv" =~ ^1\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::no rust-version in Cargo.toml"; exit 1; }
+            .github/scripts/rust-setup.sh "$msrv"
+          else
+            .github/scripts/rust-setup.sh "$RUST_STABLE"
+          fi
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          prefix-key: v0-rust-ubi10-features-${{ matrix.name }}
+      - name: Check or test this feature set
+        env:
+          FEATURE_JOB: ${{ matrix.name }}
+          FEATURE_WHAT: ${{ matrix.what }}
+        run: |
+          case "$FEATURE_JOB" in
+            *no-default*) flags=(--no-default-features) ;;
+            *all*) flags=(--all-features) ;;
+            *) echo "::error::unknown feature job"; exit 1 ;;
+          esac
+          # The command-line tool declares rust-version 1.85 (clap), so the minimum Rust leaves it out.
+          [[ "$FEATURE_JOB" == msrv-* ]] && flags+=(--exclude dsd2pcm-cli)
+          case "$FEATURE_WHAT" in
+            check)
+              cargo check --workspace --locked "${flags[@]}"
+              cargo build --workspace --locked --release "${flags[@]}"
+              ;;
+            test)
+              cargo test --workspace --lib --bins --locked "${flags[@]}"
+              ;;
+            *) echo "::error::unknown feature command"; exit 1 ;;
+          esac

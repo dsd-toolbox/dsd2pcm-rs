@@ -6,7 +6,7 @@
 //! and precise's cost relative to fast (time ratio). Pin it with `taskset` to time
 //! one kind of core; `DSD2PCM_SIMD` caps the SIMD level.
 
-use dsd2pcm::convert::dsd64_to_pcm;
+use dsd2pcm::convert::dsd_to_pcm;
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::io::{DsdRead, DsdWrite};
 use dsd2pcm::wav::{WavFormat, WavWriter};
@@ -76,7 +76,7 @@ fn main() {
                             rate.hz(),
                         )
                         .unwrap();
-                        dsd64_to_pcm(Box::new(r), &mut wav, &opts).unwrap();
+                        dsd_to_pcm(Box::new(r), &mut wav, &opts).unwrap();
                         wav.finish().unwrap();
                     })
                 };

@@ -56,6 +56,21 @@ commit "b"
 expect 1 "PRIVATE_NAMES in a file" PRIVATE_NAMES='dummyhost[0-9]+'
 expect 0 "the same file without PRIVATE_NAMES" PRIVATE_NAMES=
 
+# PRIVATE_NAMES_SKIP_DIRS: the list is not applied to those folders, the built-in patterns still are.
+repo
+mkdir "$work/r/.forgejo"
+echo 'dummyhost9 builds here' > "$work/r/.forgejo/p.txt"
+commit "pipeline file"
+expect 1 "PRIVATE_NAMES in a .forgejo file, no skip" PRIVATE_NAMES='dummyhost[0-9]+'
+expect 0 "PRIVATE_NAMES in a .forgejo file, folder skipped" PRIVATE_NAMES='dummyhost[0-9]+' PRIVATE_NAMES_SKIP_DIRS=.forgejo/
+echo "see 10.1.2.$((1 + 2))" > "$work/r/.forgejo/q.txt"
+commit "pipeline file with an address"
+expect 1 "built-in pattern in a skipped folder" PRIVATE_NAMES='dummyhost[0-9]+' PRIVATE_NAMES_SKIP_DIRS=.forgejo/
+rm "$work/r/.forgejo/q.txt"
+echo 'dummyhost9' > "$work/r/b.txt"
+commit "b"
+expect 1 "PRIVATE_NAMES in a file beside the skipped folder" PRIVATE_NAMES='dummyhost[0-9]+' PRIVATE_NAMES_SKIP_DIRS=.forgejo/
+
 # A hit among thousands of files, past the first (xargs would split such a list).
 repo
 mkdir "$work/r/many"
@@ -110,6 +125,21 @@ expect 1 "a private name beside a lab address" PRIVATE_NAMES='dummyhost[0-9]+'
 repo
 git -C "$work/r" -c user.email=dummyhost3@noreply.home.arpa commit -q --allow-empty -m lab
 expect 1 "a private name in the local part of a lab address" PRIVATE_NAMES='dummyhost[0-9]+'
+
+# Commit messages: checked only for the commits after BASE_SHA.
+repo
+base=$(git -C "$work/r" rev-parse HEAD)
+dom=home; dom="$dom.arpa"  # built at run time: the file itself must hold no internal name
+commit "Merge branch 'x' of ssh://nas.$dom:22/o/r into x"
+expect 0 "a private host in a message, no BASE_SHA (old history)"
+expect 1 "a private host in a message, BASE_SHA before it" BASE_SHA="$base"
+expect 0 "the same, BASE_SHA at it" BASE_SHA="$(git -C "$work/r" rev-parse HEAD)"
+repo
+base=$(git -C "$work/r" rev-parse HEAD)
+git -C "$work/r" commit -q --allow-empty -m "fix" -m "body names dummyhost5"
+expect 1 "PRIVATE_NAMES in a message body" BASE_SHA="$base" PRIVATE_NAMES='dummyhost[0-9]+'
+expect 0 "a clean message" BASE_SHA="$base"
+expect 2 "a well-formed BASE_SHA that is not in the clone" BASE_SHA=1234567890123456789012345678901234567890
 
 if [[ $failures -gt 0 ]]; then
     echo "::error::$failures check-private-names test(s) failed"

@@ -16,10 +16,20 @@ categories = ["multimedia::audio", "multimedia::encoding"]
 default = ["flac"]
 # FLAC input (claxon, pure Rust).
 flac = ["dep:claxon"]
+# FLAC output (libFLAC through libflac-sys: needs cmake and a C compiler to build).
+flac-encode = ["dep:libflac-sys"]
+
+[lints]
+workspace = true
 
 [dependencies]
 claxon = { version = "=0.4.3", optional = true }
+libflac-sys = { version = "=0.3.4", default-features = false, features = ["build-flac", "build-ogg"], optional = true }
+prodash.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
+prodash.workspace = true
 scarletbook-pcm = "=0.7.0"
 sha2 = "0.10"

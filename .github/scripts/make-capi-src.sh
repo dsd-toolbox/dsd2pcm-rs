@@ -1,13 +1,16 @@
 #!/bin/bash
 # The C library's source archive, libdsd2pcm-<version>-src.tar.gz (prefix
 # libdsd2pcm-<version>/), from a commit: dsd2pcm and dsd2pcm-capi as a workspace of their
-# own that builds with `cargo build --offline --locked`, with nothing from a registry
+# own that builds with `cargo build --offline --locked`, with nothing fetched from a registry
 # (docs/c-api.md, "Offline source build"). It holds:
 #   - crates/dsd2pcm and crates/dsd2pcm-capi: build.rs and src/ only (no tests, benches,
 #     examples or fuzz targets), byte for byte from the commit;
-#   - Cargo.toml (both crates' and the workspace's) and Cargo.lock, written by
-#     capi-src-manifests.py from the commit's manifests: without the `flac` feature, its
-#     optional claxon and the dev-dependencies, which Cargo would otherwise look up;
+#   - Cargo.toml (both crates' and the workspace's), written by capi-src-manifests.py from
+#     the commit's manifests: without the `flac` feature, its optional claxon and the
+#     dev-dependencies, which Cargo would otherwise look up;
+#   - Cargo.lock (the commit's, cut to what the two crates need by `cargo vendor`), vendor/
+#     (the sources of those registry crates, from `cargo vendor`) and .cargo/config.toml
+#     (the registry replaced by vendor/); this step needs the registry, the build does not;
 #   - include/dsd2pcm.h, examples/minimal.c, LICENSE-MIT, LICENSE-APACHE, NOTICE and a
 #     README.md.
 # Deterministic: the commit's files (git archive), entries sorted by name, every time the
@@ -29,7 +32,7 @@ tar --version 2>/dev/null | grep -q 'GNU tar' || { echo "make-capi-src.sh: needs
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/git" "$work/manifests"
-git archive --format=tar "$commit" -- Cargo.toml LICENSE-MIT LICENSE-APACHE NOTICE \
+git archive --format=tar "$commit" -- Cargo.toml Cargo.lock LICENSE-MIT LICENSE-APACHE NOTICE \
     crates/dsd2pcm/Cargo.toml crates/dsd2pcm/src \
     crates/dsd2pcm-capi/Cargo.toml crates/dsd2pcm-capi/build.rs crates/dsd2pcm-capi/src \
     crates/dsd2pcm-capi/include/dsd2pcm.h crates/dsd2pcm-capi/tests/minimal.c |
@@ -44,7 +47,18 @@ for c in dsd2pcm dsd2pcm-capi; do
     cp "$work/manifests/crates/$c/Cargo.toml" "$d/crates/$c/Cargo.toml"
 done
 cp "$work/git/crates/dsd2pcm-capi/build.rs" "$d/crates/dsd2pcm-capi/"
-cp "$work/manifests/Cargo.toml" "$work/manifests/Cargo.lock" "$d/"
+cp "$work/manifests/Cargo.toml" "$work/git/Cargo.lock" "$d/"
+# Cut the lock file to the two crates' dependencies and copy their sources: the lock file
+# keeps the commit's versions and checksums; only the entries nothing needs are dropped.
+(cd "$d" && cargo vendor --quiet vendor > /dev/null)
+mkdir "$d/.cargo"
+cat > "$d/.cargo/config.toml" <<'CFG'
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+CFG
 cp "$work/git/LICENSE-MIT" "$work/git/LICENSE-APACHE" "$work/git/NOTICE" "$d/"
 cp "$work/git/crates/dsd2pcm-capi/include/dsd2pcm.h" "$d/include/"
 cp "$work/git/crates/dsd2pcm-capi/tests/minimal.c" "$d/examples/"
@@ -53,12 +67,13 @@ cat > "$d/README.md" <<EOF
 
 The source of dsd2pcm's C library (ABI version 1) at version $version, for building it with
 no network: the crates \`dsd2pcm\` and \`dsd2pcm-capi\` of
-https://github.com/dsd-toolbox/dsd2pcm-rs as a workspace of their own, with no dependencies
-outside it. Commit $commit.
+https://github.com/dsd-toolbox/dsd2pcm-rs as a workspace of their own, with the sources of
+their dependencies in \`vendor/\` (\`.cargo/config.toml\` points Cargo at them). Commit $commit.
 
 Only the manifests differ from that commit. This workspace has the two crates only; their
-tests, benchmarks and examples are left out; and \`dsd2pcm\` has no \`flac\` feature, no
-claxon and no dev-dependencies, so \`Cargo.lock\` lists the two crates alone. The C library is
+tests, benchmarks and examples are left out; and \`dsd2pcm\` has no \`flac\` or \`flac-encode\` feature, no
+claxon, no libflac-sys and no dev-dependencies, so \`Cargo.lock\` and \`vendor/\` hold only what the two
+crates need. The C library is
 built without \`flac\` in every case, so it is the same library.
 \`.github/scripts/capi-src-manifests.py\` in the repository writes the manifests.
 

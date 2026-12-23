@@ -60,6 +60,25 @@ template <typename T> static inline T dsd2pcm_init_() {
 // was. (Since 0.2.0.)
 #define DSD2PCM_E_EXISTS 9
 
+// Not an error: the conversion finished and the output file is written, but the input was
+// damaged and `dsd2pcm_file_options.salvage` was set. The report is filled in
+// (`gap_count`, `gap_samples`) and `dsd2pcm_last_error` lists the gaps. Returned only with
+// `salvage` set. (Since 0.3.0.)
+#define DSD2PCM_SALVAGED 10
+
+// The setting asks for a feature this build of the library does not have: today
+// `DSD2PCM_OUTPUT_FLAC` in a library built without the `flac-encode` feature. Nothing was
+// written. (Since 0.3.1.)
+#define DSD2PCM_E_NOT_BUILT 11
+
+// Output file format: 24-bit WAV (the default, and the value of a zero field).
+#define DSD2PCM_OUTPUT_WAV 0
+
+// Output file format: 24-bit FLAC, with the channel mask. Needs a library built with the
+// `flac-encode` feature; without it `dsd2pcm_convert_file` returns `DSD2PCM_E_NOT_BUILT`.
+// (Since 0.3.1.)
+#define DSD2PCM_OUTPUT_FLAC 1
+
 // Output layout: packed 3-byte little-endian samples (24-bit WAV and FLAC).
 #define DSD2PCM_FORMAT_S24LE 0
 
@@ -147,6 +166,17 @@ typedef struct dsd2pcm_file_options {
   // during the conversion. Other values are reserved. Appended in 0.2.0: a caller built
   // against an older header passes the 0.1.0 size, and this reads as 0.
   uint32_t no_clobber;
+  // Reserved: ignored (it is padding of the 0.2.0 layout, which callers need not zero).
+  uint32_t reserved;
+  // 0: damaged DSF or DFF input is refused, as before. 1: salvage mode: convert what can
+  // be read (a file that ends early up to its last complete block; an unreadable stretch
+  // as silence of the same length) and return `DSD2PCM_SALVAGED` instead of
+  // `DSD2PCM_OK` when there was damage. Other values are reserved. Appended in 0.3.0.
+  uint32_t salvage;
+  // `DSD2PCM_OUTPUT_*`: the file format of the output, 0 (WAV) by default. Other values
+  // are refused with `DSD2PCM_E_INVALID_ARGUMENT`. Appended in 0.3.1: a caller built
+  // against an older header does not set it and gets WAV.
+  uint32_t output_format;
 } dsd2pcm_file_options;
 
 // What `dsd2pcm_convert_file` did; written on success only. Start from
@@ -170,6 +200,11 @@ typedef struct dsd2pcm_file_report {
   uint64_t clipped[DSD2PCM_MAX_CHANNELS];
   // Sum of `clipped`.
   uint64_t clipped_total;
+  // The number of damaged stretches of the input that salvage mode found (0 when the
+  // input was intact or `salvage` was not set). Appended in 0.3.0.
+  uint64_t gap_count;
+  // The input samples per channel in those stretches. Appended in 0.3.0.
+  uint64_t gap_samples;
 } dsd2pcm_file_report;
 
 // Settings for `dsd2pcm_frames_new`. Start from `DSD2PCM_FRAMES_CONFIG_INIT` and set
@@ -259,7 +294,7 @@ const char *dsd2pcm_last_error(void);
 uint32_t dsd2pcm_abi_version(void);
 
 // The SIMD level the library's kernels use now, as a static NUL-terminated ASCII string:
-// "generic", "sse2", "avx2" or "avx2fma" (the words the environment variable `DSD2PCM_SIMD`
+// "generic", "sse2", "avx2", "avx2fma" or "neon" (the words the environment variable `DSD2PCM_SIMD`
 // takes, which caps it). Never NULL; valid for the life of the process; do not free it. Every
 // level gives the same output bytes: the name is for logs and bug reports. Later versions may
 // return other names. (Since 0.2.1.)
@@ -268,8 +303,8 @@ const char *dsd2pcm_simd_level(void);
 // A short static name for a status code, such as "invalid argument".
 const char *dsd2pcm_status_str(int status);
 
-// Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter at
-// the standard and low cutoffs) to a 24-bit WAV file.
+// Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a
+// 24-bit WAV file.
 //
 // `input_path` and `output_path` are NUL-terminated paths: on Unix raw bytes (any encoding
 // the file system accepts), elsewhere UTF-8. The WAV is written to a temporary file in the
@@ -291,6 +326,21 @@ int dsd2pcm_convert_file(const char *input_path,
                          const char *output_path,
                          const struct dsd2pcm_file_options *options,
                          struct dsd2pcm_file_report *report);
+
+#if defined(_WIN32)
+// The wide-character variant of `dsd2pcm_convert_file`, Windows only: `input_path` and
+// `output_path` are NUL-terminated UTF-16 strings (`wchar_t` on Windows), so a path with
+// characters outside the active code page can be passed. Everything else is as for
+// `dsd2pcm_convert_file`. (Since 0.3.1.)
+//
+// # Safety
+// `input_path` and `output_path` are NULL or NUL-terminated UTF-16 strings; the rest as
+// for `dsd2pcm_convert_file`.
+int dsd2pcm_convert_file_w(const wchar_t *input_path,
+                           const wchar_t *output_path,
+                           const struct dsd2pcm_file_options *options,
+                           struct dsd2pcm_file_report *report);
+#endif
 
 // Creates a frame-run converter for `config` and stores it in `*out` (NULL on failure).
 // Free it with `dsd2pcm_frames_free`.

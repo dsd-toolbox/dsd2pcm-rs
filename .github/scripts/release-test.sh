@@ -10,7 +10,8 @@
 #                         container, run under qemu-user
 #   fuzz SECONDS          3: every fuzz target for SECONDS, all targets at once, one process each
 #   soak SECONDS          4: the leak soak (tests/soak.rs) for SECONDS
-#   miri                  5: Miri on the C interface and the core crate
+#   miri [PART]           5: Miri on the C interface and the core crate; PART (capi:K/N, lib:K/N, containers:K/N,
+#                         flac, frames, flac-frames) runs one part, so the gate can run the parts as jobs; no PART: all
 #   corpus LIST WORKDIR   6: the real-file corpus (LIST: one input path per line)
 #   capi                  7: the C interface under ASan, LSan and UBSan
 #   quickstart            8: the README's Quick start in a fresh Fedora container, with the
@@ -186,17 +187,24 @@ soak)
     seconds=${1:?soak SECONDS}
     rc=0
     DSD2PCM_SOAK_SECONDS=$seconds CARGO_TARGET_DIR=target/rtp-soak capped \
-        cargo test --release --locked -p dsd2pcm --test soak -- --ignored --nocapture || rc=1
+        cargo test --release --locked -p dsd2pcm --features flac-encode --test soak -- --ignored --nocapture || rc=1
     verdict $rc
     ;;
 miri)
     rc=0
+    part=${1:-all}
     export RUSTUP_TOOLCHAIN=$nightly CARGO_TARGET_DIR=target/rtp-miri
     # The generic kernels, as sanitizers.yml and miri-core.sh run them (Miri runs no SIMD):
     # without them the C interface's tests run the SSE2 kernels under Miri, not the generic ones.
-    capped env DSD2PCM_SIMD=generic MIRIFLAGS=-Zmiri-env-forward=DSD2PCM_SIMD \
-        cargo miri test --locked -p dsd2pcm-capi || rc=1
-    capped .github/scripts/miri-core.sh || rc=1
+    if [[ $part == all || $part == capi ]]; then
+        capped env DSD2PCM_SIMD=generic MIRIFLAGS=-Zmiri-env-forward=DSD2PCM_SIMD \
+            cargo miri test --locked -p dsd2pcm-capi || rc=1
+    fi
+    if [[ $part == all ]]; then
+        capped .github/scripts/miri-core.sh || rc=1
+    elif [[ $part != capi ]]; then
+        capped .github/scripts/miri-core.sh "$part" || rc=1
+    fi
     verdict $rc
     ;;
 capi)
@@ -396,9 +404,9 @@ EOF
     interrupt INT "$d/new2.wav" twice
     left=$(find "$d" -name '.*.tmp' -printf '%f ')
     echo "after two SIGINTs: ${left:-no temporary file}"
-    check "two SIGINTs: exit 130 at once, no output file; any leftover is .dsd2pcm-PID-N.tmp" '[[ $alive == yes && $st -eq 130 && $waited -lt 2000 && ! -e "$d/new2.wav" ]] && [[ -z "$left" || "$left" =~ ^\.dsd2pcm-[0-9]+-[0-9]+\.tmp\ $ ]]'
+    check "two SIGINTs: exit 130 at once, no output file; any leftover is .dsd2pcm-XXXXXX.tmp" '[[ $alive == yes && $st -eq 130 && $waited -lt 2000 && ! -e "$d/new2.wav" ]] && [[ -z "$left" || "$left" =~ ^\.dsd2pcm-[A-Za-z0-9]+\.tmp\ $ ]]'
     find "$d" -name '.*.tmp' -delete
-    # SIGKILL cannot be caught: at most a hidden .dsd2pcm-PID-N.tmp remains (documented).
+    # SIGKILL cannot be caught: at most a hidden .dsd2pcm-XXXXXX.tmp remains (documented).
     "$tool" "$big" "$d/killed.wav" --rate 352800 --single-thread 2>/dev/null &
     pid=$!
     sleep 1
@@ -406,7 +414,7 @@ EOF
     wait "$pid" 2>/dev/null || true
     left=$(find "$d" -name '.*.tmp' -printf '%f ')
     echo "after SIGKILL: ${left:-no temporary file}"
-    check "SIGKILL: no output file; any leftover is named .dsd2pcm-PID-N.tmp" '[[ ! -e "$d/killed.wav" ]] && [[ -z "$left" || "$left" =~ ^\.dsd2pcm-[0-9]+-[0-9]+\.tmp\ $ ]]'
+    check "SIGKILL: no output file; any leftover is named .dsd2pcm-XXXXXX.tmp" '[[ ! -e "$d/killed.wav" ]] && [[ -z "$left" || "$left" =~ ^\.dsd2pcm-[A-Za-z0-9]+\.tmp\ $ ]]'
     find "$d" -name '.*.tmp' -delete
     # 3b. Output targets that are not regular writable files are refused up front.
     mkdir "$d/sub"

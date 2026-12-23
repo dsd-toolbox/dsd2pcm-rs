@@ -157,7 +157,8 @@ int main(int argc, char **argv) {
         const char *simd = dsd2pcm_simd_level();
         CHECK(simd != NULL);
         CHECK(simd != NULL && (strcmp(simd, "generic") == 0 || strcmp(simd, "sse2") == 0 ||
-                               strcmp(simd, "avx2") == 0 || strcmp(simd, "avx2fma") == 0));
+                               strcmp(simd, "avx2") == 0 || strcmp(simd, "avx2fma") == 0 ||
+                               strcmp(simd, "neon") == 0));
         CHECK(dsd2pcm_simd_level() == simd);
         printf("SIMD level: %s\n", simd);
     }

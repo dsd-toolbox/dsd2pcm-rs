@@ -12,7 +12,7 @@
 //! Each iteration converts one pseudo-random area with one setting of the cycle below (every rate, cutoff, filter and
 //! channel count, invalid combinations included as error paths): with a reused and a fresh
 //! `frames::Converter` (contiguous and per-frame buffers, a whole run and frame by frame),
-//! as an in-memory DSF or DFF file through `dsd64_to_pcm` (threaded and on one thread, now
+//! as an in-memory DSF or DFF file through `dsd_to_pcm` (threaded and on one thread, now
 //! and then cancelled from the progress hook), reads the WAV back, reads a FLAC file, feeds
 //! the readers truncated files, and every tenth iteration converts a file on disk with
 //! `convert_file_with`. The outputs of the paths are compared with each other.
@@ -29,7 +29,10 @@
 //!
 //! and on Linux, from `/proc/self`:
 //! - the resident set size's (`VmRSS`) median in the late window is within 25 % or 64 MiB
-//!   plus 2 MiB per worker thread (whichever is larger) of its median in the plateau;
+//!   plus 2 MiB per worker thread (whichever is larger) of its median in the plateau. It is
+//!   read after `malloc_trim(0)` (glibc only): glibc keeps freed memory in per-thread arenas
+//!   and returns it late, which on many cores looked like growth while the live heap was
+//!   flat. The reading before the trim is printed too, not judged;
 //! - the thread count is back at its value from before the run after every threaded
 //!   conversion.
 //!
@@ -38,7 +41,9 @@
 //! checking. `soak_catches_a_leak` puts leaks in on purpose and checks that each check
 //! catches its own.
 
-use dsd2pcm::convert::{dsd64_to_pcm, dsd64_to_pcm_with};
+#![allow(unsafe_code)]
+
+use dsd2pcm::convert::{dsd_to_pcm, dsd_to_pcm_with};
 use dsd2pcm::dff::{DffReader, DffWriter};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::frames::{
@@ -50,7 +55,8 @@ use dsd2pcm::{convert_file_with, Cutoff, Error, Filter, PcmOptions, PcmRate, Thr
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::ops::ControlFlow;
+mod common;
+use common::Probe;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -60,12 +66,30 @@ struct Counting;
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 
+thread_local! {
+    /// The same count for this thread's own calls (allocations less frees it made), which
+    /// no other thread's allocations disturb: `kept_call` reads it. Const-initialised and
+    /// without a destructor, so the allocator may use it.
+    static MINE: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+
+fn add(n: usize) {
+    LIVE.fetch_add(n, Ordering::Relaxed);
+    MINE.with(|m| m.set(m.get() + n as isize));
+}
+
+fn sub(n: usize) {
+    LIVE.fetch_sub(n, Ordering::Relaxed);
+    MINE.with(|m| m.set(m.get() - n as isize));
+}
+
+// SAFETY: every method forwards to the system allocator with the caller's arguments.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         // SAFETY: the caller's contract for `alloc`, passed on unchanged.
         let p = unsafe { System.alloc(l) };
         if !p.is_null() {
-            LIVE.fetch_add(l.size(), Ordering::Relaxed);
+            add(l.size());
         }
         p
     }
@@ -73,12 +97,12 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: as for `alloc`.
         let p = unsafe { System.alloc_zeroed(l) };
         if !p.is_null() {
-            LIVE.fetch_add(l.size(), Ordering::Relaxed);
+            add(l.size());
         }
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+        sub(l.size());
         // SAFETY: `p` and `l` come from this allocator, per the caller's contract.
         unsafe { System.dealloc(p, l) }
     }
@@ -86,8 +110,8 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller's contract for `realloc`, passed on unchanged.
         let q = unsafe { System.realloc(p, l, n) };
         if !q.is_null() {
-            LIVE.fetch_add(n, Ordering::Relaxed);
-            LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+            add(n);
+            sub(l.size());
         }
         q
     }
@@ -210,6 +234,22 @@ fn rss_kib() -> Option<u64> {
     line.split_whitespace().nth(1)?.parse().ok()
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+extern "C" {
+    fn malloc_trim(pad: usize) -> i32;
+}
+
+/// Gives the memory glibc holds free (in its per-thread arenas too) back to the system, so
+/// the resident set measures what the process keeps and not what the allocator has not yet
+/// returned. A leak is still seen: leaked memory is not free. Elsewhere it does nothing.
+fn trim_free_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: `malloc_trim` takes no pointer and may be called at any time.
+    unsafe {
+        malloc_trim(0);
+    }
+}
+
 /// Threads of this process, on Linux, without the harness's threads of the OTHER soak test.
 /// The harness runs each test on a thread named after it and starts them in its own time: the
 /// other test's thread can appear (or end) between a baseline and a later count, which is no
@@ -270,16 +310,19 @@ fn thread_count_sees_a_worker() {
 /// The names of this file's tests: the harness's threads for them.
 const TEST_NAMES: [&str; 2] = ["soak", "soak_catches_a_leak"];
 
-/// Waits up to a second for the thread count to fall back to `base`: a joined thread can
-/// stay listed for a moment after `join` returns. Returns the last count.
+/// Waits up to `SETTLE_SECS` seconds for the thread count to fall back to `base`: a joined
+/// thread can stay listed for a moment after `join` returns, and longer on a loaded runner
+/// (a one-second wait failed once at iteration 497). A thread that really leaks never goes
+/// away, so the wait costs nothing but the failing case. Returns the last count.
 fn threads_settle(base: usize) -> usize {
+    const SETTLE_SECS: u64 = 10;
     let t0 = Instant::now();
     loop {
         let n = threads().unwrap_or(base);
-        if n <= base || t0.elapsed().as_secs() >= 1 {
+        if n <= base || t0.elapsed().as_secs() >= SETTLE_SECS {
             return n;
         }
-        std::thread::yield_now();
+        std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }
 
@@ -290,7 +333,7 @@ fn read_pcm(r: &mut dyn PcmRead, max: usize) -> dsd2pcm::Result<Vec<Vec<f64>>> {
     Ok(out)
 }
 
-/// One whole-file conversion through `dsd64_to_pcm`: the WAV file's bytes.
+/// One whole-file conversion through `dsd_to_pcm`: the WAV file's bytes.
 fn whole_file(
     reader: Box<dyn DsdRead + Send>,
     ch: u16,
@@ -299,17 +342,11 @@ fn whole_file(
 ) -> dsd2pcm::Result<Vec<u8>> {
     let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, ch, opts.rate.hz())?;
     match cancel_after {
-        None => dsd64_to_pcm(reader, &mut w, opts)?,
+        None => dsd_to_pcm(reader, &mut w, opts)?,
         Some(n) => {
-            let mut calls = 0;
-            dsd64_to_pcm_with(reader, &mut w, opts, &mut |_| {
-                calls += 1;
-                if calls > n {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            })?
+            let mut probe = Probe::cancelling(n);
+            let flag = probe.flag();
+            dsd_to_pcm_with(reader, &mut w, opts, &mut probe, &flag)?
         }
     };
     w.finish()?;
@@ -342,18 +379,81 @@ struct Leak {
 }
 
 /// One call of a kept converter, its growth (bytes it left allocated) added to `st`. Only
-/// this thread runs: a frames converter starts no threads.
+/// this thread's allocations count: a frames converter starts no threads.
 fn kept_call<R>(st: &mut Stats, leak: Leak, held: &mut Vec<Vec<u8>>, f: impl FnOnce() -> R) -> R {
-    let before = LIVE.load(Ordering::Relaxed);
+    // This thread's own count, not the global one: a worker thread of an earlier iteration
+    // still winding down, or any other thread, would otherwise show up as this call's growth.
+    let before = MINE.with(|m| m.get());
     let r = f();
     if leak.per_kept_call > 0 {
         held.push(vec![1u8; leak.per_kept_call]);
     }
-    let grew = LIVE.load(Ordering::Relaxed) as isize - before as isize;
+    let grew = MINE.with(|m| m.get()) - before;
     st.kept_bytes += grew;
     st.kept_growths += u64::from(grew > 0);
     st.kept_calls += 1;
     r
+}
+
+/// One FLAC writer round trip of iteration `i`: a depth, channel count (1 to 6, which the
+/// reader takes), write size and compression level taken from `i` and the generator.
+#[cfg(all(feature = "flac", feature = "flac-encode"))]
+fn flac_write_round(i: usize, rng: &mut Rng, tmp: &std::path::Path) {
+    use dsd2pcm::flac::FlacReader;
+    use dsd2pcm::flac_write::{create_flac_file, FlacBits, FlacOptions, FlacWriter};
+    let (bits, b) = if i % 2 == 0 {
+        (24u32, FlacBits::B24)
+    } else {
+        (16, FlacBits::B16)
+    };
+    let ch = 1 + (i / 2) % 6;
+    let frames = 1 + rng.below(20_000);
+    let half = 1i64 << (bits - 1);
+    let samples: Vec<i32> = (0..frames * ch)
+        .map(|k| match (k / ch / 1500) % 4 {
+            3 => 0,
+            _ => ((rng.next() >> 20) as i64 % (2 * half) - half) as i32,
+        })
+        .collect();
+    // `FlacOptions` is non-exhaustive: an integration test sets the fields on the default.
+    let mut opts = FlacOptions::default();
+    opts.compression = (i % 9) as u8;
+    let piece = (1 + rng.below(5000)) * ch;
+    fn put<W: std::io::Write + std::io::Seek>(
+        w: &mut FlacWriter<W>,
+        samples: &[i32],
+        piece: usize,
+    ) -> dsd2pcm::Result<()> {
+        for p in samples.chunks(piece) {
+            w.write_i32(p)?;
+        }
+        Ok(())
+    }
+    let bytes = if i % 10 == 3 {
+        let out = tmp.join("out.flac");
+        create_flac_file(&out, false, b, ch as u16, 48_000, &opts, |w| {
+            put(w, &samples, piece)
+        })
+        .unwrap();
+        std::fs::read(&out).unwrap()
+    } else {
+        let mut w =
+            FlacWriter::with_options(Cursor::new(Vec::new()), b, ch as u16, 48_000, &opts).unwrap();
+        put(&mut w, &samples, piece).unwrap();
+        w.finish().unwrap();
+        w.into_inner().into_inner()
+    };
+    let mut r = FlacReader::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(r.info().frames, frames as u64);
+    let back = read_pcm(&mut r, 1 + rng.below(9000)).unwrap();
+    let scale = half as f64;
+    for (c, plane) in back.iter().enumerate() {
+        assert_eq!(plane.len(), frames);
+        assert!(plane
+            .iter()
+            .enumerate()
+            .all(|(f, &x)| (x * scale).round() as i32 == samples[f * ch + c]));
+    }
 }
 
 /// One iteration of the cycle.
@@ -533,18 +633,22 @@ fn iteration(
         }
     }
 
+    // The FLAC writer (feature `flac-encode`): random PCM of a random size through
+    // `FlacWriter` and back through `FlacReader`; every tenth iteration through
+    // `create_flac_file` on disk. libFLAC allocates with C `malloc`, which the live-heap
+    // count does not see: the resident-set check judges it.
+    #[cfg(all(feature = "flac", feature = "flac-encode"))]
+    flac_write_round(i, rng, tmp);
+
     // A file on disk now and then, with a progress hook.
     if i % 10 == 7 {
         let (inp, out) = (tmp.join("in.dsf"), tmp.join("out.wav"));
         std::fs::write(&inp, dsf(&data)).unwrap();
         opts.threads = Threads::All;
-        let mut calls = 0u32;
-        let rep = convert_file_with(&inp, &out, &opts, &mut |_| {
-            calls += 1;
-            ControlFlow::Continue(())
-        })
-        .unwrap();
-        assert!(calls >= 2);
+        let mut probe = Probe::new();
+        let flag = probe.flag();
+        let rep = convert_file_with(&inp, &out, &opts, &mut probe, &flag).unwrap();
+        assert!(probe.seen().len() >= 2);
         assert_eq!(rep.out_samples, (frames * spf) as u64);
         let wav = std::fs::read(&out).unwrap();
         assert!(wav_data(&wav) == &whole[..]);
@@ -579,6 +683,8 @@ struct Measured {
     kept_calls: Vec<u64>,
     /// `VmRSS`, KiB, where `/proc/self/status` exists.
     rss: Option<Vec<u64>>,
+    /// The same before `trim_free_memory`: printed, not judged.
+    rss_raw: Option<Vec<u64>>,
     /// Worker threads of a threaded conversion.
     workers: usize,
 }
@@ -603,6 +709,7 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
     // Written before the run (not zero, which the allocator can hand out as untouched
     // pages), so their pages do not add to the resident set on the way.
     let mut rss = vec![u64::MAX; max_iterations];
+    let mut rss_raw = vec![u64::MAX; max_iterations];
     let mut heap = vec![usize::MAX; max_iterations];
     let mut kept_bytes = vec![isize::MAX; max_iterations];
     let mut kept_growths = vec![u64::MAX; max_iterations];
@@ -624,6 +731,8 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
             leak,
             &mut held,
         );
+        rss_raw[i] = rss_kib().unwrap_or(0);
+        trim_free_memory();
         rss[i] = rss_kib().unwrap_or(0);
         heap[i] = (LIVE.load(Ordering::Relaxed) as isize - st.kept_bytes) as usize;
         kept_bytes[i] = st.kept_bytes;
@@ -656,6 +765,7 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
     kept_growths.truncate(iterations);
     kept_calls.truncate(iterations);
     rss.truncate(iterations);
+    rss_raw.truncate(iterations);
     Measured {
         iterations,
         heap,
@@ -663,6 +773,7 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
         kept_growths,
         kept_calls,
         rss: have_rss.then_some(rss),
+        rss_raw: have_rss.then_some(rss_raw),
         workers,
     }
 }
@@ -710,10 +821,14 @@ fn judge(name: &str, m: &Measured) -> Option<Verdicts> {
         "{name}: kept converters' growth KiB at each tenth: {}",
         deciles(&|i| (m.kept_bytes[i] / 1024) as u64)
     );
-    if let Some(rss) = &m.rss {
+    if let (Some(rss), Some(raw)) = (&m.rss, &m.rss_raw) {
         println!(
-            "{name}: RSS MiB at each tenth: {}",
+            "{name}: RSS MiB at each tenth, after trimming free memory: {}",
             deciles(&|i| rss[i] / 1024)
+        );
+        println!(
+            "{name}: RSS MiB at each tenth, before trimming (not judged): {}",
+            deciles(&|i| raw[i] / 1024)
         );
     }
     if n < MIN_JUDGED {

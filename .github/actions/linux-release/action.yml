@@ -1,0 +1,157 @@
+# The steps of one Linux release binary (.github/workflows/release.yml, jobs `linux` and
+# `linux-arm`): build, test and pack the command-line tool and the C library for one target, check
+# the packed files, upload them as the artifact bin-<name>. The job holds the checkout and the
+# environment (VERSION, NAME, ARCH, TARGET, ZIG_TARGET, LIBC, the pinned tool versions, RUSTFLAGS
+# inputs, SHSTK and ARTIFACT, the artifact's name); the two jobs differ in the targets they build and in what waits for them.
+name: Linux release binary
+description: Build, test, pack and upload one Linux release binary and C library
+
+runs:
+  using: composite
+  steps:
+    - name: Rust, zig and cargo-zigbuild
+      shell: bash
+      run: |
+        rustup toolchain install "$RUST_STABLE" --profile minimal --target "$TARGET"
+        rustup default "$RUST_STABLE"
+        zig="zig-$ARCH-linux-$ZIG_VERSION"
+        curl -sSfL --proto =https --tlsv1.2 -o "$RUNNER_TEMP/$zig.tar.xz" \
+          "https://ziglang.org/download/$ZIG_VERSION/$zig.tar.xz"
+        echo "$ZIG_SHA256  $RUNNER_TEMP/$zig.tar.xz" | sha256sum -c
+        tar -C "$RUNNER_TEMP" -xJf "$RUNNER_TEMP/$zig.tar.xz"
+        # Later steps read $RUNNER_TEMP/release.env (no GITHUB_PATH / GITHUB_ENV in a composite action, zizmor github-env).
+        printf 'export PATH=%q:"$PATH"\n' "$RUNNER_TEMP/$zig" >> "$RUNNER_TEMP/release.env"
+        cargo install --locked cargo-zigbuild --version "$CARGO_ZIGBUILD_VERSION"
+        # The runner's paths are left out of the binary.
+        printf 'export RUSTFLAGS=%q\n' "$MATRIX_RUSTFLAGS --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/dsd2pcm" >> "$RUNNER_TEMP/release.env"
+    - name: The 32-bit C libraries, to run the i686 tests
+      if: env.TARGET == 'i686-unknown-linux-gnu'
+      shell: bash
+      run: |
+        . "$RUNNER_TEMP/release.env"
+        sudo apt-get update -q
+        sudo apt-get install -y -q --no-install-recommends gcc-multilib
+    - name: Build and test, linked against glibc 2.17 (or musl)
+      shell: bash
+      run: |
+        . "$RUNNER_TEMP/release.env"
+        zig version
+        cargo zigbuild --release --locked -p dsd2pcm-cli --target "$ZIG_TARGET"
+        cargo-zigbuild test --release --locked --workspace --target "$ZIG_TARGET"
+    # The C library (shared, SONAME libdsd2pcm.so.1 from its build.rs, and static), and the
+    # system libraries the static one needs, for the pkg-config file.
+    - name: The C library, linked against glibc 2.17 (or musl)
+      env:
+        CARGO_TERM_COLOR: never  # rustc's notes plain: the library list goes into dsd2pcm.pc
+      shell: bash
+      run: |
+        . "$RUNNER_TEMP/release.env"
+        RUSTFLAGS="$RUSTFLAGS $CAPI_RUSTFLAGS" cargo-zigbuild rustc --release --locked -p dsd2pcm-capi --lib \
+          --target "$ZIG_TARGET" -- --print native-static-libs 2>&1 | tee "$RUNNER_TEMP/capi.log"
+        sed -e 's/\x1b\[[0-9;]*m//g' -n -e 's/.*native-static-libs: //p' "$RUNNER_TEMP/capi.log" | tail -n 1 > "$RUNNER_TEMP/static-libs"
+        cat "$RUNNER_TEMP/static-libs"
+        ls -l "target/$TARGET/release/libdsd2pcm.so" "target/$TARGET/release/libdsd2pcm.a"
+    # Intel CET (x86_64): the static library's objects marked SHSTK; with glibc the shared
+    # library is then linked again from them, so that it carries the mark too.
+    - name: The C library marked for the CET shadow stack
+      if: env.SHSTK == 'true'
+      shell: bash
+      run: |
+        . "$RUNNER_TEMP/release.env"
+        python3 -I .github/scripts/clib-shstk.py "target/$TARGET/release/libdsd2pcm.a"
+    - name: glibc 2.17 or later (or musl), stripped
+      shell: bash
+      run: |
+        . "$RUNNER_TEMP/release.env"
+        for bin in "target/$TARGET/release/dsd2pcm" "target/$TARGET/release/libdsd2pcm.so"; do
+          file "$bin"
+          readelf -d "$bin" | grep -E 'NEEDED|SONAME' || true
+          if [[ "$LIBC" == musl ]]; then
+            # The tool is static; the shared library needs musl's libc only.
+            if [[ "$bin" == */dsd2pcm ]]; then
+              readelf -d "$bin" | grep NEEDED > /dev/null && { echo "::error::$bin is not static"; exit 1; }
+            else
+              needed=$(readelf -d "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | tr '\n' ' ')
+              [[ "$needed" == "libc.so " ]] || { echo "::error::$bin needs $needed"; exit 1; }
+            fi
+          else
+            max=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+            echo "newest glibc symbol version: $max"
+            if [[ "$(printf '%s\n' "$max" "$GLIBC_MAX" | sort -V | tail -n 1)" != "$GLIBC_MAX" ]]; then
+              echo "::error::$bin needs glibc $max, newer than $GLIBC_MAX"; exit 1
+            fi
+          fi
+          # grep without -q: under pipefail, grep -q exits at the first match, the writer
+          # can die of SIGPIPE and the pipeline then fails although it matched (here: a
+          # binary with a symbol table would pass as stripped). grep reads all its input.
+          if readelf -S "$bin" | grep '\.symtab' > /dev/null; then
+            echo "::error::$bin is not stripped"; exit 1
+          fi
+        done
+    - name: Package
+      shell: bash
+      run: |
+        . "$RUNNER_TEMP/release.env"
+        pkg="dsd2pcm-$VERSION-$NAME"
+        mkdir -p "dist/$pkg"
+        install -m 0755 "target/$TARGET/release/dsd2pcm" "dist/$pkg/dsd2pcm"
+        install -m 0644 README.md LICENSE-MIT LICENSE-APACHE NOTICE "dist/$pkg/"
+        # The C library's archive (.github/scripts/stage-capi.sh).
+        cpkg=$(.github/scripts/stage-capi.sh "$VERSION" "$NAME" "$TARGET" "target/$TARGET/release" dist "$(cat "$RUNNER_TEMP/static-libs")")
+        # Reproducible: fixed order, owner and times (the commit's), no gzip timestamp.
+        mtime=$(git log -1 --format=%ct)
+        for p in "$pkg" "$cpkg"; do
+          tar -C dist --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" \
+            -cf - "$p" | gzip -n -9 > "dist/$p.tar.gz"
+          rm -rf "dist/$p"
+          (cd dist && sha256sum "$p.tar.gz" > "$p.tar.gz.sha256" && cat "$p.tar.gz.sha256")
+        done
+        printf 'export PKG=%q CPKG=%q\n' "$pkg" "$cpkg" >> "$RUNNER_TEMP/release.env"
+    - name: The packed binary converts the test file
+      shell: bash
+      run: |
+        . "$RUNNER_TEMP/release.env"
+        mkdir -p "$RUNNER_TEMP/check"
+        tar -C "$RUNNER_TEMP/check" -xzf "dist/$PKG.tar.gz"
+        python3 -I .github/scripts/make-test-dsf.py "$RUNNER_TEMP/test.dsf"
+        "$RUNNER_TEMP/check/$PKG/dsd2pcm" "$RUNNER_TEMP/test.dsf" "$RUNNER_TEMP/test.wav"
+        (cd "$RUNNER_TEMP" && sha256sum test.wav) | tee "dist/smoke-$NAME.sha256"
+    - name: The packed C library builds and runs a C program (pkg-config, SONAME)
+      env:
+        CC: ${{ env.TARGET == 'i686-unknown-linux-gnu' && 'gcc -m32' || 'gcc' }}
+      shell: bash
+      run: |
+        . "$RUNNER_TEMP/release.env"
+        tar -C "$RUNNER_TEMP/check" -xzf "dist/$CPKG.tar.gz"
+        ls -lR "$RUNNER_TEMP/check/$CPKG"
+        if [[ "$LIBC" == musl ]]; then
+          # In Alpine (musl), with its gcc; the archives, the test file and the script mounted
+          # read-only. The static tool converts the test file there too, to the same bytes.
+          wav=$(cd "$RUNNER_TEMP" && sha256sum test.wav | cut -d ' ' -f 1)
+          for image in $ALPINE_IMAGES; do
+            docker run --rm -e CC=gcc -e WAV="$wav" \
+              -v "$RUNNER_TEMP/check/$CPKG:/archive:ro" -v "$RUNNER_TEMP/check/$PKG:/tool:ro" \
+              -v "$RUNNER_TEMP/test.dsf:/test.dsf:ro" -v "$GITHUB_WORKSPACE/.github/scripts:/scripts:ro" \
+              "$image" sh -euc 'apk add --no-cache -q bash binutils gcc musl-dev pkgconf
+                echo "Alpine $(cat /etc/alpine-release)"; { /lib/ld-musl-*.so.1 || true; } 2>&1 | head -n 2
+                /tool/dsd2pcm /test.dsf /tmp/test.wav
+                [ "$(sha256sum /tmp/test.wav | cut -d " " -f 1)" = "$WAV" ] || { echo "the tool gave other output"; exit 1; }
+                bash /scripts/check-capi-archive.sh /archive
+                # A fully static program (docs/c-api.md): -static, -lgcc_eh in place of -lgcc_s.
+                gcc -std=c99 -static -I /archive/include -o /tmp/minimal-full-static /archive/examples/minimal.c \
+                  /archive/lib/libdsd2pcm.a -lgcc_eh -lc
+                readelf -d /tmp/minimal-full-static | grep NEEDED > /dev/null && { echo "not static"; exit 1; }
+                /tmp/minimal-full-static'
+          done
+        else
+          .github/scripts/check-capi-archive.sh "$RUNNER_TEMP/check/$CPKG"
+        fi
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: ${{ env.ARTIFACT }}
+        # dist/ only: the artifact keeps paths relative to it.
+        path: |
+          dist/*.tar.gz
+          dist/*.sha256
+        if-no-files-found: error
+        retention-days: 7

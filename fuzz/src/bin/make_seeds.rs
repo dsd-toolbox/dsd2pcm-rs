@@ -164,6 +164,10 @@ fn put(dir: &str, name: &str, bytes: &[u8]) {
 }
 
 fn main() {
+    let mut ext = b"ID3\x03\x00\x40\x00\x00\x00\x20".to_vec();
+    ext.extend_from_slice(&[0xFF; 4]);
+    ext.resize(10 + 32, 0);
+    put("id3_read", "v23-ext-header-size-ffffffff", &ext);
     put("dsf_read", "mono-dsd64", &dsf(1, 40, 2_822_400, 0, None));
     put(
         "dsf_read",
@@ -183,6 +187,21 @@ fn main() {
     put("dff_read", "6ch", &dff(6, 4, 6_144_000));
     put("dff_read", "extra-chunks", &dff_extra_chunks());
     put("dff_read", "partial-turn", &dff_partial_turn());
+    // Salvage targets: intact files and files cut inside the audio (a truncated gap).
+    for (name, f) in [
+        ("dsf-stereo", dsf(2, 20, 2_822_400, 0, None)),
+        ("dsf-two-blocks", dsf(1, 4100, 2_822_400, 0, None)),
+    ] {
+        put("salvage_dsf", name, &f);
+        put("salvage_dsf", &format!("{name}-cut"), &f[..f.len() * 2 / 3]);
+    }
+    for (name, f) in [
+        ("dff-stereo", dff(2, 40, 2_822_400)),
+        ("dff-5ch-odd", dff(5, 7, 2_822_400)),
+    ] {
+        put("salvage_dff", name, &f);
+        put("salvage_dff", &format!("{name}-cut"), &f[..f.len() * 2 / 3]);
+    }
     put("wav_read", "i16-mono", &wav(WavFormat::I16, 1, 44_100, 9));
     put("wav_read", "i24-stereo", &wav(WavFormat::I24, 2, 88_200, 7));
     put("wav_read", "i32-3ch", &wav(WavFormat::I32, 3, 176_400, 5));

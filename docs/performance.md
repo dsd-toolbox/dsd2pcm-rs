@@ -49,12 +49,8 @@ of real time:
 
 ## Weakest realistic CPU
 
-<!-- TODO before the 0.2.0 tag: fill from a timing run on the Intel Core i9-13900H
-(x86-64 baseline build, one E-core): precise against fast, stereo and 5.1, 88.2 and
-176.4 kHz, with the method of the section above. -->
-
 Weakest realistic CPU (x86-64 baseline, single efficiency core): `precise` against `fast`,
-stereo and 5.1, 88.2 and 176.4 kHz. To be measured before the 0.2.0 release.
+stereo and 5.1, 88.2 and 176.4 kHz. No measurement has been made yet; it is not part of any release.
 
 ## fast against scarletbook-pcm 0.7.0 (0.1.x measurements)
 
@@ -124,6 +120,26 @@ What a caller that converts one frame at a time, with its neighbours, sees.
 
 scarletbook-pcm converts on one thread; dsd2pcm uses all cores unless told otherwise.
 
+## aarch64, `neon` level (GitHub-hosted runners, indicative)
+
+The `neon` level (picked on every aarch64 CPU), one thread, against scarletbook-pcm 0.7.0:
+median ratio over 5 rounds with the crate order alternating, on generated 60 s 2- and
+6-channel test files (not SACD rips; `.github/workflows/bench.yml`). Linux:
+`ubuntu-24.04-arm` (Neoverse N2), every round within 0.1 of the median. macOS: `macos-15`
+(Apple M1, virtual; shared and noisy, lowest round 1.27x). At the generic level, before
+`neon`, the same Linux runner read 0.97x to 1.04x.
+
+| Rate | Cutoff | Linux `run 1` 2 ch / 6 ch | Linux `run 4` 2 ch / 6 ch | Linux whole file 2 ch / 6 ch | macOS `run 1` 2 ch / 6 ch | macOS `run 4` 2 ch / 6 ch | macOS whole file 2 ch / 6 ch |
+|---|---|---|---|---|---|---|---|
+| 88.2 kHz | Low | 1.83x / 1.82x | 2.06x / 2.03x | 2.08x / 2.03x | 1.60x / 1.46x | 1.59x / 1.71x | 1.61x / 1.63x |
+| 88.2 kHz | Standard | 1.79x / 1.77x | 2.00x / 1.98x | 2.00x / 1.97x | 1.50x / 1.50x | 1.62x / 1.61x | 1.76x / 1.68x |
+| 176.4 kHz | Low | 2.17x / 2.16x | 2.29x / 2.27x | 2.17x / 2.21x | 1.75x / 1.92x | 1.83x / 1.77x | 1.89x / 1.99x |
+| 176.4 kHz | Standard | 2.10x / 2.10x | 2.20x / 2.18x | 2.08x / 2.12x | 1.92x / 1.77x | 1.83x / 1.78x | 1.90x / 2.02x |
+| 176.4 kHz | Wide | 2.09x / 2.07x | 2.15x / 2.14x | 2.07x / 2.11x | 1.74x / 1.79x | 1.88x / 1.92x | 1.83x / 1.80x |
+| 352.8 kHz | Low | 2.11x / 2.11x | 2.23x / 2.22x | 2.13x / 2.15x | 1.91x / 1.88x | 1.95x / 1.79x | 1.89x / 1.88x |
+| 352.8 kHz | Standard | 2.06x / 2.05x | 2.16x / 2.15x | 2.04x / 2.04x | 1.83x / 1.78x | 1.86x / 1.90x | 1.88x / 1.73x |
+| 352.8 kHz | Wide | 2.27x / 2.26x | 2.29x / 2.27x | 2.16x / 2.16x | 1.90x / 1.96x | 1.97x / 1.94x | 2.03x / 1.70x |
+
 ## 32-bit x86 (i686), one thread
 
 Built for `i686-unknown-linux-gnu` and run on the Intel Core i9-13900H above (P-core: CPU 0;
@@ -175,7 +191,7 @@ One frame per call (`run 1`): 1.03x to 1.14x on the P-core, 1.06x to 1.12x on th
 1.09x to 1.27x on Zen 2. Whole file: 1.10x to 1.16x (P-core), 1.10x to 1.20x (E-core),
 1.20x to 1.34x (Zen 2).
 
-## aarch64 (GitHub-hosted runners, indicative)
+## aarch64 before `neon` (0.1.1, GitHub-hosted runners, indicative)
 
 From `.github/workflows/bench.yml` on dsd2pcm 0.1.1, with generated 60 s test files (not SACD
 rips), one thread, median ratio of dsd2pcm's speed to scarletbook-pcm 0.7.0's over the
@@ -194,9 +210,10 @@ and noisy, spreads up to about ±0.2).
 | 352.8 kHz | Standard | 1.04x / 1.04x | 1.02x / 1.01x | 1.11x / 1.12x | 1.12x / 1.09x |
 | 352.8 kHz | Wide | 0.98x / 0.98x | 0.97x / 0.97x | 0.98x / 1.01x | 1.04x / 0.94x |
 
-On aarch64 dsd2pcm is level with scarletbook-pcm 0.7.0 (0.97x to 1.04x on Linux, every mode,
-`run 1` included); the x86-64 lead comes from the AVX2 kernels. Every run checked that both
-crates give the same bytes on both platforms.
+Before the `neon` level, aarch64 was level with scarletbook-pcm 0.7.0 (0.97x to 1.04x on Linux,
+every mode, `run 1` included); see [aarch64, `neon` level](#aarch64-neon-level-github-hosted-runners-indicative)
+above for the current figures (1.77x to 2.29x on Linux, 1.46x to 2.03x on macOS). Every run
+checked that both crates give the same bytes on both platforms.
 
 ## precise against fast, by rate and cutoff
 
@@ -234,8 +251,9 @@ same at every SIMD level, as for `fast`.
   The same filter is ahead converting frame runs (1.04x to 1.10x) and on the 6-channel file
   (1.05x), so the gap is likely in the whole-file path around the filter (DSF reading, WAV
   writing), not in the filter.
-- aarch64 (above): level with scarletbook-pcm 0.7.0, 2 to 3 % behind at 352.8 kHz `wide`
-  and in whole-file conversion at 176.4 kHz.
+- aarch64: before `neon` it was level with scarletbook-pcm 0.7.0 (and 2 to 3 % behind at
+  352.8 kHz `wide` and whole-file 176.4 kHz). With `neon`, the indicative GitHub-hosted
+  runner figures above are 1.77x to 2.29x on Linux and 1.46x to 2.03x on macOS.
 
 ## See also
 

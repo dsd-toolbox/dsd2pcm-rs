@@ -425,7 +425,11 @@ pub(super) fn fir1<const L: usize, M: Mac>(s: &Sym, x: &[f64], out: &mut [f64]) 
         for (l, a) in acc.iter_mut().enumerate() {
             *a = h0 * x[i + m + l];
         }
-        add_pairs::<L, M>(&mut acc, h, x, i + m + 1, i + m - 1);
+        // A one-tap stage (a rounding to another grid) has no side taps; `i + m - 1` would
+        // underflow for it.
+        if m > 0 {
+            add_pairs::<L, M>(&mut acc, h, x, i + m + 1, i + m - 1);
+        }
         store(&acc, s.scale, o);
     }
 }

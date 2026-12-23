@@ -2,8 +2,8 @@
 # Licence: CC BY 4.0 (LICENSES/CC-BY-4.0.txt); the dsd2pcm-rs authors.
 #
 # Measurement suite: dsd-measure, https://github.com/dsd-toolbox/dsd-measure
-# Pinned: version 0.1.2, tag v0.1.2, commit 3eaec2df13634f3bfc3968326a1dd7604ddfaf08.
-#   pipx install git+https://github.com/dsd-toolbox/dsd-measure@3eaec2df13634f3bfc3968326a1dd7604ddfaf08
+# Pinned: version 0.1.4, tag v0.1.4, commit 905a1551a7fd18b56f79c2f4bfb694d1543d094a.
+#   pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
 #
 # The two versions are installed under target/quality/ (new: the candidate, old: the
 # previous release from its tag) and measured in one run, on one machine:
@@ -29,7 +29,7 @@
 #            40 and only moves the band edge.
 #   pysacd   88200 and 176400, fixed response (no --cutoff, no 352800 output).
 #
-# Metrics, from each device's results.json and each null report (dsd-measure 0.1.2):
+# Metrics, from each device's results.json and each null report (dsd-measure 0.1.4):
 #   SINAD             metrics.tone_0dbsacd.sinad_db       1 kHz at 0 dB SACD
 #   THD+N             metrics.tone_0dbsacd.thdn_db        same tone, = -SINAD
 #   THD               metrics.tone_0dbsacd.thd_db         same tone, harmonics only
@@ -39,7 +39,7 @@
 #                                                         frequency of 352800
 #   null-test depth   dsd-measure null, old against new, each filter, cutoff and rate, on
 #                     the quick-profile multitone signal (multitone.dsf, SHA-256
-#                     100d1ba2cb46d98374ee5b8591b995712d12cd21c7d9370d50a1d68da3c030fc)
+#                     f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65)
 #
 # Repeatability, measured 2026-11-24 on an AMD Ryzen AI Max+ 395 by running the whole
 # procedure three times on the same two builds (0.1.2 and 0.1.1): spread 0.00 dB for

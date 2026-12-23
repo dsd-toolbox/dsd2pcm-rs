@@ -4,14 +4,16 @@
 
 [![CI](https://github.com/dsd-toolbox/dsd2pcm-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd2pcm-rs/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/dsd-toolbox/dsd2pcm-rs/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd2pcm-rs/actions/workflows/codeql.yml)
-<!-- TODO: OpenSSF Scorecard badge (https://api.scorecard.dev/projects/github.com/dsd-toolbox/dsd2pcm-rs/badge) once scorecard.yml has run on main under dsd-toolbox and that URL returns 200; on 2026-11-24 it returned 404 ("invalid repo path"). -->
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dsd-toolbox/dsd2pcm-rs/badge)](https://scorecard.dev/viewer/?uri=github.com/dsd-toolbox/dsd2pcm-rs)
 [![crates.io](https://img.shields.io/crates/v/dsd2pcm.svg)](https://crates.io/crates/dsd2pcm)
 [![docs.rs](https://docs.rs/dsd2pcm/badge.svg)](https://docs.rs/dsd2pcm)
 [![MSRV 1.83](https://img.shields.io/badge/MSRV-1.83-orange)](Cargo.toml)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence-and-credits)
 
-dsd2pcm converts DSD64, DSD128 and DSD256 (DSF and DFF files; SACD frames are DSD64) to 24-bit PCM, as a Rust
-crate, a C library and a command-line tool.
+dsd2pcm converts 44.1 kHz-family DSD64, DSD128 and DSD256 (DSF and DFF files; SACD frames are DSD64; the 48 kHz family is not converted yet) to 24-bit PCM, as a Rust
+crate, a C library and a command-line tool. It writes RF64 automatically when a WAV output passes
+4 GiB, offers an opt-in `--salvage` mode for damaged DSF and DFF files, and uses a `neon` SIMD
+level on aarch64.
 
 ## Platforms
 
@@ -22,9 +24,10 @@ crate, a C library and a command-line tool.
 | Windows 10 and 11, x64 | Release builds (tool and C library, C runtime linked in); from 0.2.0 also the C library for MinGW-w64 gcc. Not code-signed | [user guide](docs/user-guide.md) · [C interface](docs/c-api.md) |
 | Any Rust target | The `dsd2pcm` crate | [docs.rs](https://docs.rs/dsd2pcm) |
 
-Every release is tested in CI on all its release platforms (nine from 0.2.0 on); the speed figures come from an
-Intel Core i9-13900H (P- and E-cores) and an AMD Ryzen 9 3950X.
-Linux aarch64 builds are tested in CI on GitHub's hosted ARM runners and under emulation; one long-running memory test does not yet pass there and is being investigated. Release testing on our own ARM hardware resumes when our ARM test machine arrives.
+Every release is tested in CI on all its release platforms (nine from 0.2.0 on); the x86-64 speed figures come from an
+Intel Core i9-13900H (P- and E-cores) and an AMD Ryzen 9 3950X, with indicative `neon` figures from
+GitHub-hosted ARM runners ([performance](docs/performance.md)).
+Linux aarch64 builds are tested in CI on GitHub's hosted ARM runners, and release candidates are tested on real ARM hardware. One long-running memory test showed growing memory use on ARM and is being investigated.
 
 ## Quick start
 
@@ -35,9 +38,9 @@ On Linux x86_64, with a DSF file named `01 - Track.dsf` in the current directory
 
 <!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf'" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
 ```sh
-curl -fLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.2.1/dsd2pcm-0.2.1-x86_64-linux.tar.gz
-tar xzf dsd2pcm-0.2.1-x86_64-linux.tar.gz
-./dsd2pcm-0.2.1-x86_64-linux/dsd2pcm "01 - Track.dsf" "01 - Track.wav"
+curl -fLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.1/dsd2pcm-0.3.1-x86_64-linux.tar.gz
+tar xzf dsd2pcm-0.3.1-x86_64-linux.tar.gz
+./dsd2pcm-0.3.1-x86_64-linux/dsd2pcm "01 - Track.dsf" "01 - Track.wav"
 ```
 
 This writes a 176.4 kHz, 24-bit WAV and prints the duration, the speed and the number of
@@ -51,9 +54,9 @@ silicon; for an Intel Mac use `x86_64-macos` in both names):
 
 <!-- docs-run: skip="macOS" -->
 ```sh
-curl -fLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.2.1/dsd2pcm-0.2.1-aarch64-macos.tar.gz
-tar xzf dsd2pcm-0.2.1-aarch64-macos.tar.gz
-./dsd2pcm-0.2.1-aarch64-macos/dsd2pcm "01 - Track.dsf" "01 - Track.wav"
+curl -fLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.1/dsd2pcm-0.3.1-aarch64-macos.tar.gz
+tar xzf dsd2pcm-0.3.1-aarch64-macos.tar.gz
+./dsd2pcm-0.3.1-aarch64-macos/dsd2pcm "01 - Track.dsf" "01 - Track.wav"
 ```
 
 The tool, like `libdsd2pcm.1.dylib` in the C library archives, is signed with a Developer ID
@@ -66,12 +69,12 @@ On Windows 10 or 11, x86_64, in PowerShell, with the same DSF file in the curren
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-Invoke-WebRequest https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.2.1/dsd2pcm-0.2.1-x86_64-windows.zip -OutFile dsd2pcm-0.2.1-x86_64-windows.zip
-Expand-Archive dsd2pcm-0.2.1-x86_64-windows.zip -DestinationPath .
-.\dsd2pcm-0.2.1-x86_64-windows\dsd2pcm.exe "01 - Track.dsf" "01 - Track.wav"
+Invoke-WebRequest https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.1/dsd2pcm-0.3.1-x86_64-windows.zip -OutFile dsd2pcm-0.3.1-x86_64-windows.zip
+Expand-Archive dsd2pcm-0.3.1-x86_64-windows.zip -DestinationPath .
+.\dsd2pcm-0.3.1-x86_64-windows\dsd2pcm.exe "01 - Track.dsf" "01 - Track.wav"
 ```
 
-The archive is also on the [release page](https://github.com/dsd-toolbox/dsd2pcm-rs/releases/tag/v0.2.1).
+The archive is also on the [release page](https://github.com/dsd-toolbox/dsd2pcm-rs/releases/tag/v0.3.1).
 `dsd2pcm.exe` is not code-signed. Windows may show a
 [Microsoft Defender SmartScreen](https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/)
 warning for a file downloaded with a web browser. The [user guide](docs/user-guide.md#windows) covers the

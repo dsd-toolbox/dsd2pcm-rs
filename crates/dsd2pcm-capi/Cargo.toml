@@ -16,6 +16,9 @@ crate-type = ["cdylib", "staticlib"]
 # documented in docs/c-api.md and the header.
 doc = false
 
+[lints]
+workspace = true
+
 [dependencies]
 dsd2pcm.workspace = true
 
@@ -24,3 +27,6 @@ dsd2pcm.workspace = true
 # contains no third-party code (only Rust's standard library).
 default = []
 flac = ["dsd2pcm/flac"]
+# FLAC output (`DSD2PCM_OUTPUT_FLAC`): libFLAC, built from source (needs cmake and a C
+# compiler). Off by default; without it the option returns `DSD2PCM_E_NOT_BUILT`.
+flac-encode = ["dsd2pcm/flac-encode"]

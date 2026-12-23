@@ -7,7 +7,28 @@ same version, input and settings give the same bytes on every CPU and SIMD level
 releases it may change when measured quality improves, and every such change is listed here
 with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
-## Unreleased
+## [Unreleased]
+
+## 0.3.1 - 2026-12-22
+
+### Added
+
+- FLAC output in the library, behind the new feature `flac-encode` (off by default; it builds libFLAC through `libflac-sys`, which needs `cmake` and a C compiler): `dsd2pcm::flac_write::FlacWriter` writes 16 or 24-bit FLAC of 1 to 8 channels with the channel mask, Vorbis comments and the STREAMINFO MD5, and `create_flac_file` writes it through a temporary file renamed into place, refusing an existing output with `no_clobber`. The default build is unchanged.
+- FLAC output in `convert_file_to` and the C interface: `OutputOptions::format` (`OutputFormat::Flac`, with feature `flac-encode`; without it the conversion fails with `Error::Unsupported` before writing) and, in C, the field `dsd2pcm_file_options.output_format` (`DSD2PCM_OUTPUT_WAV` 0, `DSD2PCM_OUTPUT_FLAC` 1), the status code `DSD2PCM_E_NOT_BUILT` (11) for a library built without the new capi feature `flac-encode`, and the example `convert_flac.c`. The field is appended and a zero value is WAV: the ABI version stays 1, and a caller built against an older header gets WAV. See [docs/c-api.md](docs/c-api.md#flac-output).
+- FLAC output in the command-line tool (a build with the new feature `flac-encode`, off by default): `OUT` ending in `.flac` (any case) or `--format flac` writes 24-bit FLAC, `--compression 0-8` sets the libFLAC level (default 5), and `--bits 24` is accepted (16 is refused: the converter writes 24 bits). `--format wav` keeps a WAV whatever the name. Without the feature `--format flac` and a `.flac` name are a usage error (exit status 2). See [docs/options.md](docs/options.md).
+- C interface, Windows only: `dsd2pcm_convert_file_w`, the wide-character (UTF-16) variant of
+  `dsd2pcm_convert_file`, for paths with characters outside the active code page. The ABI
+  version stays 1 (a new function); other systems do not export it.
+
+### Changed
+
+- The converter (`convert_file`, the command-line tool and the C interface) writes RF64 when the WAV would pass 4 GiB, instead of refusing it with "WAV output over 4 GiB". Files under 4 GiB are unchanged, byte for byte.
+
+## 0.3.0 - 2026-12-19
+
+This release also carries what was planned as 0.2.2 (DSD128 and DSD256 input, salvage mode, the fixes below): 0.2.2 was not released, its candidates were folded into 0.3.0. The C interface stays ABI version 1. Output bytes of the
+conversions and of the existing writers are unchanged: the baseline hashes of 0.2.1 in
+`tests/baseline_published.rs` and the golden hashes pass as before.
 
 ### Added
 
@@ -17,6 +38,59 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
   its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
   only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
   a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
+
+- Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
+- Shared container code that the rest of the toolbox wrote its own copies of (the toolbox de-duplication, library side):
+  - `file::DsdFile`: random-access reading of any byte range or bit range of one channel of a DSF or DSDIFF file, with the same acceptance rules as the sequential readers.
+  - `wav`: RF64 output (`WavOptions::with_rf64`: a `JUNK` chunk reserved after the header becomes `ds64` when the data passes 4 GiB; smaller files stay RIFF), RF64 input, and `HeaderStyle::Plain` (a 16-byte `fmt ` for every integer format, an 18-byte one plus `fact` for floats, no channel mask).
+  - `aiff`: `AiffReader` (AIFF, AIFF-C `NONE`, `twos`, `sowt`, `fl32`, `fl64`) and `AiffWriter` (16, 24 and 32 bit), with the 80-bit extended float helpers.
+  - `id3`: a reader of ID3v2.2, 2.3 and 2.4 text frames for untrusted input (`read_frames`, `tag_len`) and the minimal v2.4 writer (`write_v24_utf8`, moved from a sibling project).
+  - `channels`: the one table of channel layouts (DSF type, WAV mask, channel count). Four channels have two layouts in the DSF specification, quad (type 4, FL FR BL BR) and FL FR C LFE (type 5); a count alone gives quad, a mask or a type gives its own. A Super Audio CD area has no defined loudspeaker layout for four channels, so a disc cannot decide it.
+  - `quantize::Quantizer`: the deterministic 16-bit TPDF and 24-bit requantiser.
+  - `PcmRead` and `DsdWrite` are open traits (they were sealed): another crate can implement them.
+  - Fuzz targets `aiff_read`, `id3_read` and `range_read`.
+- `--cutoff wide` (and `Cutoff::Wide` in the library, the cutoff option in the C interface) for DSD128 and DSD256 input, with the precise filter, at 176.4 and 352.8 kHz only (as for DSD64); at 88.2 kHz it is refused as before. At 352.8 kHz a rounding stage runs before the first F40 stage; every wide plan is proven exact by `decimator/exact.rs`. DSD64 output is unchanged (golden hashes and the identity tests with scarletbook-pcm pass as before). Still refused with a message: `--filter fast` and `--filter pysacd` (DSD64 only), and DSD512 and DSD1024 (read, not converted). See [design](docs/design.md#dsd128-and-dsd256-input).
+- aarch64: a `neon` SIMD level (lane passes as at `sse2`; fused multiply-add only in stages that the exactness proof in `exact.rs` covers; no new `unsafe`). Output bytes are the same as at every other level. `DSD2PCM_SIMD=neon` selects it; `generic` still caps it. Speed-ups are in [Performance](docs/performance.md).
+
+### Fixed
+
+- The command-line tool refuses `--threads N` together with `--single-thread` (usage error, exit status 2); until now the later one won silently.
+- The C interface smoke test accepts the `neon` SIMD level that `dsd2pcm_simd_level()` returns on aarch64 (test expectation only, the library was right).
+- Soak test: the resident-set check reads the resident set after `malloc_trim(0)` on glibc, so freed memory held in per-thread arenas no longer fails it while the live heap is flat. Documented in [Testing](docs/testing.md#soak-test).
+
+### Changed
+
+#### Breaking changes (Rust API)
+
+- `convert::dsd64_to_pcm` and `dsd64_to_pcm_with` are renamed `dsd_to_pcm` and `dsd_to_pcm_with`, since they convert DSD128 and DSD256 as well; the old names stay as `#[deprecated]` aliases. `id3::Frame` and `convert::Input` are `#[non_exhaustive]`: build a `Frame` only by reading a tag, and add a wildcard arm when matching `Input`.
+- Progress and cancellation take a `prodash::Progress` and a `&AtomicBool` instead of the hook closure. `convert_file_with`, `convert_file_to` and `dsd_to_pcm_with` have two arguments, `progress: &mut impl prodash::Progress` and `cancel: &AtomicBool`, in place of `ProgressHook`; `Progress` (the struct) and `ProgressHook` are gone. The progress is initialised with the total output samples per channel and set to the samples written before the first block and after each block, on the calling thread; worker threads add to its shared counter (`Count::counter`) while a block converts. The flag is read at the same block boundaries as the hook was, so cancel latency is unchanged. Migration: pass `&mut dsd2pcm::prodash::progress::Discard` and `&AtomicBool::new(false)` for none; a hook that returned `Break` sets the flag instead. The C interface keeps its callback (an adapter inside `dsd2pcm-capi`).
+
+#### Other
+
+- The temporary output file is made by the `tempfile` crate (`.dsd2pcm-XXXXXX.tmp` in the output's directory; the old name had the process id and a counter). The output, its permissions and the no-clobber guarantees are as before; where the file system supports neither hard links nor no-replace renames, no-clobber falls back as before to creating the output exclusively and renaming over it.
+- `progress::FnProgress`: a `prodash::Progress` that calls `f(done, total)` and sets the cancel flag when it returns `false`, for callers that have a callback and no progress tree (the C interface and the toolbox's command-line tools use it).
+- `Error::format`, `Error::unsupported` and `Error::invalid` are public: a reader, writer or source of your own (the traits of `io` are open) builds the same errors the crate's own do.
+- `dsd2pcm-cli` reads its arguments with `clap` (no derive). Every option, short flag, message and exit status is as before (the tests in `crates/dsd2pcm-cli/tests` pass unchanged). Differences: `--option=value` is now accepted, an option given twice takes the last value as before, and an argument that is not UTF-8 and starts with `-` is an unknown option. The crate declares `rust-version = "1.85"` (clap 4.6); the libraries stay at 1.83.
+- `Error` is derived with `thiserror`; the messages and `source()` are as before.
+- `dsd2pcm-cli` hands its signal flag to the library as the cancel flag (it already used signal-hook).
+
+- Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).
+- The candidate gate treats the Linux aarch64 checks as advisory: the verdict does not wait for them; they post their own status and a red result opens an issue.
+
+- Dependencies: `prodash` 31 (default features off), `tempfile` 3, `thiserror` 2 and (command-line tool only) `clap` 4.6 (no default features) are added; the shared versions are in the workspace's `[workspace.dependencies]`. cargo-deny now denies duplicate versions (one skip: `windows-sys` 0.59, from `tempfile` 3.20.0, which is held for the 1.83 MSRV). `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
+
+## 0.2.2 - 2026-12-09
+
+### Added
+
+- DSD128 and DSD256 input converts to PCM (DSF and DFF, the command-line tool, the library and the
+  C interface): with the precise filter at the standard and 30 kHz cutoffs, at 88.2, 176.4 and
+  352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
+  its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
+  only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
+  a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
+
+- Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
 
 ### Fixed
 
@@ -71,7 +145,7 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
 - `io::DsdWrite` and `io::PcmRead` are sealed (implemented by the crate's writers and
   readers only), so methods can be added to them. Migration: none for callers; a type
   outside the crate can no longer implement them. `io::DsdRead` stays open, since
-  `dsd64_to_pcm` converts callers' own sources.
+  `dsd_to_pcm` converts callers' own sources.
 
 #### Output
 
@@ -386,7 +460,7 @@ yanked from crates.io.
 - Docs: C interface rules (C99, alignment of zero-length buffers, 32-bit struct sizes, error
   messages); identical output on x86 assumes SSE2 floating point.
 - 32-bit targets: an output count past 2^32 samples per channel no longer panics in
-  `dsd64_to_pcm_with`.
+  `dsd_to_pcm_with`.
 - Testing: the sanitizer soak run no longer fails on its short warm-up.
 - Release checks: a pipeline check could pass or fail wrongly when its reader stopped early.
 

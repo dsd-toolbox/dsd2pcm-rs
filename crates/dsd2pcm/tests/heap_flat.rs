@@ -12,7 +12,9 @@
 //! heap_flat`; `HEAP_FLAT_CONVERSIONS` sets the conversions per failure-path case (30 by
 //! default, for every pull request; the release gate sets 100, the standard's count).
 
-use dsd2pcm::convert::{dsd64_to_pcm, dsd64_to_pcm_with};
+#![allow(unsafe_code)]
+
+use dsd2pcm::convert::{dsd_to_pcm, dsd_to_pcm_with};
 use dsd2pcm::dff::{DffReader, DffWriter};
 use dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd2pcm::io::{DsdRead, DsdWrite};
@@ -20,7 +22,7 @@ use dsd2pcm::wav::{WavFormat, WavWriter};
 use dsd2pcm::{Cutoff, Filter, PcmOptions, PcmRate, Threads};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{Cursor, Seek, SeekFrom, Write};
-use std::ops::ControlFlow;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The system allocator, counting the live bytes.
@@ -28,6 +30,7 @@ struct Counting;
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 
+// SAFETY: every method forwards to the system allocator with the caller's arguments.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         // SAFETY: the caller's contract for `alloc`, passed on unchanged.
@@ -188,18 +191,24 @@ fn convert_once(container: Container, good: &[u8], ch: u16, opts: &PcmOptions, p
                 limit: 100,
             };
             if let Ok(mut w) = WavWriter::new(out, WavFormat::I24, ch, opts.rate.hz()) {
-                let _ = dsd64_to_pcm(r, &mut w, opts);
+                let _ = dsd_to_pcm(r, &mut w, opts);
             }
         }
         Path::Cancelled => {
             let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, ch, opts.rate.hz())
                 .unwrap();
-            let _ = dsd64_to_pcm_with(r, &mut w, opts, &mut |_| ControlFlow::Break(()));
+            let _ = dsd_to_pcm_with(
+                r,
+                &mut w,
+                opts,
+                &mut prodash::progress::Discard,
+                &AtomicBool::new(true),
+            );
         }
         _ => {
             let mut w = WavWriter::new(Cursor::new(Vec::new()), WavFormat::I24, ch, opts.rate.hz())
                 .unwrap();
-            let res = dsd64_to_pcm(r, &mut w, opts);
+            let res = dsd_to_pcm(r, &mut w, opts);
             if matches!(path, Path::Success) {
                 res.unwrap();
             }
@@ -237,7 +246,9 @@ fn run_case(
         .map(|_| {
             convert_once(container, &good, ch, opts, path);
             if let Leak::Bytes(b) = leak {
-                std::mem::forget(vec![0u8; b]); // the deliberate leak
+                // The deliberate leak. black_box makes the allocation observable: without it the optimiser
+                // may remove an allocation that is only forgotten (seen at one byte on the hosted runner).
+                std::mem::forget(std::hint::black_box(vec![0u8; b]));
             }
             LIVE.load(Ordering::SeqCst)
         })

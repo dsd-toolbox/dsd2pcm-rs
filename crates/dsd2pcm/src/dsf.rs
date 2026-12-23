@@ -10,7 +10,8 @@ use crate::error::{
     format_err, unsupported, ArgumentKind, FormatErrorKind, Result, UnsupportedKind,
 };
 use crate::io::{
-    check_dsd_rate, le_u32, le_u64, read_exact_arr, seek_to, skip, DsdInfo, DsdRead, DsdWrite,
+    check_dsd_rate, le_u32, le_u64, push_gap, read_exact_arr, seek_to, skip, DsdInfo, DsdRead,
+    DsdWrite, Gap, GapReason,
 };
 use std::io::{Read, Seek, SeekFrom, Write};
 
@@ -21,7 +22,7 @@ pub const BLOCK_SIZE: usize = 4096;
 /// `None` and [`DsfReader::skipped_metadata_len`] gives its size.
 pub const MAX_METADATA: u64 = 16 << 20;
 /// DSD idle (silence) pattern, MSB-first.
-const IDLE: u8 = 0x69;
+pub(crate) const IDLE: u8 = 0x69;
 /// Largest block size accepted from a reader.
 const MAX_BLOCK: u32 = 1 << 20;
 
@@ -31,6 +32,8 @@ const MAX_BLOCK: u32 = 1 << 20;
 /// [`DsdInfo::samples`] are padding; the reader delivers them as the bits of the idle
 /// pattern `0x69` at those positions, whatever the file holds, so the padding converts
 /// as silence.
+///
+/// [`DsfReader::new_salvage`] opens a damaged file for salvage mode: see there.
 #[derive(Debug)]
 pub struct DsfReader<R> {
     r: R,
@@ -43,6 +46,24 @@ pub struct DsfReader<R> {
     metadata: Option<Vec<u8>>,
     skipped_metadata: Option<u64>,
     buf: Vec<u8>,
+    salvage: bool,
+    gaps: Vec<Gap>,
+    /// File offset of the next block group to read.
+    pos: u64,
+    /// Samples per channel delivered so far, for gap positions.
+    done: u64,
+}
+
+impl<R> DsfReader<R> {
+    /// Where the audio starts, the block size and the bit order, for [`crate::file::DsdFile`].
+    pub(crate) fn layout(&self) -> (u64, usize, bool) {
+        (self.pos, self.block, self.lsb_first)
+    }
+
+    /// The reader's source and its loaded metadata block.
+    pub(crate) fn into_parts(self) -> (R, Option<Vec<u8>>) {
+        (self.r, self.metadata)
+    }
 }
 
 impl<R: Read + Seek> DsfReader<R> {
@@ -53,7 +74,27 @@ impl<R: Read + Seek> DsfReader<R> {
     }
 
     /// Parses the headers and positions the reader at the first audio block.
-    pub fn new(mut r: R) -> Result<Self> {
+    pub fn new(r: R) -> Result<Self> {
+        Self::open(r, false)
+    }
+
+    /// Like [`DsfReader::new`], for salvage mode: damage the headers can survive does not
+    /// refuse the file.
+    ///
+    /// - A file that ends before the audio its headers declare is read up to its last
+    ///   complete block group ([`DsdInfo::samples`] is what is there); the missing end is
+    ///   reported as a [`GapReason::Truncated`] gap. The file must hold at least one group.
+    /// - A block group that cannot be read (an I/O error) is delivered as the idle pattern,
+    ///   silence of the same length, and reported as a [`GapReason::Unreadable`] gap.
+    ///
+    /// The headers themselves (`DSD `, `fmt `, `data`) must still be intact. The gaps are
+    /// available from [`DsdRead::gaps`]; there are at most [`crate::io::MAX_GAPS`], more is
+    /// an error. The limits on chunk sizes and memory are those of [`DsfReader::new`].
+    pub fn new_salvage(r: R) -> Result<Self> {
+        Self::open(r, true)
+    }
+
+    fn open(mut r: R, salvage: bool) -> Result<Self> {
         let file_len = r.seek(SeekFrom::End(0))?;
         r.seek(SeekFrom::Start(0))?;
         let hdr: [u8; 28] = read_exact_arr(&mut r)?;
@@ -139,24 +180,44 @@ impl<R: Read + Seek> DsfReader<R> {
                 "DSF 'data' chunk size is too small",
             );
         }
-        let data_len = data_size - 12;
+        let mut data_len = data_size - 12;
         let data_start = r.stream_position()?;
         if data_start
             .checked_add(data_len)
             .is_none_or(|end| end > file_len)
         {
-            return format_err(
-                FormatErrorKind::Truncated,
-                "DSF 'data' chunk runs past the end of the file",
-            );
+            if !salvage {
+                return format_err(
+                    FormatErrorKind::Truncated,
+                    "DSF 'data' chunk runs past the end of the file",
+                );
+            }
+            data_len = file_len.saturating_sub(data_start);
         }
-        let bytes_per_ch = samples.div_ceil(8);
+        let mut samples = samples;
+        let mut gaps = Vec::new();
+        let mut bytes_per_ch = samples.div_ceil(8);
         let blocks = bytes_per_ch.div_ceil(u64::from(block));
         let needed = blocks
             .checked_mul(u64::from(block))
             .and_then(|v| v.checked_mul(u64::from(channels)));
         match needed {
             Some(n) if n <= data_len => {}
+            _ if salvage => {
+                // Keep the block groups that are complete.
+                let group = u64::from(block) * u64::from(channels);
+                let have = data_len / group;
+                if have == 0 {
+                    return format_err(
+                        FormatErrorKind::Truncated,
+                        "DSF file holds no complete block of audio",
+                    );
+                }
+                let kept = (have * u64::from(block) * 8).min(samples);
+                gaps.push(Gap::new(kept, samples - kept, GapReason::Truncated));
+                samples = kept;
+                bytes_per_ch = samples.div_ceil(8);
+            }
             _ => {
                 return format_err(
                     FormatErrorKind::Truncated,
@@ -197,8 +258,57 @@ impl<R: Read + Seek> DsfReader<R> {
             metadata,
             skipped_metadata,
             buf: Vec::new(),
+            salvage,
+            gaps,
+            pos: data_start,
+            done: 0,
         })
     }
+}
+
+impl<R: Read + Seek> DsfReader<R> {
+    /// Salvage mode: fills `self.buf` with `groups` block groups, trying all at once and
+    /// then group by group when that fails; a group that cannot be read becomes the idle
+    /// pattern and a gap. `deliver` is the bytes per channel this call delivers.
+    fn read_groups(&mut self, groups: usize, deliver: usize) -> Result<()> {
+        let size = self.block * usize::from(self.info.channels);
+        let start = self.pos;
+        self.pos += self.buf.len() as u64;
+        if seek_to_abs(&mut self.r, start)
+            .and_then(|()| self.r.read_exact(&mut self.buf).map_err(Into::into))
+            .is_ok()
+        {
+            return Ok(());
+        }
+        for g in 0..groups {
+            let at = start + (g * size) as u64;
+            let part = &mut self.buf[g * size..(g + 1) * size];
+            if seek_to_abs(&mut self.r, at)
+                .and_then(|()| self.r.read_exact(part).map_err(Into::into))
+                .is_err()
+            {
+                // Bytes (per channel) of this group the call delivers, and so the gap.
+                let n = deliver.saturating_sub(g * self.block).min(self.block) as u64;
+                let pos = (self.done + (g * self.block) as u64) * 8;
+                let len = (n * 8).min(self.info.samples.saturating_sub(pos));
+                push_gap(&mut self.gaps, Gap::new(pos, len, GapReason::Unreadable))?;
+                // The idle pattern, in the file's bit order.
+                let idle = if self.lsb_first {
+                    IDLE.reverse_bits()
+                } else {
+                    IDLE
+                };
+                part.fill(idle);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Seeks to byte `at` of the stream, from its start.
+fn seek_to_abs<R: Seek>(r: &mut R, at: u64) -> Result<()> {
+    r.seek(SeekFrom::Start(at))?;
+    Ok(())
 }
 
 impl<R: Read + Seek> DsdRead for DsfReader<R> {
@@ -221,8 +331,12 @@ impl<R: Read + Seek> DsdRead for DsfReader<R> {
         let groups = groups.min(self.remaining.div_ceil(self.block as u64) as usize);
         let total = groups * self.block * ch;
         self.buf.resize(total, 0);
-        self.r.read_exact(&mut self.buf)?;
         let deliver = ((groups * self.block) as u64).min(self.remaining) as usize;
+        if self.salvage {
+            self.read_groups(groups, deliver)?;
+        } else {
+            self.r.read_exact(&mut self.buf)?;
+        }
         for (c, o) in out.iter_mut().enumerate() {
             o.reserve(deliver);
             let mut left = deliver;
@@ -242,6 +356,7 @@ impl<R: Read + Seek> DsdRead for DsfReader<R> {
             }
         }
         self.remaining -= deliver as u64;
+        self.done += deliver as u64;
         if self.remaining == 0 {
             // Bits past `samples` in the last byte are padding, often zeros, which decode
             // as a full-scale step. Set them to the idle pattern 0x69's bits instead.
@@ -258,6 +373,10 @@ impl<R: Read + Seek> DsdRead for DsfReader<R> {
         Ok(deliver)
     }
 
+    fn gaps(&self) -> &[Gap] {
+        &self.gaps
+    }
+
     fn metadata(&self) -> Option<&[u8]> {
         self.metadata.as_deref()
     }
@@ -267,46 +386,23 @@ impl<R: Read + Seek> DsdRead for DsfReader<R> {
     }
 }
 
-/// The channel masks of DSF channel types 1 to 7 (DSF specification 1.01) in the
-/// `WAVE_FORMAT_EXTENSIBLE` bits (FL 0x1, FR 0x2, FC 0x4, LFE 0x8, BL 0x10, BR 0x20). Each
-/// type's channel order is the order of its bits.
-const TYPE_MASKS: [u32; 7] = [
-    0x04, // 1: mono, C
-    0x03, // 2: stereo, FL FR
-    0x07, // 3: 3 channels, FL FR C
-    0x33, // 4: quad, FL FR BL BR
-    0x0F, // 5: 4 channels, FL FR C LFE
-    0x37, // 6: 5 channels, FL FR C BL BR
-    0x3F, // 7: 5.1, FL FR C LFE BL BR
-];
-
 /// The channel mask of DSF channel type `channel_type` (1 to 7) for a file of `channels`
-/// channels, or `None` if the type is unknown or has another number of channels.
+/// channels, or `None` if the type is unknown or has another number of channels. See
+/// [`crate::channels`].
 pub fn channel_mask_for_type(channel_type: u32, channels: u16) -> Option<u32> {
-    let i = usize::try_from(channel_type.checked_sub(1)?).ok()?;
-    let mask = *TYPE_MASKS.get(i)?;
-    (mask.count_ones() == u32::from(channels)).then_some(mask)
+    crate::channels::mask_for_dsf_type(channel_type, channels)
 }
 
 /// The DSF channel type of a channel mask for `channels` channels: the type with exactly
 /// that mask, or [`default_channel_type`] of the count when no type has it.
 pub fn channel_type_for_mask(mask: u32, channels: u16) -> u32 {
-    match TYPE_MASKS.iter().position(|&m| m == mask) {
-        Some(i) if mask.count_ones() == u32::from(channels) => i as u32 + 1,
-        _ => default_channel_type(channels),
-    }
+    crate::channels::dsf_type_for_mask(mask, channels)
 }
 
-/// DSF channel-type code for a channel count, as the specification lists them.
+/// DSF channel-type code for a channel count, as the specification lists them (four
+/// channels: quad, type 4; see [`crate::channels`]).
 pub fn default_channel_type(channels: u16) -> u32 {
-    match channels {
-        1 => 1,
-        2 => 2,
-        3 => 3,
-        4 => 4,
-        5 => 6,
-        _ => 7,
-    }
+    crate::channels::count_dsf_type(channels)
 }
 
 /// DSF writer. Writes placeholder headers, then patches sizes in [`DsdWrite::finish`].
@@ -395,8 +491,6 @@ impl<W: Write + Seek> DsfWriter<W> {
         result
     }
 }
-
-impl<W: Write + Seek> crate::io::sealed::Sealed for DsfWriter<W> {}
 
 impl<W: Write + Seek> DsdWrite for DsfWriter<W> {
     fn write_bytes(&mut self, data: &[Vec<u8>]) -> Result<()> {

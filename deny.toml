@@ -15,9 +15,13 @@ allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-2-Clause", "BSD-3-Clau
 confidence-threshold = 0.9
 
 [bans]
-multiple-versions = "warn"
+multiple-versions = "deny"
 wildcards = "deny"
 allow-wildcard-paths = true
+# Duplicate versions are an error. The one exception: tempfile 3.20.0 is held in Cargo.lock
+# because later releases need a newer Rust than the libraries' MSRV (1.83), and it uses
+# windows-sys 0.59 where the rest of the tree uses 0.61. Remove it when the MSRV is raised.
+skip = [{ crate = "windows-sys@0.59.0", reason = "tempfile 3.20.0 is held for the MSRV" }]
 
 [sources]
 unknown-registry = "deny"

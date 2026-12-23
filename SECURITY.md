@@ -8,15 +8,15 @@ privately.
 
 | Version | Security fixes |
 |---|---|
-| 0.2.x, latest release | Yes |
-| Older 0.2.x releases | No: update to the latest 0.2.x |
-| 0.1.x | No: update to the latest 0.2.x |
+| 0.3.x, latest release | Yes |
+| Older 0.3.x releases | No: update to the latest 0.3.x |
+| 0.2.x and 0.1.x | No: update to the latest 0.3.x |
 
 A fix is released as a new patch version; a published version or tag is never changed.
 
 ## Scope
 
-- The `dsd2pcm` library crate: the DSF, DFF, WAV and FLAC readers, the writers and the
+- The `dsd2pcm` library crate: the DSF, DFF, WAV/RF64, AIFF, ID3v2 and FLAC readers, the writers and the
   conversion.
 - The `dsd2pcm` command-line tool (`dsd2pcm-cli`).
 - The C library (`libdsd2pcm`, `include/dsd2pcm.h`) and its interface rules in
@@ -54,8 +54,8 @@ Please give us the chance to release a fix before you disclose the issue.
 
 - Parsers are bounds-checked and return errors instead of panicking; the readers are fuzzed
   ([docs/fuzzing.md](docs/fuzzing.md)) on every pull request and weekly.
-- `unsafe` code is confined to the SIMD dispatch and the C interface, each block with a
-  safety note ([AGENTS.md](AGENTS.md)).
+- `unsafe` code is confined to the SIMD dispatch, the C interface and the CLI's Windows
+  console helper, each block with a safety note ([AGENTS.md](AGENTS.md)).
 - Dependency advisories are watched: cargo-deny checks the RustSec advisory database on every
   pull request and weekly, and Dependabot proposes dependency updates.
 - Releases are built in CI from an annotated tag on `main`, with build provenance

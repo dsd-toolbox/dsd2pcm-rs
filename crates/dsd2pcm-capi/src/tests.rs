@@ -15,7 +15,7 @@ use std::ptr::{null, null_mut};
 const FPC: usize = DSD2PCM_FRAME_BYTES_PER_CHANNEL;
 
 fn last_error() -> String {
-    // SAFETY (test): the library returns a valid NUL-terminated string.
+    // SAFETY: the library returns a valid NUL-terminated string.
     unsafe { CStr::from_ptr(dsd2pcm_last_error()) }
         .to_str()
         .unwrap()
@@ -110,20 +110,23 @@ fn file_opts(rate_hz: u32) -> dsd2pcm_file_options {
         progress: None,
         user_data: null_mut(),
         no_clobber: 0,
+        reserved: 0,
+        salvage: 0,
+        output_format: 0,
     }
 }
 
 #[test]
 fn version_and_status_strings() {
-    // SAFETY (test): static NUL-terminated strings.
+    // SAFETY: static NUL-terminated strings.
     let v = unsafe { CStr::from_ptr(dsd2pcm_version()) };
     assert_eq!(v.to_str().unwrap(), env!("CARGO_PKG_VERSION"));
-    for code in 0..=9 {
-        // SAFETY (test): as above.
+    for code in 0..=11 {
+        // SAFETY: as above.
         let s = unsafe { CStr::from_ptr(dsd2pcm_status_str(code)) };
         assert!(!s.to_bytes().is_empty());
     }
-    // SAFETY (test): as above.
+    // SAFETY: as above.
     let s = unsafe { CStr::from_ptr(dsd2pcm_status_str(DSD2PCM_E_CANCELLED)) };
     assert_eq!(s.to_str().unwrap(), "cancelled");
 }
@@ -175,7 +178,7 @@ fn convert_file_matches_rust_and_reports() {
         o.gain_db = gain;
         o.threads = threads;
         let mut rep = report_init();
-        // SAFETY (test): valid strings, options and report.
+        // SAFETY: valid strings, options and report.
         let rc = unsafe {
             dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&ours).as_ptr(), &o, &mut rep)
         };
@@ -199,7 +202,7 @@ fn convert_file_matches_rust_and_reports() {
     }
     // A NULL report is allowed.
     let o = file_opts(176_400);
-    // SAFETY (test): valid strings and options; NULL report.
+    // SAFETY: valid strings and options; NULL report.
     let rc =
         unsafe { dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&ours).as_ptr(), &o, null_mut()) };
     assert_eq!(rc, DSD2PCM_OK);
@@ -214,7 +217,7 @@ fn convert_file_rejects_nulls_and_bad_values() {
     let (i, o) = (cstr(&inp), cstr(&d.path("out.wav")));
     let good = file_opts(176_400);
     let call = |i: *const c_char, o: *const c_char, opts: *const dsd2pcm_file_options| {
-        // SAFETY (test): every pointer is NULL or valid.
+        // SAFETY: every pointer is NULL or valid.
         unsafe { dsd2pcm_convert_file(i, o, opts, null_mut()) }
     };
     assert_eq!(call(null(), o.as_ptr(), &good), DSD2PCM_E_NULL);
@@ -306,7 +309,7 @@ struct Calls {
 }
 
 unsafe extern "C" fn record(done: u64, total: u64, user: *mut c_void) -> c_int {
-    // SAFETY (test): `user` is the `Calls` passed in the options, alive during the call.
+    // SAFETY: `user` is the `Calls` passed in the options, alive during the call.
     let c = unsafe { &mut *user.cast::<Calls>() };
     c.seen.push((done, total));
     c_int::from(c.seen.len() > c.stop_after)
@@ -328,7 +331,7 @@ fn progress_and_cancel_from_the_callback() {
         o.threads = threads;
         o.progress = Some(record);
         o.user_data = (&mut calls as *mut Calls).cast();
-        // SAFETY (test): valid pointers; `calls` outlives the call.
+        // SAFETY: valid pointers; `calls` outlives the call.
         let rc = unsafe {
             dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), &o, null_mut())
         };
@@ -348,7 +351,7 @@ fn progress_and_cancel_from_the_callback() {
                 stop_after,
             };
             o.user_data = (&mut calls as *mut Calls).cast();
-            // SAFETY (test): as above.
+            // SAFETY: as above.
             let rc = unsafe {
                 dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), &o, null_mut())
             };
@@ -372,7 +375,7 @@ fn frames_cfg(rate_hz: u32, channels: u32) -> dsd2pcm_frames_config {
 
 fn new_handle(cfg: &dsd2pcm_frames_config) -> *mut dsd2pcm_frames {
     let mut h = null_mut();
-    // SAFETY (test): valid pointers.
+    // SAFETY: valid pointers.
     let rc = unsafe { dsd2pcm_frames_new(cfg, &mut h) };
     assert_eq!(rc, DSD2PCM_OK, "{}", last_error());
     assert!(!h.is_null());
@@ -403,14 +406,14 @@ fn contiguous(before: Option<&[u8]>, frames: &[u8], after: Option<&[u8]>) -> dsd
 #[test]
 fn frames_new_rejects_bad_configs() {
     let mut h: *mut dsd2pcm_frames = std::ptr::NonNull::dangling().as_ptr();
-    // SAFETY (test): `out` valid, config NULL.
     assert_eq!(
+        // SAFETY: `out` valid, config NULL.
         unsafe { dsd2pcm_frames_new(null(), &mut h) },
         DSD2PCM_E_NULL
     );
     assert!(h.is_null(), "out is set to NULL on failure");
-    // SAFETY (test): out NULL.
     assert_eq!(
+        // SAFETY: out NULL.
         unsafe { dsd2pcm_frames_new(&frames_cfg(176_400, 2), null_mut()) },
         DSD2PCM_E_NULL
     );
@@ -448,12 +451,12 @@ fn frames_new_rejects_bad_configs() {
             DSD2PCM_E_INVALID_ARGUMENT,
         ),
     ] {
-        // SAFETY (test): valid pointers.
+        // SAFETY: valid pointers.
         assert_eq!(unsafe { dsd2pcm_frames_new(&cfg, &mut h) }, code, "{cfg:?}");
         assert!(h.is_null());
     }
     // NULL handles: queries give 0, free does nothing.
-    // SAFETY (test): NULL is allowed.
+    // SAFETY: NULL is allowed.
     unsafe {
         assert_eq!(dsd2pcm_frames_frame_bytes(null()), 0);
         assert_eq!(dsd2pcm_frames_samples_per_frame(null()), 0);
@@ -467,7 +470,7 @@ fn frames_new_rejects_bad_configs() {
 fn frames_queries() {
     let h = new_handle(&frames_cfg(88_200, 6));
     let r = Converter::new(frames_config(&frames_cfg(88_200, 6)).ok().unwrap()).unwrap();
-    // SAFETY (test): live handle.
+    // SAFETY: live handle.
     unsafe {
         assert_eq!(dsd2pcm_frames_frame_bytes(h), 6 * FPC);
         assert_eq!(dsd2pcm_frames_samples_per_frame(h), 1176);
@@ -562,7 +565,7 @@ fn frames_convert_matches_rust() {
             let mut got = vec![0u8; want.len()];
             let mut fc = vec![u64::MAX; n];
             let mut st = stats_init();
-            // SAFETY (test): every buffer valid for its length.
+            // SAFETY: every buffer valid for its length.
             let rc = unsafe {
                 dsd2pcm_frames_convert(
                     h,
@@ -582,7 +585,7 @@ fn frames_convert_matches_rust() {
             assert_eq!(st.clipped_total, want_st.clipped_total());
 
             let mut got = vec![0i32; want_i32.len()];
-            // SAFETY (test): as above; no per-frame counts or stats.
+            // SAFETY: as above; no per-frame counts or stats.
             let rc = unsafe {
                 dsd2pcm_frames_convert(
                     h,
@@ -598,7 +601,7 @@ fn frames_convert_matches_rust() {
             assert_eq!(rc, DSD2PCM_OK, "{}", last_error());
             assert!(got == want_i32, "I32 samples differ, filter {filter}");
         }
-        // SAFETY (test): live handle, freed once.
+        // SAFETY: live handle, freed once.
         unsafe { dsd2pcm_frames_free(h) };
     }
 }
@@ -613,7 +616,7 @@ fn frames_edges_and_empty_run() {
     rust.convert(Run::new(&a[..]), PcmOut::S24le(&mut want), None)
         .unwrap();
     let mut got = vec![0u8; want.len()];
-    // SAFETY (test): valid buffers.
+    // SAFETY: valid buffers.
     let rc = unsafe {
         dsd2pcm_frames_convert(
             h,
@@ -632,7 +635,7 @@ fn frames_edges_and_empty_run() {
         clipped_total: 7,
         ..stats_init()
     };
-    // SAFETY (test): an empty run with NULL buffers.
+    // SAFETY: an empty run with NULL buffers.
     let rc = unsafe {
         dsd2pcm_frames_convert(
             h,
@@ -647,7 +650,7 @@ fn frames_edges_and_empty_run() {
     };
     assert_eq!(rc, DSD2PCM_OK, "{}", last_error());
     assert_eq!(st.clipped_total, 0);
-    // SAFETY (test): live handle.
+    // SAFETY: live handle.
     unsafe { dsd2pcm_frames_free(h) };
 }
 
@@ -662,14 +665,14 @@ fn frames_convert_rejects_bad_arguments() {
     let mut fc = [0u64; 2];
     let good = contiguous(Some(before), run, Some(after));
     let call = |r: *const dsd2pcm_run, fmt: u32, o: *mut u8, ol: usize, f: *mut u64, fl: usize| {
-        // SAFETY (test): every non-NULL pointer is valid for its length, or the call is
+        // SAFETY: every non-NULL pointer is valid for its length, or the call is
         // refused before it is read.
         unsafe { dsd2pcm_frames_convert(h, r, fmt, o.cast(), ol, f, fl, null_mut()) }
     };
     let o = out.as_mut_ptr();
     let f = fc.as_mut_ptr();
     assert_eq!(call(&good, 0, o, out_len, f, 2), DSD2PCM_OK);
-    // SAFETY (test): NULL handle.
+    // SAFETY: NULL handle.
     let rc = unsafe {
         dsd2pcm_frames_convert(
             null_mut(),
@@ -793,7 +796,7 @@ fn frames_convert_rejects_bad_arguments() {
     );
     assert!(out[..out_len].iter().all(|&b| b == 0xAB));
     assert_eq!(fc, [9, 9]);
-    // SAFETY (test): live handle.
+    // SAFETY: live handle.
     unsafe { dsd2pcm_frames_free(h) };
 }
 
@@ -807,7 +810,7 @@ fn frames_convert_rejects_overlapping_buffers() {
     let p = buf.as_mut_ptr();
     let mut fc = [0u64; 1];
     let call = |r: &dsd2pcm_run, o: *mut u8, f: *mut u64, st: *mut dsd2pcm_stats| {
-        // SAFETY (test): every pointer valid for its length; aliasing is what is tested,
+        // SAFETY: every pointer valid for its length; aliasing is what is tested,
         // and the call refuses it before making references.
         unsafe {
             dsd2pcm_frames_convert(h, r, 0, o.cast(), out_len, f, usize::from(!f.is_null()), st)
@@ -868,7 +871,7 @@ fn frames_convert_rejects_overlapping_buffers() {
     // The pointer array inside the output.
     let mut arr = vec![0u64; out_len / 8 + 2];
     let ap = arr.as_mut_ptr();
-    // SAFETY (test): `arr` is 8-byte aligned and holds more than one pointer.
+    // SAFETY: `arr` is 8-byte aligned and holds more than one pointer.
     unsafe { ap.cast::<*const u8>().write(p.cast_const()) };
     let sep2 = dsd2pcm_run {
         frame_ptrs: ap.cast(),
@@ -884,7 +887,7 @@ fn frames_convert_rejects_overlapping_buffers() {
         DSD2PCM_OK
     );
     drop((words, big, arr));
-    // SAFETY (test): live handle.
+    // SAFETY: live handle.
     unsafe { dsd2pcm_frames_free(h) };
 }
 
@@ -895,7 +898,7 @@ fn busy_and_poisoned_handles() {
     let mut out = vec![0u8; 2352 * 3];
     let r = contiguous(None, &a, None);
     let call = |out: &mut [u8]| {
-        // SAFETY (test): valid buffers.
+        // SAFETY: valid buffers.
         unsafe {
             dsd2pcm_frames_convert(
                 h,
@@ -909,7 +912,7 @@ fn busy_and_poisoned_handles() {
             )
         }
     };
-    // SAFETY (test): `h` is NULL or a live handle; only a shared reference.
+    // SAFETY: `h` is NULL or a live handle; only a shared reference.
     let handle = unsafe { h.as_ref() }.expect("a live handle");
     {
         let _held = handle.conv.lock().unwrap();
@@ -923,7 +926,7 @@ fn busy_and_poisoned_handles() {
     assert!(poison.is_err());
     assert_eq!(call(&mut out), DSD2PCM_E_INTERNAL);
     assert!(last_error().contains("unusable"));
-    // SAFETY (test): live handle, not in use.
+    // SAFETY: live handle, not in use.
     unsafe { dsd2pcm_frames_free(h) };
 }
 
@@ -937,8 +940,8 @@ fn panics_become_internal_errors() {
 
 #[test]
 fn last_error_is_per_thread() {
-    // SAFETY (test): NULL arguments are refused.
     assert_eq!(
+        // SAFETY: NULL arguments are refused.
         unsafe { dsd2pcm_frames_new(null(), null_mut()) },
         DSD2PCM_E_NULL
     );
@@ -960,20 +963,20 @@ fn count() {
     let _ = ALLOCS.try_with(|a| a.set(a.get() + 1));
 }
 
-// SAFETY (test): forwards to the system allocator.
+// SAFETY: forwards to the system allocator.
 unsafe impl std::alloc::GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
         count();
-        // SAFETY (test): the caller's contract, forwarded.
+        // SAFETY: the caller's contract, forwarded.
         unsafe { std::alloc::System.alloc(l) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
-        // SAFETY (test): as above.
+        // SAFETY: as above.
         unsafe { std::alloc::System.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, n: usize) -> *mut u8 {
         count();
-        // SAFETY (test): as above.
+        // SAFETY: as above.
         unsafe { std::alloc::System.realloc(p, l, n) }
     }
 }
@@ -1021,7 +1024,7 @@ fn alloc_case(filter: u32) {
             r.frame_count
         };
         let len = frames * 2352 * 6 * if fmt == 0 { 3 } else { 4 };
-        // SAFETY (test): valid buffers of the given lengths.
+        // SAFETY: valid buffers of the given lengths.
         unsafe {
             dsd2pcm_frames_convert(
                 h,
@@ -1040,7 +1043,7 @@ fn alloc_case(filter: u32) {
         assert_eq!(go(r, fmt), DSD2PCM_OK);
     }
     assert_eq!(ALLOCS.with(|a| a.get()), before_count, "filter {filter}");
-    // SAFETY (test): live handle.
+    // SAFETY: live handle.
     unsafe { dsd2pcm_frames_free(h) };
 }
 
@@ -1075,7 +1078,10 @@ fn simd_level_name() {
     assert!(!p.is_null());
     // SAFETY: the function returns a static NUL-terminated string.
     let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap();
-    assert!(["generic", "sse2", "avx2", "avx2fma"].contains(&s), "{s}");
+    assert!(
+        ["generic", "sse2", "avx2", "avx2fma", "neon"].contains(&s),
+        "{s}"
+    );
     assert_eq!(s, dsd::simd_level());
     // Static: the same pointer every time.
     assert_eq!(p, dsd2pcm_simd_level());
@@ -1094,7 +1100,7 @@ fn non_utf8_paths_on_unix() {
     let out = d.0.join(std::ffi::OsStr::from_bytes(b"out-\xe9.wav"));
     write_dsf(&inp, 1, 2);
     let c = |p: &std::path::Path| CString::new(p.as_os_str().as_bytes()).unwrap();
-    // SAFETY (test): valid strings and options.
+    // SAFETY: valid strings and options.
     let rc = unsafe {
         dsd2pcm_convert_file(
             c(&inp).as_ptr(),
@@ -1128,7 +1134,7 @@ fn dsd128_converts_with_the_precise_filter_only() {
             filter,
             ..file_opts(88_200)
         };
-        // SAFETY (test): valid strings and options.
+        // SAFETY: valid strings and options.
         let got = unsafe {
             dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), &o, null_mut())
         };
@@ -1167,7 +1173,7 @@ fn struct_size_is_checked() {
     let mut out = vec![0u8; 2352 * 3];
     let run = contiguous(None, &a, None);
     let convert = |r: *const dsd2pcm_run, st: *mut dsd2pcm_stats, out: &mut [u8]| {
-        // SAFETY (test): valid buffers; the structs are at least their struct_size.
+        // SAFETY: valid buffers; the structs are at least their struct_size.
         unsafe {
             dsd2pcm_frames_convert(
                 h,
@@ -1212,8 +1218,8 @@ fn struct_size_is_checked() {
             struct_size: too_small::<dsd2pcm_frames_config>(k),
             ..cfg
         };
-        // SAFETY (test): valid pointers.
         assert_eq!(
+            // SAFETY: valid pointers.
             unsafe { dsd2pcm_frames_new(&c, &mut hh) },
             DSD2PCM_E_INVALID_ARGUMENT
         );
@@ -1251,19 +1257,19 @@ fn struct_size_is_checked() {
     assert_eq!(st.known.channels, 1);
     let mut hh = null_mut();
     let c = newer(cfg, 1);
-    // SAFETY (test): valid pointers.
     assert_eq!(
+        // SAFETY: valid pointers.
         unsafe { dsd2pcm_frames_new((&raw const c).cast::<dsd2pcm_frames_config>(), &mut hh) },
         DSD2PCM_E_INVALID_ARGUMENT
     );
     assert!(hh.is_null());
     let c = newer(cfg, 0);
-    // SAFETY (test): valid pointers.
     assert_eq!(
+        // SAFETY: valid pointers.
         unsafe { dsd2pcm_frames_new((&raw const c).cast::<dsd2pcm_frames_config>(), &mut hh) },
         DSD2PCM_OK
     );
-    // SAFETY (test): live handles.
+    // SAFETY: live handles.
     unsafe {
         dsd2pcm_frames_free(hh);
         dsd2pcm_frames_free(h);
@@ -1277,7 +1283,7 @@ fn struct_size_is_checked_for_files() {
     let (inp, out) = (d.path("in.dsf"), d.path("out.wav"));
     write_dsf(&inp, 1, 2);
     let call = |o: *const dsd2pcm_file_options, rep: *mut dsd2pcm_file_report| {
-        // SAFETY (test): valid strings; the structs are at least their struct_size.
+        // SAFETY: valid strings; the structs are at least their struct_size.
         unsafe { dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), o, rep) }
     };
     let good = file_opts(88_200);
@@ -1366,7 +1372,7 @@ fn versioned_structs_old_and_new_callers() {
     old[4..8].copy_from_slice(&7u32.to_ne_bytes());
     old[8..16].copy_from_slice(&9u64.to_ne_bytes());
     let p = old.as_mut_ptr().cast::<LaterStruct>();
-    // SAFETY (test): `p` is readable for its struct_size (16) bytes.
+    // SAFETY: `p` is readable for its struct_size (16) bytes.
     let v = unsafe { read_struct(p.cast_const(), "old") }.ok().unwrap();
     assert_eq!(
         v,
@@ -1377,7 +1383,7 @@ fn versioned_structs_old_and_new_callers() {
             appended: 0
         }
     );
-    // SAFETY (test): `p` starts with a readable u32.
+    // SAFETY: `p` starts with a readable u32.
     let n = unsafe { out_struct(p, "old") }.ok().unwrap().unwrap();
     assert_eq!(n, 16);
     let w = LaterStruct {
@@ -1386,14 +1392,14 @@ fn versioned_structs_old_and_new_callers() {
         b: 2,
         appended: 3,
     };
-    // SAFETY (test): `p` is writable for 16 bytes and no reference to it is live.
+    // SAFETY: `p` is writable for 16 bytes and no reference to it is live.
     unsafe { write_struct(p, w, n) };
     assert_eq!(&old[..4], &16u32.to_ne_bytes());
     assert_eq!(&old[4..8], &1u32.to_ne_bytes());
     assert_eq!(&old[8..16], &2u64.to_ne_bytes());
     // Too short.
     old[..4].copy_from_slice(&15u32.to_ne_bytes());
-    // SAFETY (test): as above.
+    // SAFETY: as above.
     assert!(unsafe { read_struct(old.as_ptr().cast::<LaterStruct>(), "old") }.is_err());
 
     // Newer caller: our 24 bytes and 8 more.
@@ -1415,14 +1421,14 @@ fn versioned_structs_old_and_new_callers() {
     // direct write to `new` would invalidate `p` (Stacked Borrows).
     let pn = &raw mut new;
     let p = pn.cast::<LaterStruct>();
-    // SAFETY (test): `p` is readable for its struct_size bytes.
+    // SAFETY: `p` is readable for its struct_size bytes.
     let v = unsafe { read_struct(p.cast_const(), "new") }.ok().unwrap();
     assert_eq!((v.a, v.b, v.appended), (4, 5, 6));
     // A field we do not know, set: refused, whichever of its bytes is set.
     for byte in 0..8 {
-        // SAFETY (test): `pn` points to `new`, and no reference to it is live.
+        // SAFETY: `pn` points to `new`, and no reference to it is live.
         unsafe { (*pn).extra = 1 << (8 * byte) };
-        // SAFETY (test): as above.
+        // SAFETY: as above.
         let e = unsafe { read_struct(p.cast_const(), "new") }.err().unwrap();
         assert_eq!(e.0, DSD2PCM_E_INVALID_ARGUMENT);
         assert!(
@@ -1432,12 +1438,12 @@ fn versioned_structs_old_and_new_callers() {
         );
     }
     // An output struct's unknown bytes are the caller's: left alone.
-    // SAFETY (test): `pn` points to `new`, and no reference to it is live.
+    // SAFETY: `pn` points to `new`, and no reference to it is live.
     unsafe { (*pn).extra = 0xDEAD_BEEF };
-    // SAFETY (test): as above.
+    // SAFETY: as above.
     let n = unsafe { out_struct(p, "new") }.ok().unwrap().unwrap();
     assert_eq!(n, size_of::<LaterStruct>());
-    // SAFETY (test): writable for n bytes; no reference to `new` is live.
+    // SAFETY: writable for n bytes; no reference to `new` is live.
     unsafe { write_struct(p, w, n) };
     assert_eq!(new.known.struct_size as usize, size_of::<Newest>());
     assert_eq!((new.known.a, new.known.appended), (1, 3));
@@ -1455,7 +1461,7 @@ fn no_clobber() {
     let (inp, out) = (d.path("in.dsf"), d.path("out.wav"));
     write_dsf(&inp, 2, 2);
     let call = |o: *const dsd2pcm_file_options| {
-        // SAFETY (test): valid strings; `o` is readable for its struct_size bytes.
+        // SAFETY: valid strings; `o` is readable for its struct_size bytes.
         unsafe { dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), o, null_mut()) }
     };
     let keep = dsd2pcm_file_options {
@@ -1468,7 +1474,7 @@ fn no_clobber() {
     assert_eq!(call(&keep), DSD2PCM_E_EXISTS);
     assert!(last_error().contains("no-clobber"), "{}", last_error());
     assert_eq!(std::fs::read(&out).unwrap(), b"precious");
-    // SAFETY (test): a static string.
+    // SAFETY: a static string.
     let name = unsafe { CStr::from_ptr(dsd2pcm_status_str(DSD2PCM_E_EXISTS)) };
     assert_eq!(name.to_str().unwrap(), "output exists");
     let bad = dsd2pcm_file_options {
@@ -1482,7 +1488,7 @@ fn no_clobber() {
     let n = dsd2pcm_file_options::V1_SIZE;
     let mut buf = vec![0u64; n / 8 + 1];
     let p = buf.as_mut_ptr().cast::<u8>();
-    // SAFETY (test): `keep` is a live struct of more than `n` bytes; `buf` holds at least
+    // SAFETY: `keep` is a live struct of more than `n` bytes; `buf` holds at least
     // n + 4 bytes and does not overlap it.
     unsafe {
         std::ptr::copy_nonoverlapping((&keep as *const dsd2pcm_file_options).cast::<u8>(), p, n);
@@ -1502,9 +1508,148 @@ fn no_clobber() {
 #[test]
 fn current_sizes() {
     let want = match (size_of::<usize>(), std::mem::align_of::<u64>()) {
-        (8, _) => 56,
-        (4, 4) => 40,
-        _ => 48,
+        (8, _) => 64,
+        (4, 4) => 52,
+        _ => 56,
     };
     assert_eq!(size_of::<dsd2pcm_file_options>(), want);
+}
+
+/// Salvage mode: a truncated file is refused by default, and with `salvage` 1 is converted
+/// up to its last complete block, returning `DSD2PCM_SALVAGED` with the report filled in; an
+/// intact file returns `DSD2PCM_OK`; a bad value is refused; a caller of the 0.2.0 size
+/// (its struct ends before `salvage`) gets the old behaviour.
+#[test]
+#[cfg_attr(miri, ignore = "file I/O")]
+fn salvage() {
+    let d = TempDir::new("salvage");
+    let (inp, out) = (d.path("in.dsf"), d.path("out.wav"));
+    write_dsf(&inp, 2, 4);
+    let whole = std::fs::read(&inp).unwrap();
+    let call = |o: *const dsd2pcm_file_options, rep: *mut dsd2pcm_file_report| {
+        // SAFETY: valid strings; `o` is readable for its struct_size bytes.
+        unsafe { dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), o, rep) }
+    };
+    let on = dsd2pcm_file_options {
+        salvage: 1,
+        ..file_opts(88_200)
+    };
+    let mut rep = report_init();
+    assert_eq!(call(&on, &mut rep), DSD2PCM_OK, "{}", last_error());
+    assert_eq!((rep.gap_count, rep.gap_samples), (0, 0));
+    // Cut inside the last block group.
+    std::fs::write(&inp, &whole[..whole.len() - 1000]).unwrap();
+    std::fs::remove_file(&out).unwrap();
+    assert_eq!(call(&file_opts(88_200), null_mut()), DSD2PCM_E_FORMAT);
+    assert!(!out.exists());
+    let mut rep = report_init();
+    assert_eq!(call(&on, &mut rep), DSD2PCM_SALVAGED);
+    assert!(last_error().contains("1 gap"), "{}", last_error());
+    assert!(out.exists());
+    assert!(rep.gap_count > 0);
+    assert!(rep.gap_samples > 0);
+    assert_eq!(rep.struct_size as usize, size_of::<dsd2pcm_file_report>());
+    // SAFETY: a static string.
+    let name = unsafe { CStr::from_ptr(dsd2pcm_status_str(DSD2PCM_SALVAGED)) };
+    assert_eq!(name.to_str().unwrap(), "converted, input damaged");
+    let bad = dsd2pcm_file_options { salvage: 2, ..on };
+    assert_eq!(call(&bad, null_mut()), DSD2PCM_E_INVALID_ARGUMENT);
+    assert!(last_error().contains("salvage 2"), "{}", last_error());
+    // A 0.2.0 caller: the struct ends before `reserved`; what follows is not read.
+    let _ = std::fs::remove_file(&out);
+    let n = std::mem::offset_of!(dsd2pcm_file_options, reserved);
+    let mut buf = [0u64; 16];
+    let p = buf.as_mut_ptr().cast::<u8>();
+    // SAFETY: `buf` holds more than size_of::<dsd2pcm_file_options>() bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping((&raw const on).cast::<u8>(), p, n);
+        *p.cast::<dsd2pcm_file_options>() = dsd2pcm_file_options {
+            struct_size: n as u32,
+            ..*p.cast::<dsd2pcm_file_options>()
+        };
+    }
+    assert_eq!(
+        call(p.cast::<dsd2pcm_file_options>(), null_mut()),
+        DSD2PCM_E_FORMAT
+    );
+}
+
+/// `output_format`: 0 is WAV, 1 is FLAC (a FLAC stream, or `DSD2PCM_E_NOT_BUILT` and no
+/// file in a build without `flac-encode`), anything else is refused.
+#[test]
+#[cfg_attr(miri, ignore = "file I/O")]
+fn output_format() {
+    let d = TempDir::new("outfmt");
+    let (inp, out) = (d.path("in.dsf"), d.path("out.bin"));
+    write_dsf(&inp, 2, 4);
+    let call = |o: &dsd2pcm_file_options| {
+        // SAFETY: valid strings and options; no report.
+        unsafe { dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), o, null_mut()) }
+    };
+    let wav = dsd2pcm_file_options {
+        output_format: DSD2PCM_OUTPUT_WAV,
+        ..file_opts(88_200)
+    };
+    assert_eq!(call(&wav), DSD2PCM_OK, "{}", last_error());
+    assert_eq!(&std::fs::read(&out).unwrap()[..4], b"RIFF");
+    std::fs::remove_file(&out).unwrap();
+    let flac = dsd2pcm_file_options {
+        output_format: DSD2PCM_OUTPUT_FLAC,
+        ..wav
+    };
+    if cfg!(feature = "flac-encode") {
+        assert_eq!(call(&flac), DSD2PCM_OK, "{}", last_error());
+        assert_eq!(&std::fs::read(&out).unwrap()[..4], b"fLaC");
+    } else {
+        assert_eq!(call(&flac), DSD2PCM_E_NOT_BUILT);
+        assert!(last_error().contains("FLAC"), "{}", last_error());
+        assert!(!out.exists());
+    }
+    let bad = dsd2pcm_file_options {
+        output_format: 2,
+        ..wav
+    };
+    assert_eq!(call(&bad), DSD2PCM_E_INVALID_ARGUMENT);
+    assert!(last_error().contains("output_format 2"), "{}", last_error());
+}
+
+/// The wide-character variant takes a path with characters outside the ANSI code page
+/// (Cyrillic, CJK, an emoji) and gives the same bytes as the narrow one.
+#[cfg(windows)]
+#[test]
+fn convert_file_w_takes_paths_outside_the_code_page() {
+    use std::os::windows::ffi::OsStrExt;
+    fn wide(p: &std::path::Path) -> Vec<u16> {
+        p.as_os_str().encode_wide().chain(Some(0)).collect()
+    }
+    let d = TempDir::new("wide");
+    let inp = d.path("музыка-日本語-🎵.dsf");
+    let (ours, plain) = (d.path("выход-日本語-🎵.wav"), d.path("plain.wav"));
+    write_dsf(&inp, 2, 10);
+    let o = file_opts(176_400);
+    let mut rep = report_init();
+    // SAFETY (test): valid NUL-terminated UTF-16 strings, options and report.
+    let rc =
+        unsafe { dsd2pcm_convert_file_w(wide(&inp).as_ptr(), wide(&ours).as_ptr(), &o, &mut rep) };
+    assert_eq!(rc, DSD2PCM_OK, "{}", last_error());
+    assert!(rep.out_samples > 0);
+    let (opts, _) = file_options(&o).ok().unwrap();
+    dsd::convert_file(&inp, &plain, &opts).unwrap();
+    assert_eq!(
+        std::fs::read(&ours).unwrap(),
+        std::fs::read(&plain).unwrap()
+    );
+    // NULL and empty paths are refused.
+    // SAFETY (test): NULL is checked by the library; the empty string is a lone NUL.
+    unsafe {
+        let nul = [0u16];
+        assert_eq!(
+            dsd2pcm_convert_file_w(null(), wide(&ours).as_ptr(), &o, null_mut()),
+            DSD2PCM_E_NULL
+        );
+        assert_eq!(
+            dsd2pcm_convert_file_w(nul.as_ptr(), wide(&ours).as_ptr(), &o, null_mut()),
+            DSD2PCM_E_INVALID_ARGUMENT
+        );
+    }
 }

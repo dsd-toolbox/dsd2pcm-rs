@@ -2,7 +2,7 @@
 
 # Quality of X.Y.Z against W.W.W
 
-Measured with: dsd-measure 0.1.2 (commit 3eaec2d) and [suites/dsd2pcm.toml](../../suites/dsd2pcm.toml);
+Measured with: dsd-measure 0.1.4 (commit 905a155) and [suites/dsd2pcm.toml](../../suites/dsd2pcm.toml);
 dsd2pcm X.Y.Z at commit CANDIDATE-SHA and W.W.W from tag vW.W.W (commit TAG-SHA), both built
 with Rust RUST-VERSION; on CPU MODEL (the model as `lscpu` prints it, not a host name),
 on YYYY-MM-DD. Changes beyond the suite's measured run-to-run spread (any change of 0.01 dB

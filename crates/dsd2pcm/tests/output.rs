@@ -8,10 +8,13 @@ use dsd2pcm::{
     convert_file, convert_file_to, convert_file_with, Error, OutputOptions, PcmOptions, PcmRate,
 };
 use std::io::Cursor;
-use std::ops::ControlFlow;
+mod common;
+use common::Probe;
+use prodash::progress::Discard;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
 /// A stereo DSF of `bytes` bytes per channel at `rate`.
 fn dsf(bytes: usize, rate: u32) -> Vec<u8> {
@@ -82,15 +85,9 @@ fn cancelled_conversion_leaves_existing_output() {
     let opts = PcmOptions::new(PcmRate::Hz176400);
     // Cancel at once, and after some blocks have been written to the temporary file.
     for after in [0, 1] {
-        let mut calls = 0;
-        let r = convert_file_with(&inp, &out, &opts, &mut |_| {
-            calls += 1;
-            if calls > after {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        });
+        let mut probe = Probe::cancelling(after);
+        let flag = probe.flag();
+        let r = convert_file_with(&inp, &out, &opts, &mut probe, &flag);
         assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
         assert_eq!(std::fs::read(&out).unwrap(), PRECIOUS);
         assert_eq!(names(&d), ["in.dsf", "out.wav"]);
@@ -155,47 +152,55 @@ fn cancelled_conversion_leaves_no_partial_output() {
     let (inp, out) = (d.join("in.dsf"), d.join("out.wav"));
     std::fs::write(&inp, dsf(400_000, 2_822_400)).unwrap();
     let opts = PcmOptions::new(PcmRate::Hz352800);
-    let mut blocks = 0;
-    let r = convert_file_with(&inp, &out, &opts, &mut |p| {
-        if p.done > 0 {
-            blocks += 1;
-        }
-        if blocks >= 2 {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    });
+    // Cancel at the third set: the initial 0 and two blocks have been reported.
+    let mut probe = Probe::cancelling(2);
+    let flag = probe.flag();
+    let r = convert_file_with(&inp, &out, &opts, &mut probe, &flag);
     assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
-    assert!(blocks >= 2, "cancelled after some blocks were written");
+    assert!(
+        probe.seen().len() >= 3,
+        "cancelled after some blocks were written"
+    );
     assert!(!out.exists());
     assert_eq!(names(&d), ["in.dsf"]);
     std::fs::remove_dir_all(&d).unwrap();
 }
 
-/// The temporary file is `.dsd2pcm-<pid>-<n>.tmp` in the output's directory, whatever the
+/// The temporary file is `.dsd2pcm-XXXXXX.tmp` in the output's directory, whatever the
 /// output's name, so a 255-byte output name works.
 #[test]
 fn temporary_name_is_short_and_fixed() {
     let d = dir("names");
     let inp = d.join("in.dsf");
     std::fs::write(&inp, dsf(20_000, 2_822_400)).unwrap();
-    let long = format!("{}.wav", "x".repeat(251));
-    assert_eq!(long.len(), 255);
+    // 255 bytes is the longest name on Unix; Windows also limits the whole path to 259
+    // characters without the `\\?\` prefix, so there the name is as long as the path allows.
+    let width = if cfg!(windows) {
+        250usize.saturating_sub(d.as_os_str().len()).min(251)
+    } else {
+        251
+    };
+    let long = format!("{}.wav", "x".repeat(width));
+    if !cfg!(windows) {
+        assert_eq!(long.len(), 255);
+    }
     let out = d.join(&long);
     let opts = PcmOptions::new(PcmRate::Hz176400);
-    let mut seen = Vec::new();
-    convert_file_with(&inp, &out, &opts, &mut |p| {
-        if p.done > 0 && seen.is_empty() {
-            seen = names(&d);
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (seen2, d2) = (seen.clone(), d.clone());
+    let mut probe = Probe::hooked(move |_, step| {
+        if step > 0 && seen2.lock().unwrap().is_empty() {
+            *seen2.lock().unwrap() = names(&d2);
         }
-        ControlFlow::Continue(())
-    })
-    .unwrap();
+        false
+    });
+    let flag = probe.flag();
+    convert_file_with(&inp, &out, &opts, &mut probe, &flag).unwrap();
+    let seen = seen.lock().unwrap().clone();
     let tmp: Vec<&String> = seen.iter().filter(|n| n.ends_with(".tmp")).collect();
     assert_eq!(tmp.len(), 1, "{seen:?}");
-    let want = format!(".dsd2pcm-{}-", std::process::id());
-    assert!(tmp[0].starts_with(&want), "{}", tmp[0]);
+    assert!(tmp[0].starts_with(".dsd2pcm-"), "{}", tmp[0]);
+    assert!(tmp[0].len() < 40, "{}", tmp[0]);
     assert_eq!(names(&d), ["in.dsf", long.as_str()]);
     std::fs::remove_dir_all(&d).unwrap();
 }
@@ -285,18 +290,20 @@ fn unwritable_directory_is_refused_before_converting() {
     std::fs::create_dir(&ro).unwrap();
     std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o555)).unwrap();
     if std::fs::File::create(ro.join("probe")).is_err() {
-        let mut calls = 0;
+        let mut probe = Probe::new();
+        let flag = probe.flag();
         let r = convert_file_with(
             &inp,
             &ro.join("out.wav"),
             &PcmOptions::new(PcmRate::Hz176400),
-            &mut |_| {
-                calls += 1;
-                ControlFlow::Continue(())
-            },
+            &mut probe,
+            &flag,
         );
         assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
-        assert_eq!(calls, 0, "refused before the conversion started");
+        assert!(
+            probe.seen().is_empty(),
+            "refused before the conversion started"
+        );
     }
     std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::remove_dir_all(&d).unwrap();
@@ -315,18 +322,24 @@ fn no_clobber_refuses_an_existing_output() {
     std::fs::write(&inp, dsf(50_000, 2_822_400)).unwrap();
     let opts = PcmOptions::new(PcmRate::Hz88200);
     let keep = OutputOptions::default().with_no_clobber(true);
-    convert_file_to(&inp, &out, &opts, &keep, &mut |_| ControlFlow::Continue(())).unwrap();
+    convert_file_to(
+        &inp,
+        &out,
+        &opts,
+        &keep,
+        &mut Discard,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     convert_file(&inp, &plain, &opts).unwrap();
     assert_eq!(std::fs::read(&out).unwrap(), std::fs::read(&plain).unwrap());
 
     std::fs::write(&out, PRECIOUS).unwrap();
-    let mut calls = 0;
-    let r = convert_file_to(&inp, &out, &opts, &keep, &mut |_| {
-        calls += 1;
-        ControlFlow::Continue(())
-    });
+    let mut probe = Probe::new();
+    let flag = probe.flag();
+    let r = convert_file_to(&inp, &out, &opts, &keep, &mut probe, &flag);
     assert!(is_exists(&r), "{r:?}");
-    assert_eq!(calls, 0, "refused before converting");
+    assert!(probe.seen().is_empty(), "refused before converting");
     assert_eq!(std::fs::read(&out).unwrap(), PRECIOUS);
     // A symbolic link, even a dangling one, counts as existing.
     #[cfg(unix)]
@@ -338,7 +351,8 @@ fn no_clobber_refuses_an_existing_output() {
             &link,
             &opts,
             &keep,
-            &mut |_| ControlFlow::Continue(()),
+            &mut Discard,
+            &AtomicBool::new(false),
         );
         assert!(is_exists(&r), "{r:?}");
         assert!(!d.join("nowhere.wav").exists());
@@ -358,15 +372,16 @@ fn no_clobber_never_replaces_a_file_that_appears_meanwhile() {
     std::fs::write(&inp, dsf(200_000, 2_822_400)).unwrap();
     let opts = PcmOptions::new(PcmRate::Hz176400);
     let keep = OutputOptions::default().with_no_clobber(true);
-    let mut calls = 0;
-    let r = convert_file_to(&inp, &out, &opts, &keep, &mut |_| {
-        calls += 1;
-        if calls == 2 {
-            std::fs::write(&out, PRECIOUS).unwrap();
+    let out2 = out.clone();
+    let mut probe = Probe::hooked(move |n, _| {
+        if n == 2 {
+            std::fs::write(&out2, PRECIOUS).unwrap();
         }
-        ControlFlow::Continue(())
+        false
     });
-    assert!(calls > 2);
+    let flag = probe.flag();
+    let r = convert_file_to(&inp, &out, &opts, &keep, &mut probe, &flag);
+    assert!(probe.seen().len() > 2);
     assert!(is_exists(&r), "{r:?}");
     assert_eq!(std::fs::read(&out).unwrap(), PRECIOUS);
     assert_eq!(names(&d), ["in.dsf", "out.wav"]);

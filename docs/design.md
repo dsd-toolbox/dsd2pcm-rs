@@ -122,8 +122,8 @@ filter.
 
 ## DSD128 and DSD256 input
 
-The precise filter converts DSD128 and DSD256 input at the standard and 30 kHz cutoffs and at
-the same three output rates (the decimation from the input rate is 2 and 4 times DSD64's).
+The precise filter converts DSD128 and DSD256 input at every cutoff (standard, 30 kHz and wide,
+the wide one at 176.4 and 352.8 kHz only) and at the same three output rates (the decimation from the input rate is 2 and 4 times DSD64's).
 Only the first stage S1 differs: it decimates the bit stream to 352.8 kHz by table lookup as
 for DSD64, every second (DSD128) or fourth (DSD256) byte, with a longer window; the stages
 after it, and so the output rates, cutoffs and the exact-integer arithmetic, are those of
@@ -155,8 +155,13 @@ largest deviation from unit gain up to 40 kHz.)
 - **Kernels.** DSD128 and DSD256 input runs the ordered kernels only (no lanes, paired tables
   or carry) so far, and S1's generic window path for the 20- and 36-byte windows; speed has
   not been measured.
-- **Not offered (yet):** the fast and pysacd filters (their design is DSD64's), the wide
-  cutoff, and DSD512 and DSD1024 (which the readers accept). The passband of the composite
+- **The wide cutoff** has its own S1 tables for each input rate (`S1_X2_WIDE`, `S1_X4_WIDE`,
+  also scaled by 2^30). At 176.4 kHz the plan is DSD64's. At 352.8 kHz the first F40 stage,
+  run on S1's finer grid, would have a partial sum bound of 2^53.49, past the exactness limit
+  of 2^53, so a one-tap stage first rounds S1's output (half to even) to the 2^26 grid, as
+  every stage's output is, and the two F40 stages run on that grid. The exactness test
+  proves the bound for each of these plans.
+- **Not offered (yet):** the fast and pysacd filters (their design is DSD64's), and DSD512 and DSD1024 (which the readers accept). The passband of the composite
   filters at these input rates has not been measured; a 1260 Hz tone at 0.4 of full modulation
   comes out within 0.3 % of its level at every output rate and cutoff, as for DSD64 (a test).
 
@@ -241,11 +246,12 @@ at run time (`decimator/dispatch.rs`, the crate's only `unsafe`):
 | Level | Where | FMA |
 |---|---|---|
 | `avx2fma` | x86 and x86-64 with AVX2 and FMA | in proven stages |
+| `neon` | aarch64 | in proven stages |
 | `avx2` | x86 and x86-64 with AVX2, no FMA | no |
 | `sse2` | x86-64 and 32-bit x86 without AVX2 | no |
 | `generic` | every target | no |
 
-A `neon` level for aarch64 is in preparation. `DSD2PCM_SIMD` caps the level, for tests and
+The `neon` level (aarch64, lanes with proven-exact FMA) is described below. `DSD2PCM_SIMD` caps the level, for tests and
 benchmarks.
 
 **Why run-time dispatch.** One binary runs at full speed on a NAS Celeron and on a desktop
@@ -489,7 +495,7 @@ that do not decode as a frame (an ID3v1 tag, padding) are not audio and end the 
 
 ## Progress and cancel
 
-`dsd64_to_pcm_with` calls its hook on the calling thread before the first block and after
+`dsd_to_pcm_with` calls its hook on the calling thread before the first block and after
 each block is written (never from the worker threads), with the output samples per channel
 done and the total; `Break` returns `Error::Cancelled` at once. Both file drivers (the
 exact filters' and pysacd's) call it through `convert::report` at their block
@@ -589,11 +595,18 @@ libunwind. The way to a marked shared library is to link it against the system's
   An SSE4.2 build measured within noise of SSE2, so there is no SSE4 level. AVX2 CPUs never
   pick this level; their loop loads vectors through slices, which measured 10-15 % faster
   with AVX2 than the whole-vector form.
-- Run-time dispatch (`decimator/dispatch.rs`, the crate's only `unsafe`): generic, SSE2
+- Lanes on aarch64 (level `neon`, every aarch64 CPU: NEON and FMA are the baseline): the
+  same loop as at `sse2` on x86-64 (whole-vector loads, blocks of 4 output vectors, 8 sums,
+  in every stage; 2, 8 and 16 measured slower on a Neoverse N2), the paired S1 tables and
+  the frame carry, lanes from 1024 outputs (2048 wide), and fused multiply-adds in every
+  stage proven exact, in lanes and in the ordered kernels of short passes. No
+  `#[target_feature]` is needed, so the level adds no `unsafe`.
+- Run-time dispatch (`decimator/dispatch.rs`, the crate's only `unsafe`): generic, NEON
+  (aarch64), SSE2
   (picked on x86 and x86-64 CPUs without AVX2), AVX2, and AVX2 with FMA. FMA is used only in stages that `decimator/exact.rs` proves exact from
   the tables and stage plan (every product and partial sum an integer below 2^53); the
   test `sums_are_exact` fails if a table or stage change breaks the proof, and such a stage
-  runs unfused. `DSD2PCM_SIMD=generic|sse2|avx2|avx2fma` caps the level; the golden hashes in
+  runs unfused. `DSD2PCM_SIMD=generic|neon|sse2|avx2|avx2fma` caps the level; the golden hashes in
   `tests/identity.rs` are checked at every level the CPU has.
 - Whole-file conversion quantises each piece straight into its slot of a per-block sample
   buffer and interleaves once into the output bytes; stage input is read straight from the
@@ -643,15 +656,16 @@ missing audio. Each rule has a test with a crafted file (`tests/containers.rs`,
 output in place, because a conversion that fails or is stopped part-way must not destroy the
 file the user had, nor leave a partial WAV that a reader would take as complete.
 
-- Every cheap check runs first: input, rate, options, the 4 GiB estimate, and the output
-  path. A directory or a path ending in a separator, and an existing device, FIFO or socket,
+- Every cheap check runs first: input, rate, options, and the output
+  path. When the estimated WAV size passes 4 GiB, `convert_file` turns RF64 on automatically
+  (files under 4 GiB stay RIFF). A directory or a path ending in a separator, and an existing device, FIFO or socket,
   are refused (writing a WAV into a device node or a pipe is never what was meant, and
   replacing one would break the system). An existing regular file must be writable (it is
   opened for writing, without truncating, as a probe), as in 0.1.1 where it was overwritten.
 - The output is the input if both name the same file: on Unix by device and inode, which
   also catches hard links; elsewhere by canonical path. Converting a file onto itself is
   refused rather than left to the rename, which would replace the input.
-- The WAV goes to `.dsd2pcm-PID-N.tmp` in the output's directory, created exclusively (an
+- The WAV goes to `.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's directory, created exclusively (an
   existing file or symbolic link of that name is never opened). The name does not derive
   from the output's name, so a 255-byte output name works. Creating it is also the check
   that the directory is writable, before any conversion work. When it replaces a file it is
@@ -662,9 +676,9 @@ file the user had, nor leave a partial WAV that a reader would take as complete.
   file is removed by its drop guard. A symbolic link at the output path is replaced by the
   new file, not followed: the rename acts on the directory entry.
 - The command-line tool turns SIGINT and SIGTERM (Ctrl-C and Ctrl-Break on Windows) into a
-  cancel through the progress hook, so the same cleanup runs, and exits with 128 + the
+  cancel through the cancel flag, so the same cleanup runs, and exits with 128 + the
   signal number; a second signal ends it at once. Only SIGKILL, a crash or a power loss can
-  leave a `.dsd2pcm-PID-N.tmp` behind, which is safe to delete. The library installs no
+  leave a `.dsd2pcm-XXXXXX.tmp` behind, which is safe to delete. The library installs no
   signal handlers: that is the application's choice.
 - No-clobber (`OutputOptions::no_clobber`, `-n`, `dsd2pcm_file_options.no_clobber`): an
   existing output is refused before converting, and the result is put in place with

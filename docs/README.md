@@ -10,7 +10,7 @@ Start with the [Quick start](../README.md#quick-start) in the README.
 ## Install
 
 - [Platforms](../README.md#platforms): release archives, `cargo install dsd2pcm-cli`
-- [Releases](https://github.com/dsd-toolbox/dsd2pcm-rs/releases): the latest is <!-- facts:release repo=dsd-toolbox/dsd2pcm-rs fmt="{version} ({date})" -->0.1.2 (2026-11-24)<!-- /facts -->
+- [Releases](https://github.com/dsd-toolbox/dsd2pcm-rs/releases): the latest is <!-- facts:release repo=dsd-toolbox/dsd2pcm-rs fmt="{version} ({date})" -->0.2.1 (2026-11-26)<!-- /facts -->
 - [C library binary releases](c-api.md#binary-releases): archives, checksums and attestations
 
 ## Use
@@ -26,11 +26,15 @@ Start with the [Quick start](../README.md#quick-start) in the README.
 ## Internals
 
 - [Design](design.md): the design decisions and their reasons, and how the conversion works
+- [FLAC output design](flac-output-design.md): encoder, feature, API and output contract for FLAC writing (design only)
 - [Performance](performance.md): speed of `precise` and `fast` against scarletbook-pcm 0.7.0, including the gaps
 - [PCM quality](pcm-quality.md): the measured audio quality of every filter and rate
 - [Release quality comparison](quality/README.md): each release measured against the previous one
 - [Fuzzing](fuzzing.md): the fuzz targets and how to run them
+- [CI](ci.md): which check runs on the lab, which runs on GitHub, and the rule for a new job
+- [Which checks a pull request runs](lab-ci.md): the pre-merge checks, including a Markdown-only change
 - [Testing for long-lived processes](testing.md): soak, leak loop, Miri, ThreadSanitizer, valgrind
+- [ARM (aarch64 Linux) test plan](arm-test-plan.md): what is published for ARM, what the lab tests, what it does not
 
 ## Project
 

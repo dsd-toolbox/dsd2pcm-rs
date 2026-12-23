@@ -2,14 +2,18 @@
 //! reads and writes, each with its `SAFETY` reasoning, and `#[no_mangle]`. Each entry point
 //! checks its pointers for NULL and its lengths, then runs inside `guard`, which catches
 //! panics.
-#![deny(clippy::undocumented_unsafe_blocks)]
 
-use crate::*;
+use super::*;
 use dsd::frames::{Frames, PcmOut, Run};
 use std::ffi::CStr;
 use std::mem::size_of;
-use std::ops::ControlFlow;
 use std::path::Path;
+
+/// C's `wchar_t` on Windows (UTF-16).
+#[cfg(windows)]
+#[allow(non_camel_case_types)]
+pub type wchar_t = u16;
+use std::sync::atomic::AtomicBool;
 
 /// The library version, for example "0.1.0": a static NUL-terminated string.
 #[no_mangle]
@@ -33,7 +37,7 @@ pub extern "C" fn dsd2pcm_abi_version() -> u32 {
 }
 
 /// The SIMD level the library's kernels use now, as a static NUL-terminated ASCII string:
-/// "generic", "sse2", "avx2" or "avx2fma" (the words the environment variable `DSD2PCM_SIMD`
+/// "generic", "sse2", "avx2", "avx2fma" or "neon" (the words the environment variable `DSD2PCM_SIMD`
 /// takes, which caps it). Never NULL; valid for the life of the process; do not free it. Every
 /// level gives the same output bytes: the name is for logs and bug reports. Later versions may
 /// return other names. (Since 0.2.1.)
@@ -199,8 +203,8 @@ unsafe fn slice_mut<'a, T>(p: *mut T, len: usize) -> &'a mut [T] {
     }
 }
 
-/// Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter at
-/// the standard and low cutoffs) to a 24-bit WAV file.
+/// Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a
+/// 24-bit WAV file.
 ///
 /// `input_path` and `output_path` are NUL-terminated paths: on Unix raw bytes (any encoding
 /// the file system accepts), elsewhere UTF-8. The WAV is written to a temporary file in the
@@ -230,6 +234,72 @@ pub unsafe extern "C" fn dsd2pcm_convert_file(
         let input = unsafe { path(input_path, "input_path") }?;
         // SAFETY: as above.
         let output = unsafe { path(output_path, "output_path") }?;
+        // SAFETY: the contract of this function, passed on.
+        unsafe { convert_paths(input, output, options, report) }
+    })
+}
+
+/// The wide-character variant of `dsd2pcm_convert_file`, Windows only: `input_path` and
+/// `output_path` are NUL-terminated UTF-16 strings (`wchar_t` on Windows), so a path with
+/// characters outside the active code page can be passed. Everything else is as for
+/// `dsd2pcm_convert_file`. (Since 0.3.1.)
+///
+/// # Safety
+/// `input_path` and `output_path` are NULL or NUL-terminated UTF-16 strings; the rest as
+/// for `dsd2pcm_convert_file`.
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "C" fn dsd2pcm_convert_file_w(
+    input_path: *const wchar_t,
+    output_path: *const wchar_t,
+    options: *const dsd2pcm_file_options,
+    report: *mut dsd2pcm_file_report,
+) -> c_int {
+    guard(|| {
+        // SAFETY: NUL-terminated or NULL by the contract; NULL is checked.
+        let input = unsafe { wide_path(input_path, "input_path") }?;
+        // SAFETY: as above.
+        let output = unsafe { wide_path(output_path, "output_path") }?;
+        // SAFETY: the contract of this function, passed on.
+        unsafe { convert_paths(&input, &output, options, report) }
+    })
+}
+
+/// A path from a NUL-terminated UTF-16 string. Unpaired surrogates are kept, as Windows
+/// file names allow them.
+///
+/// # Safety
+/// `p` is NULL or points to a NUL-terminated `wchar_t` string.
+#[cfg(windows)]
+unsafe fn wide_path(p: *const wchar_t, name: &str) -> Result<std::path::PathBuf, Fail> {
+    use std::os::windows::ffi::OsStringExt;
+    if p.is_null() {
+        return Err(null(name));
+    }
+    let mut len = 0usize;
+    // SAFETY: reads up to and including the NUL the caller guarantees.
+    while unsafe { p.add(len).read_unaligned() } != 0 {
+        len += 1;
+    }
+    if len == 0 {
+        return Err(invalid(format!("{name} is empty")));
+    }
+    // SAFETY: `len` units were just read from `p`.
+    let units = unsafe { std::slice::from_raw_parts(p, len) };
+    Ok(std::ffi::OsString::from_wide(units).into())
+}
+
+/// The conversion behind both path variants, with the paths already read.
+///
+/// # Safety
+/// `options` and `report` as for `dsd2pcm_convert_file`.
+unsafe fn convert_paths(
+    input: &Path,
+    output: &Path,
+    options: *const dsd2pcm_file_options,
+    report: *mut dsd2pcm_file_report,
+) -> Result<(), Fail> {
+    {
         // SAFETY: NULL or a `dsd2pcm_file_options` of `struct_size` bytes (contract). It is
         // copied, so later changes by the caller do not matter.
         let o = unsafe { read_struct(options, "options") }?;
@@ -238,13 +308,15 @@ pub unsafe extern "C" fn dsd2pcm_convert_file(
         let report_bytes = unsafe { out_struct(report, "report") }?;
         let (opts, out_opts) = file_options(&o)?;
         let (cb, user_data) = (o.progress, o.user_data);
-        let mut hook = |p: dsd::Progress| match cb {
-            // SAFETY: a C function pointer supplied by the caller, called with the
-            // documented arguments; it must not unwind (contract).
-            Some(f) if unsafe { f(p.done, p.total, user_data) } != 0 => ControlFlow::Break(()),
-            _ => ControlFlow::Continue(()),
-        };
-        let rep = match dsd::convert_file_to(input, output, &opts, &out_opts, &mut hook) {
+        let cancel = AtomicBool::new(false);
+        let user = UserData(user_data);
+        let mut hook = dsd::progress::FnProgress::new(&cancel, move |done, total| match cb {
+            // SAFETY: a C function pointer supplied by the caller, called with the documented
+            // arguments; it must not unwind (contract). Non-zero cancels.
+            Some(f) => unsafe { f(done, total, user.get()) == 0 },
+            None => true,
+        });
+        let rep = match dsd::convert_file_to(input, output, &opts, &out_opts, &mut hook, &cancel) {
             Ok(rep) => rep,
             Err(dsd::Error::Io(e))
                 if out_opts.no_clobber && e.kind() == std::io::ErrorKind::AlreadyExists =>
@@ -257,8 +329,12 @@ pub unsafe extern "C" fn dsd2pcm_convert_file(
             // SAFETY: not NULL; writable for `struct_size >= n` bytes (contract).
             unsafe { write_struct(report, file_report(&rep), n) };
         }
-        Ok(())
-    })
+        if rep.gaps.is_empty() {
+            Ok(())
+        } else {
+            Err(Fail(DSD2PCM_SALVAGED, gaps_text(&rep.gaps)))
+        }
+    }
 }
 
 /// Creates a frame-run converter for `config` and stores it in `*out` (NULL on failure).
@@ -598,4 +674,22 @@ pub unsafe extern "C" fn dsd2pcm_frames_convert(
         }
         Ok(())
     })
+}
+
+/// The C user pointer, moved into the progress closure. It is only handed back to the caller's
+/// callback, on the thread that called the conversion (the done count is set there only, see
+/// `dsd2pcm::progress`); the library never dereferences it.
+struct UserData(*mut c_void);
+
+// SAFETY: as above: never dereferenced here, passed back on the calling thread only.
+unsafe impl Send for UserData {}
+// SAFETY: as above.
+unsafe impl Sync for UserData {}
+
+impl UserData {
+    /// A method, so that a closure captures the whole struct (and its `Send`) and not the
+    /// raw pointer field.
+    fn get(&self) -> *mut c_void {
+        self.0
+    }
 }

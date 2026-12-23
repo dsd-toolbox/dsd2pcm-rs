@@ -1,4 +1,4 @@
-# Image for the dsd2pcm-rs lab gates (docs/lab-ci.md): everything .github/scripts/release-test.sh and the
+# Image for the dsd2pcm-rs lab gates: everything .github/scripts/release-test.sh and the
 # GitHub workflows need on Linux x86-64, in one place. Used by job-level `container: image:` on the lab-gate,
 # lab-perf and lab-container labels. Build on the runner host:
 #   podman build -t localhost/lab/ci-dsd2pcm:1 -f .forgejo/dsd2pcm-gate.Containerfile .forgejo
@@ -14,7 +14,7 @@ RUN chmod 755 /usr/local/bin/systemd-run
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN rustup-init -y --no-modify-path --profile minimal --default-toolchain none \
  && rustup toolchain install 1.100.0 --profile minimal -c clippy,rustfmt \
- && rustup target add --toolchain 1.100.0 i686-unknown-linux-gnu \
+ && rustup target add --toolchain 1.100.0 i686-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin \
  && rustup toolchain install 1.83 --profile minimal \
  && rustup toolchain install 1.85.0 --profile minimal \
  && rustup toolchain install nightly-2026-11-01 --profile minimal -c miri,rust-src,llvm-tools-preview \

@@ -35,6 +35,92 @@ impl DsdInfo {
     }
 }
 
+/// Why a stretch of a damaged file was replaced or dropped in salvage mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GapReason {
+    /// The file ends before the audio its headers declare; the missing end is not in the
+    /// output (the output ends at the last complete block).
+    Truncated,
+    /// The bytes could not be read; the output holds silence of the same length.
+    Unreadable,
+}
+
+impl std::fmt::Display for GapReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            GapReason::Truncated => "truncated",
+            GapReason::Unreadable => "unreadable",
+        })
+    }
+}
+
+/// A damaged stretch of the input that salvage mode found: where, how long and why.
+/// Positions and lengths are in DSD samples per channel (every channel is affected alike).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Gap {
+    /// First affected sample. For [`GapReason::Truncated`], the end of the converted audio.
+    pub position: u64,
+    /// Number of affected samples.
+    pub length: u64,
+    /// What happened.
+    pub reason: GapReason,
+}
+
+impl Gap {
+    /// A gap of `length` samples at `position`.
+    pub fn new(position: u64, length: u64, reason: GapReason) -> Gap {
+        Gap {
+            position,
+            length,
+            reason,
+        }
+    }
+}
+
+/// Most gaps salvage mode records; a file with more damaged stretches than this is refused
+/// with [`crate::FormatErrorKind::LimitExceeded`], which keeps the report bounded.
+pub const MAX_GAPS: usize = 65_536;
+
+/// Smallest stretch (bytes per channel) salvage mode gives up on at once when a read fails:
+/// the failed read is repeated in pieces this size to find what is readable.
+pub(crate) const SALVAGE_PIECE: usize = 4096;
+
+/// Adds a gap, joining it to the last one when they touch and share a reason. Errors when
+/// there would be more than [`MAX_GAPS`]. A [`GapReason::Truncated`] gap, which is recorded
+/// at open and lies at the end of the audio, stays last: later gaps go before it, so the
+/// list stays in position order.
+pub(crate) fn push_gap(gaps: &mut Vec<Gap>, gap: Gap) -> Result<()> {
+    let tail = match gaps.last() {
+        Some(l) if l.reason == GapReason::Truncated && gap.reason != GapReason::Truncated => {
+            gaps.pop()
+        }
+        _ => None,
+    };
+    let cap = MAX_GAPS - usize::from(tail.is_some());
+    let res = push_gap_capped(gaps, gap, cap);
+    gaps.extend(tail);
+    res
+}
+
+fn push_gap_capped(gaps: &mut Vec<Gap>, gap: Gap, cap: usize) -> Result<()> {
+    if let Some(last) = gaps.last_mut() {
+        if last.reason == gap.reason && last.position.saturating_add(last.length) == gap.position {
+            last.length = last.length.saturating_add(gap.length);
+            return Ok(());
+        }
+    }
+    if gaps.len() >= cap {
+        return format_err(
+            FormatErrorKind::LimitExceeded,
+            "too many damaged regions to report",
+        );
+    }
+    gaps.push(gap);
+    Ok(())
+}
+
 /// Description of a PCM stream. New fields may be added in minor versions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -60,12 +146,6 @@ impl PcmInfo {
     }
 }
 
-pub(crate) mod sealed {
-    /// Keeps [`super::DsdWrite`] and [`super::PcmRead`] implemented in this crate only, so
-    /// methods can be added to them in minor versions.
-    pub trait Sealed {}
-}
-
 /// A source of DSD data.
 pub trait DsdRead {
     /// Stream description.
@@ -76,6 +156,11 @@ pub trait DsdRead {
     /// beyond [`DsdInfo::samples`] (the DSF reader sets them to the idle pattern `0x69`'s
     /// bits).
     fn read_bytes(&mut self, max_bytes: usize, out: &mut [Vec<u8>]) -> Result<usize>;
+    /// The damaged stretches found so far, in order, when the reader was opened in salvage
+    /// mode (`new_salvage`); always empty otherwise. Complete once the stream has ended.
+    fn gaps(&self) -> &[Gap] {
+        &[]
+    }
     /// Raw metadata block (an ID3v2 tag in DSF) to carry over to the output, if any.
     fn metadata(&self) -> Option<&[u8]> {
         None
@@ -95,8 +180,9 @@ pub trait DsdRead {
     }
 }
 
-/// A sink for DSD data: the DSF and DFF writers. Sealed: implemented in this crate only.
-pub trait DsdWrite: sealed::Sealed {
+/// A sink for DSD data: the DSF and DFF writers, or your own. (Open since 0.3.0; methods
+/// added later get default bodies.)
+pub trait DsdWrite {
     /// Writes the same number of MSB-first bytes for every channel.
     fn write_bytes(&mut self, data: &[Vec<u8>]) -> Result<()>;
     /// Writes trailing structures and fixes up header sizes. `samples` is the exact
@@ -105,8 +191,8 @@ pub trait DsdWrite: sealed::Sealed {
 }
 
 /// A source of PCM data, normalised so that digital full scale is +-1.0: the WAV and FLAC
-/// readers. Sealed: implemented in this crate only.
-pub trait PcmRead: sealed::Sealed {
+/// readers, or your own. (Open since 0.3.0; methods added later get default bodies.)
+pub trait PcmRead {
     /// Stream description.
     fn info(&self) -> PcmInfo;
     /// Appends up to `max_frames` frames to `out[ch]`. Returns frames appended; 0 = end.
@@ -184,4 +270,73 @@ pub(crate) fn check_dsd_rate(rate: u32) -> Result<()> {
         FormatErrorKind::Malformed,
         format!("DSD sample rate {rate} Hz is not DSD64..DSD1024"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::Error;
+
+    fn unreadable(position: u64, length: u64) -> Gap {
+        Gap::new(position, length, GapReason::Unreadable)
+    }
+
+    fn is_limit(e: Error) -> bool {
+        matches!(e, Error::Format(d) if d.kind() == FormatErrorKind::LimitExceeded)
+    }
+
+    #[test]
+    fn touching_gaps_of_one_reason_join() {
+        let mut g = Vec::new();
+        push_gap(&mut g, unreadable(0, 10)).unwrap();
+        push_gap(&mut g, unreadable(10, 5)).unwrap();
+        assert_eq!(g, [unreadable(0, 15)]);
+        // A gap that does not touch, or has another reason, stays separate.
+        push_gap(&mut g, unreadable(20, 5)).unwrap();
+        push_gap(&mut g, Gap::new(25, 5, GapReason::Truncated)).unwrap();
+        assert_eq!(g.len(), 3);
+    }
+
+    #[test]
+    fn truncated_gap_stays_last_and_later_gaps_go_before_it() {
+        let mut g = vec![Gap::new(100, 50, GapReason::Truncated)];
+        push_gap(&mut g, unreadable(10, 4)).unwrap();
+        push_gap(&mut g, unreadable(14, 4)).unwrap();
+        assert_eq!(
+            g,
+            [unreadable(10, 8), Gap::new(100, 50, GapReason::Truncated)]
+        );
+    }
+
+    #[test]
+    fn gap_count_is_capped_at_max_gaps() {
+        let mut g = Vec::new();
+        for i in 0..MAX_GAPS as u64 {
+            push_gap(&mut g, unreadable(i * 2, 1)).unwrap();
+        }
+        assert_eq!(g.len(), MAX_GAPS);
+        assert!(is_limit(
+            push_gap(&mut g, unreadable(MAX_GAPS as u64 * 2, 1)).unwrap_err()
+        ));
+        assert_eq!(g.len(), MAX_GAPS);
+        // A gap that touches the last one joins it and needs no room.
+        push_gap(&mut g, unreadable((MAX_GAPS as u64 - 1) * 2 + 1, 1)).unwrap();
+        assert_eq!(g.len(), MAX_GAPS);
+    }
+
+    #[test]
+    fn the_truncated_gap_counts_toward_the_cap_and_is_kept_on_error() {
+        let mut g = Vec::new();
+        for i in 0..MAX_GAPS as u64 - 1 {
+            push_gap(&mut g, unreadable(i * 2, 1)).unwrap();
+        }
+        let tail = Gap::new(u64::MAX / 2, 1, GapReason::Truncated);
+        push_gap(&mut g, tail).unwrap();
+        assert_eq!(g.len(), MAX_GAPS);
+        assert!(is_limit(
+            push_gap(&mut g, unreadable(MAX_GAPS as u64 * 2, 1)).unwrap_err()
+        ));
+        assert_eq!(g.len(), MAX_GAPS);
+        assert_eq!(g.last(), Some(&tail));
+    }
 }

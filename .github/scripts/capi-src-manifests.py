@@ -8,21 +8,24 @@ crates/dsd2pcm-capi/Cargo.toml (a checkout, or the files git archive took from t
 commit). OUT receives the archive's Cargo.toml, Cargo.lock and the two crates' Cargo.toml.
 Prints the version.
 
-The archive must build with `cargo build --offline --locked` and an empty CARGO_HOME, so its
-lock file may list only the two crates. Cargo resolves optional and dev-dependencies too,
-even when nothing turns them on, and fails offline without a registry index. So:
+The archive must build with `cargo build --offline --locked` and an empty CARGO_HOME. Its
+dependencies (VENDORED below) come from a vendor/ folder that make-capi-src.sh adds, with
+the lock file; Cargo resolves optional and dev-dependencies too, even when nothing turns
+them on, and fails offline without a registry index, so the manifests lose them. So:
 
 - the workspace has the two crates only, with the same [workspace.package], the dsd2pcm
-  entry of [workspace.dependencies] (default features off) and the same [profile] tables;
-- dsd2pcm loses its dev-dependencies (the archive has no tests), the optional claxon and the
-  `flac` feature that turns it on (the C library is built without it: docs/c-api.md), and
-  declares cfg(feature = "flac") as known, so the sources compile without a warning;
-- dsd2pcm-capi loses its `flac` feature, which only forwarded dsd2pcm's.
+  entry of [workspace.dependencies] (default features off), the entries of the VENDORED
+  crates (dsd2pcm inherits them with `workspace = true`) and the same [profile] tables;
+- dsd2pcm keeps the dependencies named in VENDORED and loses its dev-dependencies (the
+  archive has no tests), the optional claxon and libflac-sys and the `flac` and
+  `flac-encode` features that turn them on (the C library is built without them:
+  docs/c-api.md), and declares cfg(feature = "flac") and cfg(feature = "flac-encode") as known, so the sources compile without a warning;
+- dsd2pcm-capi loses its `flac` and `flac-encode` features, which only forward dsd2pcm's.
 
 Every other key is kept as it is. Anything this script does not know (a new dependency, a
 new top-level table, a feature that needs `flac`) stops it, so a change to the manifests is
 looked at before it reaches the archive. The written files are read back and must parse to
-exactly the transformed tables. Standard library only (Python 3.11 or later).
+exactly the transformed tables. The lock file is not written here. Standard library only (Python 3.11 or later).
 """
 
 import copy
@@ -33,8 +36,12 @@ from pathlib import Path
 
 CRATES = ("dsd2pcm", "dsd2pcm-capi")
 # Keys a crate manifest may have; anything else stops the script.
-CRATE_KEYS = {"package", "lib", "features", "dependencies", "dev-dependencies"}
-FLAC_CFG = {"level": "warn", "check-cfg": ['cfg(feature, values("flac"))']}
+CRATE_KEYS = {"package", "lib", "features", "dependencies", "dev-dependencies", "lints"}
+# Registry crates the archive carries in vendor/ (a new one is looked at before it ships).
+VENDORED = {"prodash", "tempfile", "thiserror"}
+# Features that switch on a codec: not in the archive (the C library is built without them).
+STRIPPED = ("flac", "flac-encode")
+FLAC_CFG = {"level": "warn", "check-cfg": ['cfg(feature, values("flac", "flac-encode"))']}
 
 
 class Refused(Exception):
@@ -49,7 +56,7 @@ def need(cond, msg):
 def workspace(root):
     need(set(root) <= {"workspace", "profile"}, f"Cargo.toml: unknown tables {sorted(set(root) - {'workspace', 'profile'})}")
     ws = root["workspace"]
-    need(set(ws) <= {"resolver", "members", "package", "dependencies"}, f"[workspace]: unknown keys {sorted(set(ws) - {'resolver', 'members', 'package', 'dependencies'})}")
+    need(set(ws) <= {"resolver", "members", "package", "dependencies", "lints"}, f"[workspace]: unknown keys {sorted(set(ws) - {'resolver', 'members', 'package', 'dependencies', 'lints'})}")
     for c in CRATES:
         need(f"crates/{c}" in ws.get("members", []), f"[workspace] members: no crates/{c}")
     dep = ws.get("dependencies", {}).get("dsd2pcm")
@@ -60,6 +67,19 @@ def workspace(root):
     if "package" in ws:
         out["workspace"]["package"] = copy.deepcopy(ws["package"])
     out["workspace"]["dependencies"] = {"dsd2pcm": copy.deepcopy(dep)}
+    # The registry crates dsd2pcm inherits (`x.workspace = true`) keep their entries, which
+    # must come from the registry. An entry nothing in VENDORED names is left out.
+    for d, spec in ws.get("dependencies", {}).items():
+        if d in VENDORED:
+            need(isinstance(spec, str) or (isinstance(spec, dict) and not {"path", "git", "registry"} & set(spec)), f"[workspace.dependencies] {d}: not from the crates.io registry")
+            out["workspace"]["dependencies"][d] = copy.deepcopy(spec)
+    # The crates inherit the lints (`[lints] workspace = true`); dsd2pcm's unexpected_cfgs
+    # entry is added here, as a crate cannot both inherit and add lints.
+    lints = copy.deepcopy(ws.get("lints", {}))
+    need(set(lints) <= {"rust", "clippy"}, f"[workspace.lints]: unknown tables {sorted(lints)}")
+    need("unexpected_cfgs" not in lints.get("rust", {}), "[workspace.lints.rust]: unexpected_cfgs is set by this script")
+    lints.setdefault("rust", {})["unexpected_cfgs"] = copy.deepcopy(FLAC_CFG)
+    out["workspace"]["lints"] = lints
     if "profile" in root:
         out["profile"] = copy.deepcopy(root["profile"])
     return out
@@ -69,27 +89,35 @@ def strip_flac(name, m):
     """The manifest without the `flac` feature; features that need it stop the script."""
     feats = m.get("features", {})
     for f, v in feats.items():
-        if f in ("flac", "default"):
+        if f in STRIPPED or f == "default":
             continue
-        need(not any(x == "flac" or x.endswith("/flac") or x == "dep:claxon" for x in v), f"{name}: feature {f} needs flac")
-    feats.pop("flac", None)
+        need(not any(x in STRIPPED or x.split("/")[-1] in STRIPPED or x in ("dep:claxon", "dep:libflac-sys") for x in v), f"{name}: feature {f} needs flac")
+    for f in STRIPPED:
+        feats.pop(f, None)
     if "default" in feats:
-        feats["default"] = [x for x in feats["default"] if x != "flac"]
+        feats["default"] = [x for x in feats["default"] if x not in STRIPPED]
 
 
-def crate(name, m):
+def crate(name, m, ws_deps=()):
     need(set(m) <= CRATE_KEYS, f"{name}: unknown tables {sorted(set(m) - CRATE_KEYS)}")
     m = copy.deepcopy(m)
     m.pop("dev-dependencies", None)
     strip_flac(name, m)
     deps = m.get("dependencies", {})
     if name == "dsd2pcm":
-        claxon = deps.pop("claxon", None)
-        need(claxon is None or (isinstance(claxon, dict) and claxon.get("optional") is True), "dsd2pcm: claxon is not optional")
-        need(not deps, f"dsd2pcm: dependencies the archive cannot build offline: {sorted(deps)}")
-        m.pop("dependencies", None)
-        m["lints"] = {"rust": {"unexpected_cfgs": copy.deepcopy(FLAC_CFG)}}
+        for codec in ("claxon", "libflac-sys"):
+            spec = deps.pop(codec, None)
+            need(spec is None or (isinstance(spec, dict) and spec.get("optional") is True), f"dsd2pcm: {codec} is not optional")
+        need(set(deps) <= VENDORED, f"dsd2pcm: dependencies the archive cannot build offline: {sorted(set(deps) - VENDORED)}")
+        for d, spec in deps.items():
+            need(isinstance(spec, str) or (isinstance(spec, dict) and not {"path", "git", "registry"} & set(spec)), f"dsd2pcm: dependency {d} is not from the crates.io registry")
+            need(not (isinstance(spec, dict) and spec.get("workspace") is True) or d in ws_deps, f"dsd2pcm: dependency {d} is not in [workspace.dependencies] of the archive")
+        if not deps:
+            m.pop("dependencies", None)
+        need(m.get("lints") in (None, {"workspace": True}), "dsd2pcm: lints other than `workspace = true`")
+        m["lints"] = {"workspace": True}
     else:
+        need(m.get("lints") in (None, {"workspace": True}), f"{name}: lints other than `workspace = true`")
         need(deps == {"dsd2pcm": {"workspace": True}}, f"{name}: dependencies other than the workspace's dsd2pcm: {sorted(deps)}")
     for f, v in m.get("features", {}).items():
         need(all(not x.startswith("dep:") for x in v), f"{name}: feature {f} turns on a dependency")
@@ -99,7 +127,7 @@ def crate(name, m):
 # A minimal TOML writer for what Cargo manifests hold here: strings, booleans, integers,
 # arrays of those, and tables. A table under the top level (or under workspace, profile and
 # lints) gets a [header]; deeper tables are written inline.
-SECTION_PARENTS = {(), ("workspace",), ("profile",), ("lints",)}
+SECTION_PARENTS = {(), ("workspace",), ("workspace", "lints"), ("profile",), ("lints",)}
 
 
 def value(v):
@@ -142,23 +170,6 @@ def dump(doc, header):
     return "\n".join(lines) + "\n"
 
 
-LOCK = """# This file is automatically @generated by Cargo.
-# It is not intended for manual editing.
-version = 4
-
-[[package]]
-name = "dsd2pcm"
-version = "{v}"
-
-[[package]]
-name = "dsd2pcm-capi"
-version = "{v}"
-dependencies = [
- "dsd2pcm",
-]
-"""
-
-
 def main(argv):
     if len(argv) != 3:
         print(__doc__.strip(), file=sys.stderr)
@@ -174,13 +185,12 @@ def main(argv):
     for c in CRATES:
         m = tomllib.loads((src / "crates" / c / "Cargo.toml").read_text())
         need(m["package"]["name"] == c, f"crates/{c}/Cargo.toml: package {m['package']['name']}")
-        docs[Path("crates") / c / "Cargo.toml"] = crate(c, m)
+        docs[Path("crates") / c / "Cargo.toml"] = crate(c, m, docs[Path("Cargo.toml")]["workspace"]["dependencies"])
     for rel, doc in docs.items():
         text = dump(doc, header)
         need(tomllib.loads(text) == doc, f"{rel}: the written file does not read back as written")
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         (out / rel).write_text(text)
-    (out / "Cargo.lock").write_text(LOCK.format(v=version))
     print(version)
     return 0
 
