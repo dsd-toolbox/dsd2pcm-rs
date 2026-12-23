@@ -711,23 +711,24 @@ jobs:
               def get(path):
                   req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
                   return json.load(urllib.request.urlopen(req, timeout=30))
-              rid = None
-              for page in range(1, 5):
-                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
-                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
-                  if rid or len(runs) < 50:
-                      break
+              n = os.environ["RUN_INDEX"]
+              runs = get(f"/repos/{os.environ['REPO']}/actions/runs?run_number={n}&limit=50")["workflow_runs"]
+              rid = next(r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + n))
               rows = []
               for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs"):
-                  if j["name"].startswith("miri (") and j.get("started_at") and j.get("completed_at"):
-                      rows.append((round((ts(j["completed_at"]) - ts(j["started_at"])).total_seconds() / 60), j["name"]))
+                  # the server gives no times on a job, only on its steps (started, stopped); a step that did not run has a zero date
+                  steps = j.get("steps") or []
+                  begin = [t for t in (ts(s["started"]) for s in steps if s.get("started")) if t.year > 2000]
+                  end = [t for t in (ts(s["stopped"]) for s in steps if s.get("stopped")) if t.year > 2000]
+                  if j["name"].startswith("miri (") and begin and end:
+                      rows.append((round((max(end) - min(begin)).total_seconds() / 60), j["name"]))
               rows.sort(reverse=True)
               for m, n in rows:
                   print(f"MIRI {m:4d} min  {n}")
               print("SLOWEST " + (", ".join(f"{m}m" for m, _ in rows[:3]) if rows else "unknown"))
           except Exception as e:
               print("SLOWEST unknown")
-              print(f"MIRI times not read: {e}")
+              print(f"MIRI times not read: {type(e).__name__} {e}")
           PY
           )
           printf '%s\n' "$times" | grep '^MIRI' || true
