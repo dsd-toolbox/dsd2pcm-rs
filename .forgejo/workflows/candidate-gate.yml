@@ -548,6 +548,20 @@ jobs:
           # 3 rounds of 30 s: the full 5 x 60 s run exceeded the runner's maximum run time (rc3); the log streams so a stall shows where
           .github/scripts/bench-rounds.sh gate-out/bench 3 30 2>&1 | tee gate-out/bench-rounds.log | grep --line-buffered -E '^(== round|machine|cpu)'
           python3 -I .github/scripts/bench-summary.py gate-out/bench x86_64-linux-lab | tee gate-out/bench-summary.md
+      # Last measurement of the job, so it takes no time from the steps above, and never part of the result. It is given at most 25 min (5 min quiet
+      # wait, 15 min series, one repeat, margin) and starts only in the job's first 190 min, so it cannot push the job over its timeout.
+      # It also runs after a red step above, as long as the four result rows exist: a red row is when the noise matters.
+      - name: Noise of the 6 ch 352.8 kHz case (information only, skipped when the job is late)
+        if: ${{ !cancelled() }}
+        run: |
+          rows=$(grep -c 'previous best' gate-out/perf-prev/perf.txt 2>/dev/null) || rows=0
+          spent=$(( $(date +%s) - $(cat gate-out/job-start.txt) ))
+          if [ "$rows" != 4 ]; then echo "noise series not run: no complete result above"
+          elif (( spent > 190 * 60 )); then echo "noise series not run: the job is already ${spent} s old"
+          else
+            WAIT_MAX=300 timeout -k 30 1500 .gate-src/.forgejo/gate/perf-prev.sh --noise target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-noise 2>&1 \
+              | tee gate-out/perf-noise.log || echo "noise series not complete; the result above stands"
+          fi
       - name: Time spent (total next to the drain and quiet waits)
         if: always()
         run: |
