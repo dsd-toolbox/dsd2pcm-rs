@@ -279,6 +279,8 @@ def changelog_names(text, version):
 RC_BUDGET = 3   # candidates per release (docs/release-owner.md); closing the budget issue of the version allows one more (rc_allowance)
 
 
+FAILED_TITLE = re.compile(r"^Candidate gate failed for v(\d+\.\d+\.\d+) on [0-9a-f]{8}$")
+FAILED_BODY = "The candidate gate verdict is red for "      # the start of the text of every such issue (close_failed_issues knows its own issues by it)
 BUDGET_TITLE = "Release budget for v%s"      # one standing issue per version, updated in place, never re-created (devsys#2104)
 LOST_TITLE = re.compile(r"^Candidate lost to the pipeline: (v\S+?-rc\.?\d+)\b")   # names a candidate the pipeline lost (gate/test fault, cancelled waiter)
 
@@ -335,7 +337,8 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     kind = "major" if (major_forced or owner_started) else classify(commits)
     prepared = None     # a prepared release: the manifest is ahead of the last tag and CHANGELOG names it (the commits since the tag may be docs/chore only)
     mm = STABLE.match("v%s" % manifest) if manifest else None
-    if mm and tuple(int(x) for x in mm.groups()) > last and changelog_names(changelog, manifest):
+    # A prepared version never starts a new major: a major is the owner's (a breaking change asks him; release-major.yml starts it).
+    if mm and tuple(int(x) for x in mm.groups()) > last and changelog_names(changelog, manifest) and (kind == "major" or int(mm.group(1)) == last[0]):
         prepared = manifest
     if kind is None and prepared is None:
         if freeze:      # an open freeze must not meet a silent "none": cmd_tag says it on the freeze item
@@ -346,7 +349,8 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     version = prepared if kind is None else "%d.%d.%d" % bump(last, kind)
     # A release prepared further ahead than the commits ask for (for example 0.3.0 after fix commits, which
     # alone would give 0.2.2) is the version: otherwise the rule asks for 0.2.2 again on every run (devsys PR 2515).
-    if prepared and kind is not None and tuple(int(x) for x in prepared.split(".")) > bump(last, kind):
+    # Not for a major: that one is the owner's (the candidate he started); a manifest prepared at a higher major does not replace it.
+    if prepared and kind not in (None, "major") and tuple(int(x) for x in prepared.split(".")) > bump(last, kind):
         version = prepared
     if manifest != version or not changelog_names(changelog, version):
         return "issue-prep", "release v%s: the manifest says %s and CHANGELOG %s v%s" % (version, manifest, "names" if changelog_names(changelog, version) else "does not name", version)
@@ -559,6 +563,25 @@ def budget_issue(api, repo, version, used, allowed, evidence, issues):
     print("issue reopened:", title)
 
 
+def close_failed_issues(api, repo, version):
+    """The final tag of `version` exists: close the open "Candidate gate failed for vX on <sha>" issues of this and every lower version (devsys#2786).
+    Only issues this pipeline wrote (title and text). A fault here never fails the tag run; the next final tag closes what was left."""
+    done = tuple(int(x) for x in version.split("."))
+    try:
+        found = api.pages("/repos/%s/issues?state=open&type=issues" % repo)
+    except RuntimeError as e:
+        print("failed-gate issues not read:", e)
+        return
+    for i in found:
+        m = FAILED_TITLE.match(i.get("title") or "")
+        if not m or not (i.get("body") or "").startswith(FAILED_BODY) or tuple(int(x) for x in m.group(1).split(".")) > done:
+            continue
+        c, _ = api.call("PATCH", "/repos/%s/issues/%d" % (repo, i["number"]), {"state": "closed"})
+        print("issue #%d closed: v%s is tagged (http %s)" % (i["number"], version, c))
+        if c in (200, 201):
+            api.call("POST", "/repos/%s/issues/%d/comments" % (repo, i["number"]), {"body": "v%s is tagged on a commit with a green candidate gate; this red candidate no longer matters." % version + FOOT})
+
+
 def gate_verdict(statuses, gate, account):
     """The newest status named `gate` that `account` posted, or None. Statuses by anyone else are ignored."""
     verdict = None
@@ -667,11 +690,17 @@ def cmd_tag(env, major=False):
         return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used, silent), gh, allowed, used, evidence
 
     # Candidate's own commit (devsys#2101): a green candidate is tagged where it stands, however far main has moved since.
+    # A red one is the reason for the commits after it: it opens its issue, and then the tip is judged, so that the repair gets a candidate of its own
+    # (23 Dec 2026, sacdfs: a red v0.11.2-rc1 held every later candidate back for two days). The budget still counts the red one.
     target = tip
+    red_cand = None
     cand = candidate_commit(api, repo, branch, tags, tip, last)
     if cand:
         (c_action, c_detail), c_gh, c_allowed, c_used, c_evidence = evaluate(cand, False)
-        if c_action in ("tag", "issue-failed", "issue-ghred"):
+        if c_action == "issue-failed":
+            red_cand = c_detail
+            print("candidate commit %s of an older tip is red for v%s: the tip is judged" % (cand[:8], c_detail))
+        elif c_action in ("tag", "issue-ghred"):
             action, detail, gh, allowed, used, evidence, target = c_action, c_detail, c_gh, c_allowed, c_used, c_evidence, cand
             print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
     if target == tip:
@@ -680,6 +709,12 @@ def cmd_tag(env, major=False):
     print(action, detail, "(commit %s)" % tip[:8])
     if env.get("DRY"):
         return
+    if red_cand:
+        # Said once, also when the item is closed by now, and not for a version that main has given up.
+        title = "Candidate gate failed for v%s on %s" % (red_cand, cand[:8])
+        now_at = manifest_version({f: api.file(repo, f, tip) for f in ("Cargo.toml", "pyproject.toml")})
+        if red_cand == now_at and not any(i.get("title") == title for i in (issues if issues is not None else api.pages("/repos/%s/issues?state=all&type=issues" % repo))):
+            issue_once(api, repo, title, FAILED_BODY + "an older candidate of %s. Find the cause, fix it, merge; the next candidate follows from the tip." % branch, ["agent: go"])
     if action == "freeze-none":      # not silent: tell the release freeze item once per tip
         for i in issues or []:
             if i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])):
@@ -693,7 +728,7 @@ def cmd_tag(env, major=False):
     elif action == "issue-ghred":
         issue_once(api, repo, "GitHub checks red on %s: %s" % (tip[:8], ", ".join(gh[1])[:120]), detail + ". The commit is public; fix it with an internal pull request. No tag is made for a commit with red GitHub checks.", ["agent: go"])
     elif action == "issue-failed":
-        issue_once(api, repo, "Candidate gate failed for v%s on %s" % (detail, tip[:8]), "The candidate gate verdict is red for the tip of %s. Find the cause, fix it, merge." % branch, ["agent: go"])
+        issue_once(api, repo, "Candidate gate failed for v%s on %s" % (detail, tip[:8]), FAILED_BODY + "the tip of %s. Find the cause, fix it, merge." % branch, ["agent: go"])
     elif action == "issue-budget":
         budget_issue(api, repo, detail, used, allowed, evidence, issues or [])
     elif action == "rc":
@@ -707,6 +742,7 @@ def cmd_tag(env, major=False):
         print("tag v%s http %s" % (detail, c))
         if c not in (201, 409):
             sys.exit(1)
+        close_failed_issues(api, repo, detail)
 
 
 def main(argv):

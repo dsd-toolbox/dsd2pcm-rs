@@ -16,7 +16,8 @@
 #   (.github/lychee.toml), on every run. Kept next to the shared links check because it also
 #   checks #fragments on external pages, which the shared tool does not.
 # - quick start: the README's Quick start block, run literally (.github/scripts/readme-quick-start.sh);
-#   between a version bump and its tag it passes with a notice.
+#   between a version bump and the published release (at most 24 hours after the tag) it passes
+#   with a notice.
 # - versions: .github/scripts/check-doc-versions.py (Cargo.toml, the lock files, CHANGELOG.md,
 #   CITATION.cff and the release references in the docs).
 # Linux only; no secrets. Never runs on pull_request or push to main.
