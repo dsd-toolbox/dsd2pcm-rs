@@ -31,7 +31,7 @@ jobs:
     if: ${{ github.event_name == 'pull_request' }}
     # code=false when a pull request only edits Markdown (doc-only.sh). Anything else, including a
     # push and a diff this job cannot read, is code=true: the code jobs run.
-    runs-on: lab-container
+    runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 10
     outputs:
@@ -55,9 +55,9 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
   private-names:
     if: github.event_name != 'schedule'
-    runs-on: lab-container
+    runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -78,12 +78,14 @@ jobs:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
+    runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache
+        run: .github/scripts/ci-cache.sh enable
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
         run: 'echo "documentation only: this job does not compile or test"'
@@ -112,6 +114,9 @@ jobs:
         run: .github/scripts/release-notes-test.sh
       - name: Pipeline selftest
         run: python3 -I -B .forgejo/pipeline/selftest_pipeline.py
+      - name: Build cache statistics
+        if: always()
+        run: .github/scripts/ci-cache.sh stats
   filter-tables:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
@@ -176,6 +181,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache
+        run: .github/scripts/ci-cache.sh enable
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
         run: 'echo "documentation only: this job does not compile or test"'
@@ -191,16 +198,21 @@ jobs:
         run: |
           cargo build --locked -p dsd2pcm-cli --target "$TARGET"
           file "target/$TARGET/debug/dsd2pcm" | tee /dev/stderr | grep 'ELF 32-bit.*Intel' >/dev/null
+      - name: Build cache statistics
+        if: always()
+        run: .github/scripts/ci-cache.sh stats
   capi:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
+    runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 60
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache
+        run: .github/scripts/ci-cache.sh enable
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
         run: 'echo "documentation only: this job does not compile or test"'
@@ -219,13 +231,16 @@ jobs:
           if [[ $rc -eq 0 ]]; then echo "the check passed a library built with the flac feature"; exit 1; fi
           if [[ $rc -ne 1 ]] || ! grep 'claxon symbols' <<< "$out" > /dev/null; then printf '%s\n' "$out"; echo "failed for another reason (status $rc)"; exit 1; fi
           echo "the check catches a library built with the flac feature"
+      - name: Build cache statistics
+        if: always()
+        run: .github/scripts/ci-cache.sh stats
   capi-src:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
+    runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -244,12 +259,14 @@ jobs:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
+    runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache
+        run: .github/scripts/ci-cache.sh enable
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
         run: 'echo "documentation only: this job does not compile or test"'
@@ -276,13 +293,16 @@ jobs:
         run: |
           .github/scripts/make-capi-src.sh "$HOME/dist"
           .github/scripts/check-capi-src.sh "$HOME"/dist/libdsd2pcm-*-src.tar.gz
+      - name: Build cache statistics
+        if: always()
+        run: .github/scripts/ci-cache.sh stats
   deny:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
+    runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -312,10 +332,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache
+        run: .github/scripts/ci-cache.sh enable
       - run: .github/scripts/fuzz-smoke.sh 10
       - uses: actions/upload-artifact@v3
         if: failure()
         with: {name: fuzz-artifacts, path: fuzz/artifacts/}
+      - name: Build cache statistics
+        if: always()
+        run: .github/scripts/ci-cache.sh stats
   miri-short:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
@@ -332,14 +357,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache
+        run: .github/scripts/ci-cache.sh enable
       - run: cargo miri setup
       - run: .github/scripts/miri-core.sh short
+      - name: Build cache statistics
+        if: always()
+        run: .github/scripts/ci-cache.sh stats
   docs:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     if: ${{ github.event_name == 'pull_request' }}
-    runs-on: lab-container
+    runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -349,3 +379,53 @@ jobs:
         run: .github/scripts/readme-quick-start.sh
       - name: Links, offline (relative links and anchors)
         run: lychee --no-progress --offline --config .github/lychee.toml README.md CHANGELOG.md SECURITY.md PROVENANCE.md AGENTS.md 'docs/**/*.md'
+  cross-check:
+    # Linux-only check that the Windows and macOS targets still compile (cargo check, no linker needed); the full
+    # Windows and macOS builds run on every merge to main (platforms.yml).
+    needs: [changes]
+    if: ${{ github.event_name == 'pull_request' && (!cancelled() && needs.changes.outputs.code != 'false') }}
+    runs-on: lab-fast
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Build cache
+        run: .github/scripts/ci-cache.sh enable
+      - name: cargo check for Windows and macOS
+        run: |
+          for t in x86_64-pc-windows-msvc aarch64-apple-darwin; do
+              rustup target list --installed | grep -qx "$t" || rustup target add "$t"
+              cargo check --workspace --all-targets --locked --target "$t"
+          done
+      - name: Build cache statistics
+        if: always()
+        run: .github/scripts/ci-cache.sh stats
+  fast-ok:
+    # The single required check of a pull request. It needs every blocking fast job, so a job added to this file is
+    # gated by adding it here. fuzz-smoke and miri-short stay advisory as before (not in needs). Skipped is accepted only for the jobs that skip on a documentation-only change.
+    needs: [changes, private-names, lint, filter-tables, test-x86_64, test-i686, capi, capi-src, msrv, deny, docs, cross-check]
+    if: ${{ github.event_name == 'pull_request' && always() }}
+    runs-on: pipeline-small
+    timeout-minutes: 5
+    steps:
+      - name: Every fast job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          doc_only = needs["changes"]["outputs"].get("code") == "false"
+          optional = {"cross-check"}
+          bad = []
+          for name, n in sorted(needs.items()):
+              r = n["result"]
+              if r == "success" or (r == "skipped" and name in optional and doc_only):
+                  continue
+              bad.append(f"{name}: {r}")
+          print("\n".join(f"{k}: {v['result']}" for k, v in sorted(needs.items())))
+          if bad:
+              print("NOT OK:", "; ".join(bad)); sys.exit(1)
+          print("fast-ok")
+          PY

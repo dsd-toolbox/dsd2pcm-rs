@@ -1,4 +1,4 @@
-# CI: on a push to main, only two short checks run (`lint` and `no private names`). The full
+# CI: on a push to main, `lint`, `no private names` and the macOS (arm64) and Windows (x86_64) tests run. The full
 # matrix — filter tables, Linux (x86_64, aarch64, i686), macOS (arm64), Windows (x86_64),
 # each test run once per SIMD level the CPU has (.github/scripts/test-simd-levels.sh), the
 # short soak test on Linux (tests/soak.rs), the C library's header and C tests (also under
@@ -232,7 +232,7 @@ jobs:
   # macOS arm64 and Windows x86_64, on the runners' own rustup.
   test-other:
     name: tests (${{ matrix.name }})
-    if: github.event_name != 'push' || github.ref_type == 'tag'
+    # Every push of main (a merge), so a Windows or macOS break shows on the commit that caused it; also nightly, dispatch and tags.
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
