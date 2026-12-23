@@ -146,6 +146,8 @@ class Selftest(unittest.TestCase):
                 return '{"reviewers": ["a", "b"], "need": 2}' if path.endswith("pipeline.json") else None
 
             def pages(self, path):
+                if path.endswith("/files"):
+                    return [{"filename": "Cargo.lock", "status": "modified"}]
                 return []
 
             def call(self, method, path, body=None, raw=False):
@@ -161,7 +163,7 @@ class Selftest(unittest.TestCase):
                 code = e.code
         finally:
             pl.Api = real
-        return code, [b for p, b in calls if p == f"/repos/o/r/statuses/{HEAD}"]
+        return code, [b for p, b in calls if p == f"/repos/o/r/statuses/{HEAD}" and b["context"] == "security-approvals"]
 
     def test_refused_reviewer_request_does_not_fail_the_job(self):
         code, status = self._pending_run(422, 201)
