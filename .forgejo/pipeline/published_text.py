@@ -3,7 +3,7 @@
 
 The mirror pushes the whole product repository, so every file outside `.forgejo/` is public. Reads a unified diff, or a mailbox patch of every commit of a pull request (issue 2479), on stdin and a pattern file
 (one case-insensitive regular expression per line, `#` comments) given as the first argument. Added lines and new file names are checked from the patch, commit messages from the optional second argument (the pull request's commits as JSON);
-the files under `.forgejo/` are skipped (the pipeline files carry runner labels on purpose and are reviewed paths). Prints file and pattern, never the line.
+the files under `.forgejo/` are not read for the internal-text list (the pipeline files carry runner labels on purpose and are reviewed paths), but they ARE read for what the mirror's outbound check refuses everywhere: the private lab domain, private IP addresses and home directories (issue 2562). Prints file and pattern, never the line.
 Exit 0 clean, 1 hits, 2 no usable pattern list (fails closed)."""
 import re, sys
 
@@ -14,6 +14,23 @@ SKIP = (".forgejo/",)
 _DOM = "ho" + "me" + r"\." + "ar" + "pa"  # written in parts so this file does not carry the name
 HOME_ARPA = re.compile(r"\b" + _DOM + r"\b", re.I)
 ALLOWED = re.compile(r"(?<![\w.@-])(?:[a-z0-9][a-z0-9-]*-agent@noreply\." + _DOM + r"|pipeline@" + _DOM + r")(?![\w.@-])", re.I)
+
+
+# What the mirror's outbound check refuses in every file, `.forgejo/` included (bin/devsys-publish-mirror BASE_ID): private IPv4 ranges and a real account's home directory.
+OUTBOUND = re.compile(r"\b192\.168\.\d{1,3}\.\d{1,3}\b|\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\b172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}\b"
+                      r"|(?<![\w.-])/(?:home|Users)/(?!(?:runner|users?|username|you|your|me|name|example|ubuntu|vscode|node|build|builder|dev|admin|root|git|nobody|john|jane|alice|bob|foo|bar|test|app)(?![\w.-]))[A-Za-z_][\w.-]*", re.I)
+
+
+def scan_text(text, path, skipped, rxs):
+    """Hits of one added line or file name. In a skipped path only the outbound rules apply."""
+    hits = set()
+    if not skipped:
+        hits |= {(path, rx.pattern) for rx in rxs if rx.search(text)}
+    if HOME_ARPA.search(ALLOWED.sub("", text)):
+        hits.add((path, HOME_ARPA.pattern))
+    if OUTBOUND.search(text):
+        hits.add((path, OUTBOUND.pattern))
+    return hits
 
 
 FROM = re.compile(r"^From [0-9a-f]{40} ")   # start of a commit in a mailbox patch: its message lines are not added file lines
@@ -58,14 +75,10 @@ def scan(diff, rxs):
             continue
         elif line.startswith("+++ "):
             path = line[6:] if line.startswith("+++ b/") else None
-            if path and not path.startswith(SKIP):
-                hits |= {(path, rx.pattern) for rx in rxs if rx.search(path)}
-                if HOME_ARPA.search(path):
-                    hits.add((path, HOME_ARPA.pattern))
-        elif line.startswith("+") and path and not path.startswith(SKIP):
-            hits |= {(path, rx.pattern) for rx in rxs if rx.search(line[1:])}
-            if HOME_ARPA.search(ALLOWED.sub("", line[1:])):
-                hits.add((path, HOME_ARPA.pattern))
+            if path:
+                hits |= scan_text(path, path, path.startswith(SKIP), rxs)
+        elif line.startswith("+") and path:
+            hits |= scan_text(line[1:], path, path.startswith(SKIP), rxs)
     return sorted(hits)
 
 

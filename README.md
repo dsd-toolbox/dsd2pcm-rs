@@ -27,7 +27,7 @@ level on aarch64.
 Every release is tested in CI on all its release platforms (nine from 0.2.0 on); the x86-64 speed figures come from an
 Intel Core i9-13900H (P- and E-cores) and an AMD Ryzen 9 3950X, with indicative `neon` figures from
 GitHub-hosted ARM runners ([performance](docs/performance.md)).
-Linux aarch64 builds are tested in CI on GitHub's hosted ARM runners, and release candidates are tested on real ARM hardware. One long-running memory test showed growing memory use on ARM and is being investigated.
+Linux aarch64 builds are tested in CI on GitHub's hosted ARM runners, and release candidates are tested on real ARM hardware. The long-running memory test there shows no leak: the live heap does not grow and the resident memory levels off ([figures](docs/testing.md#soak-test)).
 
 ## Quick start
 

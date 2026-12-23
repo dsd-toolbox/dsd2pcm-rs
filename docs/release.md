@@ -273,11 +273,12 @@ steps 1 to 5 for that crate alone.
    and for `libdsd2pcm-0.3.1-src.tar.gz` ([Offline source build](c-api.md#offline-source-build)),
    against the new tag.
 6. Release notes: the workflow writes the same notes for every release. Put the version's
-   CHANGELOG section on top of them, from a clone of the release commit:
+   CHANGELOG section on top of them, from a clone of the release commit. A section that begins with
+   "Not published; released as part of" this version goes into the notes as well:
 
    <!-- docs-run: skip="maintainer step: needs a GitHub login with write access to the release" -->
    ```sh
-   awk '/^## 0\.3\.1 /{f=1; next} /^## /{f=0} f' CHANGELOG.md > notes.md
+   awk '/^## /{h=$0; f=($2=="0.3.1"); next} /^Not published; released as part of 0\.3\.1/{f=1; print h "\n"} f' CHANGELOG.md > notes.md
    gh release view v0.3.1 -R dsd-toolbox/dsd2pcm-rs --json body -q .body >> notes.md
    gh release edit v0.3.1 -R dsd-toolbox/dsd2pcm-rs --notes-file notes.md
    ```

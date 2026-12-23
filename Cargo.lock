@@ -135,6 +135,7 @@ dependencies = [
  "clap",
  "dsd2pcm",
  "signal-hook",
+ "tempfile",
 ]
 
 [[package]]

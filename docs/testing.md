@@ -48,7 +48,8 @@ combinations included as error paths, and a pseudo-random area of 3 to 14 frames
 16th iteration 230 frames, over 1 MiB per channel, so the threaded file path reads several
 blocks). It converts the area with a `frames::Converter` kept for the whole run and with a
 fresh one, in one buffer and frame by frame; as an in-memory DSF or DFF file through
-`dsd_to_pcm`, threaded and on one thread; cancels a conversion from the progress hook;
+`dsd_to_pcm`, threaded (on at least two threads, also where the process has one CPU) and on
+one thread; cancels a conversion from the progress hook;
 reads the WAV output and a FLAC file back; feeds the readers truncated files; and every
 tenth iteration converts a file on disk with `convert_file_with`. The paths' outputs are
 compared with each other.
@@ -149,6 +150,19 @@ allocated before the run): it is the same to the byte at every tenth of the run 
 the first. The resident set grows with the number of worker threads (each has its own
 allocator arena) and wanders within them; the peak (`time -v`) was 497 MiB with 16
 workers and 282 to 286 MiB with 4, during the 230-frame six-channel iterations.
+
+On aarch64 (a six-core Cortex-A78AE board, two worker threads, 2026-12-23) the live heap does not grow
+either. The resident set after `malloc_trim(0)`:
+
+| glibc arenas | Iterations | Resident set, MiB, each tenth of the run | Medians, plateau and late (MiB) | Bound (MiB) |
+|---|---|---|---|---|
+| default | 3000 | 128 128 134 136 139 141 153 153 153 153 | 134, 153 | 202 |
+| default | 1000 | 140 136 125 121 149 173 173 169 145 125 | 139, 157 | 207 |
+| `MALLOC_ARENA_MAX=2` | 1000 | 97 100 101 101 100 100 100 100 100 100 | 101, 100 | 169 |
+| `MALLOC_ARENA_MAX=1` | 1000 | 94 97 98 98 98 98 98 98 98 98 | 98, 98 | 166 |
+
+So what moves is free memory in glibc's per-thread arenas. It stays bounded without any setting. A
+long-lived program that wants the lowest and steadiest figure can set `MALLOC_ARENA_MAX=2`.
 
 ## C leak loop
 

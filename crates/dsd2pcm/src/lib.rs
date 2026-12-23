@@ -24,6 +24,11 @@
 //!
 //! DSD data passes between modules as one byte vector per channel, earliest sample in the
 //! most significant bit, 1 = +1 (see [`io`]).
+//!
+//! Items marked `#[doc(hidden)]` (the SIMD level override `decimator::with_simd_level` and its
+//! `SimdLevel`) are for this workspace's own tests. They are not part of the public interface:
+//! any release may change or remove them. A program that must cap the level sets the environment
+//! variable `DSD2PCM_SIMD`.
 #![warn(missing_docs)]
 
 pub mod aiff;

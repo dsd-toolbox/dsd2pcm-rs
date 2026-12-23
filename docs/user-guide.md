@@ -8,7 +8,7 @@ what to do when a conversion fails. Every option is listed in [options.md](optio
 
 - **Quality first.** The default filter, `precise`, has 150 dB or more of stopband wherever
   ultrasonic content folds into the audio band. With a very quiet DSD64 source it measures a
-  SINAD of 142 to 145 dB, the limit of 24-bit output, and every tone that folds into the
+  SINAD of 142 to 145 dB, limited by the source and the 24-bit output, and every tone that folds into the
   audio band is rejected by 151 dB or more
   ([PCM quality](pcm-quality.md#the-precise-filter)). It takes 1.3 to 1.9 times the
   CPU time of scarletbook-pcm 0.7.0 on an Intel Core i9-13900H
@@ -65,7 +65,7 @@ The filter itself is chosen with `--filter`:
 
 | `--filter` | What it is | Quality | CPU time |
 |---|---|---|---|
-| `precise` (default) | Exact integer filter with at least 150 dB of stopband wherever ultrasonic content would fold into the passband | SINAD 142 to 145 dB with a very quiet DSD64 source, the limit of 24-bit output | 1.3 to 1.9 times scarletbook-pcm 0.7.0's (Intel Core i9-13900H) |
+| `precise` (default) | Exact integer filter with at least 150 dB of stopband wherever ultrasonic content would fold into the passband | SINAD 142 to 145 dB with a very quiet DSD64 source, limited by the source and the 24-bit output | 1.3 to 1.9 times scarletbook-pcm 0.7.0's (Intel Core i9-13900H) |
 | `fast` | scarletbook-pcm 0.7.0's filter, byte-identical with it; the default up to 0.1.2 | About 110 dB of stopband: SINAD 122 dB with the same source (116 dB with `wide`) | Lower: 1.11 to 1.25 times scarletbook-pcm's speed (Intel Core i9-13900H) |
 | `pysacd` | pysacd's filter and dithered quantiser, computed in `f64`; 88.2 and 176.4 kHz only | See [PCM quality](pcm-quality.md#comparisons) | – |
 

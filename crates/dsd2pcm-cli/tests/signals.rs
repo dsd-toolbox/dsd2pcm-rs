@@ -87,10 +87,11 @@ fn interrupt(dir: &Path, signal: &str) -> (Option<i32>, Vec<String>) {
 
 #[test]
 fn sigint_and_sigterm_leave_no_partial_output() {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("dsd2pcm-cli-signals-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::Builder::new()
+        .prefix("dsd2pcm-cli-signals-")
+        .tempdir()
+        .unwrap();
+    let dir: PathBuf = tmp.path().to_path_buf();
     long_dsf(&dir.join("in.dsf"));
     std::fs::write(dir.join("out.wav"), PRECIOUS).unwrap();
     for (signal, code) in [("-INT", 130), ("-TERM", 143)] {
@@ -108,5 +109,4 @@ fn sigint_and_sigterm_leave_no_partial_output() {
     let (status, left) = interrupt(&dir, "-INT");
     assert_eq!(status, Some(130));
     assert_eq!(left, ["in.dsf"]);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
