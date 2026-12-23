@@ -320,7 +320,7 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 10
+    timeout-minutes: 15   # measured up to 6 min 51 s (docs/ci.md, time limits of the lab fast jobs)
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
