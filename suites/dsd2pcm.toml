@@ -13,12 +13,14 @@
 # The null tests and the rest are in docs/release-test-plan.md, item 11.
 # --single-thread keeps the run light; the output bytes are the same with any thread count.
 # dsd2pcm prints no version, so each device declares one (`version`); dsd-measure records
-# it with the SHA-256 of the executable. Change both versions with the tags.
+# it with the SHA-256 of the executable. The declared version is a label in the report: it
+# selects nothing and no figure depends on it. What is measured is the build in new/ or old/.
 #
 # Coverage: every filter at every output rate it supports.
 #   precise  the default from 0.2.0 (`default` is another name for it): cutoff 40 at
-#            88200, 176400 and 352800; cutoff wide at 176400 and 352800. Its null test
-#            is against the previous release's default (fast), at the same cutoff and rate.
+#            88200, 176400 and 352800; cutoff wide at 176400 and 352800. Its figures are
+#            compared with the previous release's precise filter. Its null test is against
+#            the previous release's fast filter, at the same cutoff and rate.
 #   fast     cutoff 40 at 88200, 176400 and 352800; cutoff wide at 176400 and 352800 (the
 #            only rates that have it). The default of 0.1.x; from 0.2.0 it is named `fast`
 #            and `default` means precise. While the old build is 0.1.x its "old fast"
@@ -159,9 +161,8 @@ command = "target/quality/old/bin/dsd2pcm {input} {output} --filter pysacd --rat
 version = "0.1.2"
 
 # ---- precise filter (the default from 0.2.0) ------------------------------------------
-# 0.2.0 is the first release that ships it: only "new" devices; their null tests are
-# against the "old fast" devices (0.1.x's default). From the release after, add the
-# "old precise ..." devices: the same with target/quality/old/bin/dsd2pcm.
+# The old build is 0.2.0 or later, so it has the filter too: old against new is the check of
+# the default that users get. (An old build of 0.1.x has none; the gate no longer meets one.)
 
 [[device]]
 name = "new precise 40 88200"
@@ -171,11 +172,25 @@ command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cu
 version = "0.2.0"
 
 [[device]]
+name = "old precise 40 88200"
+adapter = "cli"
+class = "A"
+command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 88200 --single-thread"
+version = "0.2.1"
+
+[[device]]
 name = "new precise 40 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 176400 --single-thread"
 version = "0.2.0"
+
+[[device]]
+name = "old precise 40 176400"
+adapter = "cli"
+class = "A"
+command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 176400 --single-thread"
+version = "0.2.1"
 
 [[device]]
 name = "new precise 40 352800"
@@ -185,6 +200,13 @@ command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cu
 version = "0.2.0"
 
 [[device]]
+name = "old precise 40 352800"
+adapter = "cli"
+class = "A"
+command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 352800 --single-thread"
+version = "0.2.1"
+
+[[device]]
 name = "new precise wide 176400"
 adapter = "cli"
 class = "A"
@@ -192,8 +214,22 @@ command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cu
 version = "0.2.0"
 
 [[device]]
+name = "old precise wide 176400"
+adapter = "cli"
+class = "A"
+command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff wide --rate 176400 --single-thread"
+version = "0.2.1"
+
+[[device]]
 name = "new precise wide 352800"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cutoff wide --rate 352800 --single-thread"
 version = "0.2.0"
+
+[[device]]
+name = "old precise wide 352800"
+adapter = "cli"
+class = "A"
+command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff wide --rate 352800 --single-thread"
+version = "0.2.1"
