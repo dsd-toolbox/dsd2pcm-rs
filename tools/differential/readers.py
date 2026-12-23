@@ -8,7 +8,7 @@
 Compared: the DSD rate, the channel count, the sample count and every DSD byte. Good files are
 also compared with what they were generated from. Damaged files (every cut through the headers,
 cuts in the audio, every header byte changed in turn) must be refused by both or read the same
-by both; a file that only dsd2pcm refuses must be refused for a reason listed in STRICTER.
+by both, except for the disagreements listed in ACCEPTED.
 
 Exit status: 0 no difference, 1 a difference, 2 the comparison could not run. Standard library only.
 README.md in this directory explains the rules and the limits.
@@ -107,8 +107,8 @@ def dff_bytes(s, audio):
     return chunk(b"FRM8", b"DSD " + chunk(b"FVER", b"\1\5\0\0") + chunk(b"PROP", prop) + chunk(b"DSD ", data))
 
 
-def build(s):
-    return (dsf_bytes if s.kind == "dsf" else dff_bytes)(s, s.audio())
+def build(s, audio=None):
+    return (dsf_bytes if s.kind == "dsf" else dff_bytes)(s, audio or s.audio())
 
 
 def good_specs():
@@ -239,11 +239,35 @@ def against_truth(spec, ours):
     return [] if ours == want else ["dsd2pcm does not give what the file was made from"]
 
 
-#: Files that dsd2pcm refuses and ffmpeg reads: the deliberate refusals, by dsd2pcm's message.
-#: Any other message is a finding. A truncation is also read in salvage mode and compared.
-STRICTER = [
-]
 TRUNCATED = re.compile(r"runs past the end of the file|exceeds the audio data present")
+RATE = r"only dsd2pcm refuses: .*DSD sample rate \d+ Hz is not DSD64\.\.DSD1024"
+
+#: The accepted disagreements on damaged files: file (whole name), finding, reason. A finding with no
+#: entry is a difference, and so is an entry that no file shows any more.
+ACCEPTED = [
+    (r"dsf byte (56|57|58|59) .*", RATE,
+     "`fmt ` sample rate: dsd2pcm takes only the DSD rates of the 44.1 and 48 kHz families; ffmpeg takes any number"),
+    (r"dff byte (60|61|62|63) .*", RATE,
+     "`FS  ` sample rate: the same rule"),
+    (r"dsf byte 48 .*", r"only dsd2pcm reads it: .*",
+     "`fmt ` channel type that does not fit the channel count: dsd2pcm reads the audio and reports no speaker layout; ffmpeg refuses the file"),
+    (r"dsf byte 65 .*", r"\d+ whole bytes per channel against 4096",
+     "`fmt ` sample count lowered so far that a block group is left over: dsd2pcm stops at the count; ffmpeg gives the rest of the block too"),
+    (r"dsf byte 7[23] .*", r"4197 whole bytes per channel against 8192",
+     "`fmt ` block size changed: dsd2pcm stops at the sample count; ffmpeg reads to the end of the data"),
+    (r"dsf byte 7[34] .*", r"salvage refuses it: .*holds no complete block of audio",
+     "`fmt ` block size larger than the audio: dsd2pcm's salvage mode needs one whole block group; ffmpeg reads the part of one"),
+    (r"dsf byte 7[45] .*", r"only dsd2pcm refuses: .*DSF block size \d+ is invalid",
+     "`fmt ` block size over 1 MiB: dsd2pcm refuses it, to bound its memory"),
+    (r"dff byte 1[6-9] .*", r"only dsd2pcm reads it: .*",
+     "`FVER` chunk gone (its name is damaged): dsd2pcm skips the unknown chunk and reads the intact audio; ffmpeg refuses the file"),
+    (r"dff byte 28 .*", r"only dsd2pcm refuses: .*DSDIFF version \d+\.\d+",
+     "`FVER` major version other than 1: dsd2pcm refuses an unknown format version; ffmpeg reads it"),
+    (r"dff byte 6[4-7] .*", r"only dsd2pcm refuses: .*'DSD ' chunk before the sample rate and channels",
+     "`CHNL` chunk gone: dsd2pcm refuses a file that does not say how many channels it has; ffmpeg reads it"),
+    (r"dff byte 9[0-7] .*", r"only dsd2pcm refuses: .*property chunk runs past its 'PROP' chunk",
+     "`CMPR` chunk longer than the `PROP` chunk around it: dsd2pcm refuses the contradiction; ffmpeg reads the file"),
+]
 
 
 def judge_damaged(ours, ref, salvage):
@@ -251,7 +275,7 @@ def judge_damaged(ours, ref, salvage):
     if ours.refused and ref.refused:
         return "both refuse", []
     if ref.refused:
-        return "only dsd2pcm reads", [f"dsd2pcm reads it, ffmpeg does not: {ref.refused}"]
+        return "only dsd2pcm reads", [f"only dsd2pcm reads it: {ref.refused}"]
     if not ours.refused:
         return "both read", differences(ours, ref)
     if TRUNCATED.search(ours.refused):
@@ -259,20 +283,31 @@ def judge_damaged(ours, ref, salvage):
         if s.refused:
             # Salvage mode needs one whole block group (DSF) or turn of the channels (DFF).
             short = ref.samples // 8 < BLOCK
-            return "cut, too short to salvage", [] if short else [f"salvage refuses {ref.samples} samples: {s.refused}"]
+            return "cut, too short to salvage", [] if short else [f"salvage refuses it: {s.refused}"]
         return "cut, salvage compared", differences(s, ref, whole=False)
-    for pattern, _ in STRICTER:
-        if re.search(pattern, ours.refused):
-            return f"only ffmpeg reads: {pattern}", []
     return "only ffmpeg reads", [f"only dsd2pcm refuses: {ours.refused}"]
+
+
+def accept(results):
+    """Splits the findings into (accepted per entry, the rest); an entry never used is a finding."""
+    used, rest = [0] * len(ACCEPTED), []
+    for name, _, found in results:
+        for f in found:
+            hit = [i for i, (file, finding, _) in enumerate(ACCEPTED) if re.fullmatch(file, name) and re.fullmatch(finding, f, re.DOTALL)]
+            if hit:
+                used[hit[0]] += 1
+            else:
+                rest.append((name, f))
+    rest += [(file, "this accepted disagreement no longer occurs: remove it") for n, (file, _, _) in zip(used, ACCEPTED) if n == 0]
+    return used, rest
 
 
 def planted(spec, what):
     """The file ffmpeg gets instead: one thing changed."""
     if what == "bit":
-        b = bytearray(build(spec))
-        b[b.index(b"data" if spec.kind == "dsf" else b"DSD ", 28) + 12 + 3] ^= 0x10
-        return bytes(b)
+        audio = [bytearray(x) for x in spec.audio()]
+        audio[-1][0] ^= 0x10
+        return build(spec, audio)
     if what == "rate":
         return build(dataclasses.replace(spec, rate=spec.rate // 2 if spec.rate > 6_000_000 else spec.rate * 2))
     if what == "samples":
@@ -343,7 +378,12 @@ def main():
     count = collections.Counter(kind for _, kind, _ in results)
     for kind, n in sorted(count.items()):
         print(f"{n:5} {kind}")
-    findings = [(name, f) for name, _, fs in results for f in fs]
+    if a.plant:
+        findings = [(name, f) for name, _, found in results for f in found]
+    else:
+        used, findings = accept(results)
+        for n, (_, _, reason) in zip(used, ACCEPTED):
+            print(f"{n:5} accepted: {reason}")
     for name, f in findings[:200]:
         print(f"DIFFERENCE {name}: {f}")
     if a.plant:
@@ -351,7 +391,7 @@ def main():
         unseen = [name for name, _, fs in results if not fs]
         if unseen:
             raise CannotRun(f"planted {a.plant}: not seen in {len(unseen)} of {len(results)} files, first {unseen[0]}")
-    print(f"{len(results)} files, {len(findings)} differences")
+    print(f"{len(results)} files, {len(findings)} differences" + ("" if a.plant else f", {sum(used)} accepted"))
     return 1 if findings else 0
 
 
