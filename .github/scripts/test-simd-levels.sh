@@ -35,11 +35,29 @@ if [[ -n "${DSD2PCM_LEVELS:-}" ]]; then
     levels=("${want[@]}")
 fi
 
-if [[ "${levels[1]:-}" == sse2 && -r /proc/cpuinfo ]]; then
-    for f in sse2 avx2 fma; do
-        grep -qw "$f" /proc/cpuinfo || { echo "::error::this CPU has no $f: cannot test every SIMD level"; exit 1; }
-    done
-fi
+# CPUINFO overrides the file read (the selftest points it at a fake one). Each x86 level needs
+# its own features, so a shard that runs only avx2 or avx2fma is checked too.
+cpuinfo=${CPUINFO:-/proc/cpuinfo}
+case "$target" in
+    x86_64-* | i686-* | i586-*)
+        if [[ -r "$cpuinfo" ]]; then
+            for level in "${levels[@]}"; do
+                case "$level" in
+                    sse2) need=(sse2) ;;
+                    avx2) need=(avx2) ;;
+                    avx2fma) need=(avx2 fma) ;;
+                    *) need=() ;;
+                esac
+                for f in "${need[@]}"; do
+                    grep -qw "$f" "$cpuinfo" || { echo "::error::this CPU has no $f: cannot test SIMD level $level"; exit 1; }
+                done
+            done
+        fi
+        ;;
+esac
+
+# DSD2PCM_SELFTEST=1 stops after the CPU check (no cargo test).
+[[ -n "${DSD2PCM_SELFTEST:-}" ]] && exit 0
 
 for level in "${levels[@]}"; do
     echo "::group::cargo test, DSD2PCM_SIMD=$level ($target)"
