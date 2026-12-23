@@ -72,14 +72,27 @@ def new_path(line):
     """The path of a `+++ ` header line; git quotes a name with special characters: `+++ "b/..."`. None for /dev/null."""
     if line.startswith('+++ "b/'):
         return line[7:].rstrip().removesuffix('"')
-    return line[6:] if line.startswith("+++ b/") else None
+    return line[6:].rstrip("\t") if line.startswith("+++ b/") else None      # git ends an unquoted name that has a space with a tab
+
+
+def created_path(line):
+    """The new path of a new file's `diff --git a/X b/X` line. Both names are the same there, so the second one is the second half: a space in it splits nothing."""
+    names = line[len("diff --git "):]
+    return new_path("+++ " + names[(len(names) + 1) // 2:])
+
+
+def moved_path(line):
+    """The path of a `rename to X` or `copy to X` line (no `b/` in front; quoted as in new_path)."""
+    name = line.split(" to ", 1)[1]
+    return name[1:].removesuffix('"') if name.startswith('"') else name
 
 
 def scan(diff, rxs):
     """File lines only. A commit's headers, message and diffstat (up to its first file diff) are not file lines; the messages come from messages().
     Inside a hunk the line counts of its `@@` header decide what is content, never the text: an added line `++ x` reads `+++ x` in the patch and is no
-    file header. A line that cannot stand in a hunk ends it, so a hunk header written in a commit message cannot swallow the next file."""
-    hits, path, msg, old, new = set(), None, False, 0, 0
+    file header. A line that cannot stand in a hunk ends it, so a hunk header written in a commit message cannot swallow the next file.
+    Git writes no `+++ ` line for a pure rename or copy, a new binary file or a new empty file: their names come from the other header lines (issue 3036)."""
+    hits, path, msg, old, new, git = set(), None, False, 0, 0, ""
     for line in diff.split("\n"):      # not splitlines(): it also cuts at form feeds and the like, which are content
         if (old > 0 or new > 0) and line[:1] in ("", " ", "+", "-", "\\"):
             if line.startswith("+"):
@@ -95,9 +108,13 @@ def scan(diff, rxs):
         if FROM.match(line):
             path, msg = None, True
         elif line.startswith("diff --git "):
-            path, msg = None, False
+            path, msg, git = None, False, line
         elif msg:
             continue
+        elif line.startswith(("rename to ", "copy to ", "new file mode ")):
+            name = created_path(git) if line.startswith("new ") else moved_path(line)
+            if name:
+                hits |= scan_text(name, name, name.startswith(SKIP), rxs)
         elif line.startswith("+++ "):
             path = new_path(line)
             if path:
