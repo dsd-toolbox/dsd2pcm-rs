@@ -5,7 +5,7 @@
 # Full Miri, ThreadSanitizer, Windows, macOS, Linux ARM and the long fuzz run on GitHub nightly,
 # on workflow_dispatch and on v* tags; GitHub also runs Windows and macOS tests on every push of main
 # (hosted minutes per merge). The release
-# candidate gate still runs the full set. On a push of main the lab runs only private-names (devsys#2410); GitHub runs lint and private-names there, the Windows and macOS tests (test-other) on every main push, and the rest nightly and on tags.
+# candidate gate still runs the full set. On a push of main the lab runs only private-names and pipeline-selftest (devsys#2410); GitHub runs lint and private-names there, the Windows and macOS tests (test-other) on every main push, and the rest nightly and on tags.
 # A pull request whose every file is Markdown (.github/scripts/doc-only.sh) does not compile. Those
 # jobs still succeed: their names are required to merge. Every job runs in the image of
 # .forgejo/dsd2pcm-gate.Containerfile.
@@ -84,6 +84,8 @@ jobs:
         with: {persist-credentials: false}
       - name: Pipeline script selftest (security-approvals exit paths and the rest)
         run: python3 -I -B .forgejo/pipeline/selftest_pipeline.py -v
+      - name: Quality comparison selftest (candidate gate, quality job)
+        run: python3 -I -B .forgejo/gate/quality-compare.py --self-test
   lint:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
@@ -103,6 +105,8 @@ jobs:
         run: |
           .github/scripts/doc-only-test.sh
           .github/scripts/miri-core.sh --self-test
+      - name: Deep campaign memory sizes (selftest)
+        run: bash .forgejo/scripts/deep-campaign.sh --self-test
       - if: needs.changes.outputs.code != 'false'
         run: cargo fmt --all --check
       - if: needs.changes.outputs.code != 'false'
@@ -122,6 +126,8 @@ jobs:
         run: .github/scripts/needs-long-checks-test.sh
       - name: Release notes script (selftest)
         run: .github/scripts/release-notes-test.sh
+      - name: Gate reuse script (selftest)
+        run: python3 -I -B .forgejo/gate/reuse-result.py --self-test
       - name: Pipeline selftest
         run: python3 -I -B .forgejo/pipeline/selftest_pipeline.py
       - name: Build cache statistics
@@ -147,88 +153,23 @@ jobs:
           "$HOME/venv/bin/pip" install --require-hashes --only-binary=:all: -r tools/filters/requirements.txt
       - if: needs.changes.outputs.code != 'false'
         run: '"$HOME/venv/bin/python" -I tools/filters/design_precise.py --check'
-  test-x86_64-simd-generic-sse2:
-    # The x86_64 tests split by measured duration (a 7 min job became jobs of 2-3 min): SIMD levels generic and sse2. Every step of the old job runs in exactly one of three jobs.
-    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
-    needs: [changes]
-    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - name: Documentation-only pull request
-        if: needs.changes.outputs.code == 'false'
-        run: 'echo "documentation only: this job does not compile or test"'
-      - name: Tests at SIMD levels generic and sse2
-        if: needs.changes.outputs.code != 'false'
-        env: {DSD2PCM_LEVELS: "generic sse2"}
-        run: .github/scripts/test-simd-levels.sh
-  test-x86_64-simd-avx2:
-    # SIMD levels avx2 and avx2fma (see test-x86_64-simd-generic-sse2).
-    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
-    needs: [changes]
-    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - name: Documentation-only pull request
-        if: needs.changes.outputs.code == 'false'
-        run: 'echo "documentation only: this job does not compile or test"'
-      - name: Tests at SIMD levels avx2 and avx2fma
-        if: needs.changes.outputs.code != 'false'
-        env: {DSD2PCM_LEVELS: "avx2 avx2fma"}
-        run: .github/scripts/test-simd-levels.sh
-  test-x86_64-soak-release-flac:
-    # Short soak with the FLAC writer, consumer release profile and FLAC tests (see test-x86_64-simd-generic-sse2).
-    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
-    needs: [changes]
-    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-container
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - name: Documentation-only pull request
-        if: needs.changes.outputs.code == 'false'
-        run: 'echo "documentation only: this job does not compile or test"'
-      - name: Soak test, short
-        if: needs.changes.outputs.code != 'false'
-        env: {DSD2PCM_SOAK_ITERATIONS: "1000"}
-        run: cargo test --locked -p dsd2pcm --features flac-encode --test soak -- --ignored --nocapture --test-threads=1
-      - name: Tests in a consumer's release profile
-        if: needs.changes.outputs.code != 'false'
-        env:
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-          CARGO_PROFILE_RELEASE_LTO: "false"
-          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
-        run: cargo test --workspace --locked --release
-      - name: FLAC output (libFLAC), round trip and the reference flac tool
-        if: needs.changes.outputs.code != 'false'
-        run: |
-          cargo test --locked -p dsd2pcm --features flac-encode --lib flac_write
-          cargo test --locked -p dsd2pcm-capi --features flac-encode --lib output_format
-          cargo test --locked -p dsd2pcm-cli --features flac-encode --test args
   test-x86_64:
-    # The required check name of the old single job; passes only when each of the three jobs ended success (listed one by one, as fast-ok does).
-    needs: [test-x86_64-simd-generic-sse2, test-x86_64-simd-avx2, test-x86_64-soak-release-flac]
-    if: ${{ github.event_name == 'pull_request' && always() }}
-    runs-on: pipeline-small
-    timeout-minutes: 5
+    # One job, three lanes at once (.github/scripts/test-x86_64-lanes.sh): the three jobs it was split into cost more runner minutes in all than the one job before them.
+    # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
+    needs: [changes]
+    if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 120
     steps:
-      - name: Every x86_64 test job passed
-        env:
-          R1: ${{ needs.test-x86_64-simd-generic-sse2.result }}
-          R2: ${{ needs.test-x86_64-simd-avx2.result }}
-          R3: ${{ needs.test-x86_64-soak-release-flac.result }}
-        run: |
-          echo "simd-generic-sse2: $R1, simd-avx2: $R2, soak-release-flac: $R3"
-          [ "$R1" = success ] && [ "$R2" = success ] && [ "$R3" = success ] || { echo "::error::an x86_64 test job did not succeed"; exit 1; }
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Documentation-only pull request
+        if: needs.changes.outputs.code == 'false'
+        run: 'echo "documentation only: this job does not compile or test"'
+      - name: Tests (SIMD levels, release profile and FLAC at the same time)
+        if: needs.changes.outputs.code != 'false'
+        run: .github/scripts/test-x86_64-lanes.sh
   test-i686:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
@@ -460,10 +401,61 @@ jobs:
       - name: Build cache statistics
         if: always()
         run: .github/scripts/ci-cache.sh stats
+  differential-readers:
+    # The DSF and DFF readers against ffmpeg (tools/differential/README.md): the same rate, channels, samples and DSD bytes from the
+    # same files, good and damaged. Then one planted difference of each kind must turn the same program red (exit status 1 exactly:
+    # 2 means the comparison could not run). devsys#2410: pull requests only, as the other code jobs.
+    needs: [changes]
+    if: ${{ github.event_name == 'pull_request' && (!cancelled() && needs.changes.outputs.code != 'false') }}
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: ffmpeg, the reference reader (hash-pinned, only run as a program)
+        run: |
+          python3 -m venv "$HOME/venv"
+          "$HOME/venv/bin/pip" install --require-hashes --only-binary=:all: -r tools/differential/requirements-ffmpeg.txt
+          echo "FFMPEG=$("$HOME/venv/bin/python" -I -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" >> "$GITHUB_ENV"
+      - run: cargo build --locked -p dsd2pcm --example dsd_dump
+      - name: The same files read by both
+        run: python3 -I tools/differential/readers.py --ours target/debug/examples/dsd_dump --ffmpeg "$FFMPEG"
+      - name: A planted difference is found
+        run: |
+          for plant in bit rate samples channels; do
+              rc=0
+              python3 -I tools/differential/readers.py --ours target/debug/examples/dsd_dump --ffmpeg "$FFMPEG" --plant "$plant" > plant.log 2>&1 || rc=$?
+              tail -n 2 plant.log
+              [[ $rc -eq 1 ]] || { echo "planted $plant: exit status $rc, not 1"; exit 1; }
+          done
+  differential-pcm:
+    # The conversion against dsd-measure's reference decoder (tools/differential/README.md), within written limits, then with two
+    # planted differences that must leave them (exit status 1 exactly). devsys#2410: pull requests only, as the other code jobs.
+    needs: [changes]
+    if: ${{ github.event_name == 'pull_request' && (!cancelled() && needs.changes.outputs.code != 'false') }}
+    runs-on: lab-container
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: dsd-measure 0.1.4, the commit the release comparison pins
+        run: pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
+      - run: cargo build --release --locked -p dsd2pcm-cli
+      - name: Every filter and rate within its limits
+        run: python3 -I tools/differential/pcm.py --dsd2pcm target/release/dsd2pcm --dsd-measure "$HOME/.local/bin/dsd-measure"
+      - name: A planted difference is found
+        run: |
+          for plant in filter gain; do
+              rc=0
+              python3 -I tools/differential/pcm.py --dsd2pcm target/release/dsd2pcm --dsd-measure "$HOME/.local/bin/dsd-measure" --plant "$plant" || rc=$?
+              [[ $rc -eq 1 ]] || { echo "planted $plant: exit status $rc, not 1"; exit 1; }
+          done
   fast-ok:
     # The single required check of a pull request. It needs every blocking fast job, so a job added to this file is
     # gated by adding it here. fuzz-smoke and miri-short stay advisory as before (not in needs). Skipped is accepted only for the jobs that skip on a documentation-only change.
-    needs: [changes, private-names, lint, filter-tables, test-x86_64, test-i686, capi, capi-src, msrv, deny, docs, cross-check]
+    needs: [changes, private-names, lint, filter-tables, test-x86_64, test-i686, capi, capi-src, msrv, deny, docs, cross-check, differential-readers, differential-pcm]
     if: ${{ github.event_name == 'pull_request' && always() }}
     runs-on: pipeline-small
     timeout-minutes: 5
@@ -477,7 +469,7 @@ jobs:
           needs = json.loads(os.environ["NEEDS"])
           # fail closed: a skip is accepted only when `changes` succeeded AND said the change is Markdown-only
           doc_only = needs["changes"]["result"] == "success" and needs["changes"]["outputs"].get("code") == "false"
-          optional = {"cross-check"}
+          optional = {"cross-check", "differential-readers", "differential-pcm"}
           bad = []
           for name, n in sorted(needs.items()):
               r = n["result"]

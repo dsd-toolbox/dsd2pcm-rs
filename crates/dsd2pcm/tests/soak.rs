@@ -563,7 +563,7 @@ fn iteration(
     opts.gain_db = gain.db();
     for threaded in [false, true] {
         opts.threads = if threaded {
-            Threads::All
+            several_threads()
         } else {
             Threads::Single
         };
@@ -584,7 +584,7 @@ fn iteration(
     }
     // Cancelled from the hook, before or after the first block.
     opts.threads = if i % 3 != 0 {
-        Threads::All
+        several_threads()
     } else {
         Threads::Single
     };
@@ -644,7 +644,7 @@ fn iteration(
     if i % 10 == 7 {
         let (inp, out) = (tmp.join("in.dsf"), tmp.join("out.wav"));
         std::fs::write(&inp, dsf(&data)).unwrap();
-        opts.threads = Threads::All;
+        opts.threads = several_threads();
         let mut probe = Probe::new();
         let flag = probe.flag();
         let rep = convert_file_with(&inp, &out, &opts, &mut probe, &flag).unwrap();
@@ -687,6 +687,22 @@ struct Measured {
     rss_raw: Option<Vec<u64>>,
     /// Worker threads of a threaded conversion.
     workers: usize,
+}
+
+/// The threads a threaded conversion of the soak runs on: the CPUs of this process, at least two.
+fn worker_count() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .max(2)
+}
+
+/// The setting for a threaded conversion: [`Threads::All`], or two threads where the process
+/// has one CPU. `Threads::All` starts no thread there, and the soak must start and end some.
+fn several_threads() -> Threads {
+    match std::thread::available_parallelism() {
+        Ok(n) if n.get() > 1 => Threads::All,
+        _ => Threads::Count(std::num::NonZeroUsize::new(worker_count()).unwrap()),
+    }
 }
 
 /// Runs the cycle for `max_iterations` or until `deadline`, with `leak` put in.
@@ -745,7 +761,7 @@ fn soak_run(name: &str, max_iterations: usize, deadline: Option<Instant>, leak: 
     }
     drop(tmp_guard);
     let secs = t0.elapsed().as_secs_f64();
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let workers = worker_count();
     let max_ch = usize::from(MAX_CHANNELS);
     println!(
         "{name}: {iterations} iterations in {secs:.1} s: {} conversions ({} threaded), {} cancelled, \
