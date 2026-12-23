@@ -4,8 +4,8 @@
 
 The same input goes to dsd2pcm and to an independent program, and the two answers are
 compared. A disagreement is a finding: a fault here, a fault there, or a deliberate rule
-that is written down below. The jobs `differential-readers` and `differential-pcm` run both
-comparisons on every code pull request ([CI](../../docs/ci.md)).
+that is written down below. The job `differential-readers` runs the first, and `differential-pcm` (removed 23 Dec 2026: it needed the retired Python dsd-measure; `pcm.py` is kept only for its written limits and is not run) the second;
+it ran on every code pull request ([CI](../../docs/ci.md)).
 
 Both scripts end with status 0 (they agree), 1 (they differ) or 2 (the comparison could not
 run: the reference program is missing or is another version, or there was no input). After

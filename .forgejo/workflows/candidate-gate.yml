@@ -443,66 +443,23 @@ jobs:
           path: gate-out
           if-no-files-found: warn
   quality:
-    runs-on: lab-container
+    # Item 11 (quality comparison with the previous release): the Python dsd-measure that produced these figures is retired and runs nowhere
+    # (owner order 23 Dec 2026). Until the Rust dsd-measure takes its place the figures do not exist, so this job states that openly and is
+    # red: a candidate has no verdict "success" without them. The job stays so the verdict job and perf keep their needs lists.
+    runs-on: pipeline-small
     needs: [resolve]
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 180
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ needs.resolve.outputs.sha }}
-          fetch-depth: 0
-      # gate scripts come from the workflow's own ref, not from the tag under test (an older tag may lack them)
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          path: .gate-src
-      - run: mkdir -p gate-out
-      - name: Previous release
-        env:
-          PREVIOUS: ${{ inputs.previous }}
+      - name: Quality figures are missing
         run: |
-          prev=$(.gate-src/.forgejo/gate/previous-release.sh)
-          echo "previous release: $prev" | tee gate-out/previous.txt
-          echo "PREV=$prev" >> "$GITHUB_ENV"
-      - name: 11. Quality comparison with the previous release (dsd-measure 0.1.4 as the suite pins it)
-        run: |
-          mkdir -p target/quality
-          pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
-          export PATH="$HOME/.local/bin:$PATH"
-          dsd-measure --version | tee gate-out/dsd-measure-version.txt
-          grep -q '^0.1.4' gate-out/dsd-measure-version.txt || grep -q '0.1.4' gate-out/dsd-measure-version.txt
-          cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
-          cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag "$PREV" --root target/quality/old dsd2pcm-cli
-          # the old build is 0.2.0 or later: its "fast" is named fast (the suite's old devices pass --filter default for 0.1.x)
-          case "$PREV" in v0.1.*) ;; *) sed -i '/target\/quality\/old\/bin/s/--filter default/--filter fast/' suites/dsd2pcm.toml;; esac
-          dsd-measure run suites/dsd2pcm.toml --only reference_floor levels noise alias_tones 2>&1 | tee gate-out/run.log
-          dsd-measure signals target/quality/signals --profile quick --only multitone
-          sha256sum target/quality/signals/multitone.dsf | tee gate-out/multitone.sha
-          grep -q f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65 gate-out/multitone.sha
-          null() { dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "$1" --device "$2" -o "target/quality/null/$3"; }
-          null "old fast 40 88200" "new fast 40 88200" fast-40-88200
-          null "old fast 40 176400" "new fast 40 176400" fast-40-176400
-          null "old fast 40 352800" "new fast 40 352800" fast-40-352800
-          null "old fast wide 176400" "new fast wide 176400" fast-wide-176400
-          null "old fast wide 352800" "new fast wide 352800" fast-wide-352800
-          null "old pysacd 88200" "new pysacd 88200" pysacd-88200
-          null "old pysacd 176400" "new pysacd 176400" pysacd-176400
-          null "old precise 40 88200" "new precise 40 88200" precise-40-88200
-          null "old precise 40 176400" "new precise 40 176400" precise-40-176400
-          null "old precise 40 352800" "new precise 40 352800" precise-40-352800
-          null "old precise wide 176400" "new precise wide 176400" precise-wide-176400
-          null "old precise wide 352800" "new precise wide 352800" precise-wide-352800
-          cp -r target/quality/report target/quality/null gate-out/
-          python3 -I .gate-src/.forgejo/gate/quality-compare.py target/quality/report target/quality/null gate-out/quality.md
-      - uses: actions/upload-artifact@v3
-        if: always()
-        with:
-          name: quality
-          path: gate-out
-          if-no-files-found: warn
+          {
+            echo "# Quality comparison: MISSING"
+            echo
+            echo "The quality figures (item 11) were not measured: the Python dsd-measure is retired and the Rust dsd-measure is not wired into this gate yet."
+            echo "A release needs these figures; this gate is red until they exist."
+          } | tee quality-missing.md
+          echo "::error::quality figures missing: no measurement tool is wired into item 11"
+          exit 1
   perf:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
