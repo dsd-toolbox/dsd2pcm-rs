@@ -1244,8 +1244,9 @@ mod tests {
 
     /// `Plan::size` sizes the buffers for the longest pass of each kind: no shorter pass
     /// needs more, at any length (every even one up to a pass), plan and level.
-    /// (One test for each design and cutoff, as they take minutes each under Miri; every
-    /// cutoff has the high output rates, whose long passes take most of the time.)
+    /// (One test for each design and cutoff, to spread over the Miri shards; every cutoff has
+    /// the high output rates, whose long passes take most of the time. Miri checks every 31st
+    /// of these lengths and the ones next to both limits; native runs check them all.)
     fn longest_pass_bounds_every_buffer(design: Design, only: Cutoff) {
         for level in SimdLevel::available() {
             for (rate, cutoff) in ALL.into_iter().filter(|p| p.1 == only) {
@@ -1253,7 +1254,11 @@ mod tests {
                     .unwrap()
                     .unwrap();
                 let (o, l) = p.sizes();
+                let edge = |n: usize| p.pass - n < 8 || n.abs_diff(p.lanes_min) < 8;
                 for n in (2..=p.pass).step_by(2) {
+                    if cfg!(miri) && n % 62 != 0 && !edge(n) {
+                        continue;
+                    }
                     let x = p.lens(n);
                     let m = if p.lanes.is_some() && n >= p.lanes_min {
                         l

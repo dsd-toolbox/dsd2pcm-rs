@@ -207,7 +207,8 @@ push to `main`. The lab's pre-merge run is `miri-core.sh short` (the ID3 parser 
 dispatch). The release
 candidate gate runs the full set too, in 28 shards that aim at 25 minutes or less. `.github/scripts/miri-core.sh PART` (`lib`, `lib:K/N`,
 `containers`, `containers:K/N`, `flac`, `frames`, `flac-frames`, `capi`, `capi:K/N`, or no
-argument for the core parts) runs one part and prints how long each step took. The whole core
+argument for the core parts) runs one part and prints how long each step took. `miri-core.sh units`
+lists every test of these parts and `miri-core.sh unit PART TEST` runs one. The whole core
 run is too long for one job (66 minutes on one core of an Intel Core i9-13900H at 0.2.1, over
 the 45-minute limit), so it is split: `lib` took 35 minutes (its job has a 60-minute limit,
 for a slower runner), `containers` 18, `flac` 10 and `frames` 4 (the last two in one job).
