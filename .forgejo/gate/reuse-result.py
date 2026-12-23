@@ -10,16 +10,22 @@ whose step "The CLI is a 32-bit x86 program" (the last step, skipped on a docume
 so a reuse can only save time, never turn a red or missing result into green. Limits: the image is named by tag (localhost/lab/ci-dsd2pcm:1) and a job cannot read
 its own image digest, so a rebuild of the image under the same tag with the same Containerfile is not seen (Lab Ops: label the image with its digest, then add it to the key).
 Needs TOKEN in the environment."""
-import json, os, sys, urllib.request
+import json, os, sys, urllib.error, urllib.request
 
 MAX_RUNS = 60
+LIST_TIMEOUT = 90  # seconds: the server's list of runs is slow under load (25 to 60 s seen), whatever its length; the step in candidate-gate.yml allows 240 s in all
 STEP = "The CLI is a 32-bit x86 program"  # the last step of test-i686 in ci.yml; it runs only when the pull request has code changes
 
 
 def get(api, token, path):
     req = urllib.request.Request(api + path, headers={"Authorization": "token " + token})
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with urllib.request.urlopen(req, timeout=LIST_TIMEOUT if "/actions/runs?" in path else 30) as r:
         return json.load(r)
+
+
+def why(call, e):
+    """Name the call and the error (with the HTTP status), so a refused token and a slow server are told apart in the log."""
+    return f"unreadable: {call}: {type(e).__name__}" + (f" {e.code}" if isinstance(e, urllib.error.HTTPError) else "")
 
 
 def proved(j, step):
@@ -34,12 +40,14 @@ def proved(j, step):
 
 def decide(fetch, repo, sha, job, workflow="ci.yml", step=STEP):
     """fetch(path) -> parsed JSON. Returns (reuse, text)."""
+    call = "commit"
     try:
         tree = fetch(f"/repos/{repo}/git/commits/{sha}")["commit"]["tree"]["sha"]
+        call = "list of runs"
         runs = fetch(f"/repos/{repo}/actions/runs?event=pull_request&status=success&limit={MAX_RUNS}")["workflow_runs"]
     except Exception as e:  # unreadable is not a result
-        return False, f"unreadable: {type(e).__name__}"
-    seen = {}
+        return False, why(call, e)
+    seen, failed = {}, ""
     for r in runs:
         if r.get("workflow_id") != workflow or r.get("event", "pull_request") != "pull_request":
             continue
@@ -50,7 +58,8 @@ def decide(fetch, repo, sha, job, workflow="ci.yml", step=STEP):
             if seen[c] != tree:
                 continue
             jobs = fetch(f"/repos/{repo}/actions/runs/{r['id']}/jobs")
-        except Exception:
+        except Exception as e:
+            failed = failed or why(f"run {r.get('index_in_repo')}", e)
             continue
         for j in jobs:
             if j.get("name") != job or j.get("status") != "success":
@@ -58,11 +67,12 @@ def decide(fetch, repo, sha, job, workflow="ci.yml", step=STEP):
             try:  # the list of a run has no steps on this server (checked live, 23 Dec 2026): the single job has them
                 if "steps" not in j:
                     j = fetch(f"/repos/{repo}/actions/jobs/{j['id']}")
-            except Exception:
+            except Exception as e:
+                failed = failed or why(f"job of run {r.get('index_in_repo')}", e)
                 continue
             if proved(j, step):
                 return True, f"run={r['index_in_repo']} commit={c[:12]} tree={tree[:12]}"
-    return False, f"no successful {job} of {workflow} on tree {tree[:12]}"
+    return False, f"no successful {job} of {workflow} on tree {tree[:12]}" + (f" ({failed})" if failed else "")
 
 
 def self_test():
@@ -97,7 +107,20 @@ def self_test():
     assert not decide(mk(t, [dict(run(1, "pr"), event="push")], {"1": ok("success")}), "r", "tag", "test-i686")[0]
     assert not decide(mk(t, [run(1, "pr")], {"1": [{"id": 7, "name": "x", "status": "success"}]}), "r", "tag", "test-i686")[0]
     def boom(p): raise OSError("down")
-    assert decide(boom, "r", "tag", "test-i686") == (False, "unreadable: OSError")
+    assert decide(boom, "r", "tag", "test-i686") == (False, "unreadable: commit: OSError")
+    good = mk(t, [run(1, "pr")], {"1": ok("success")})
+    def broken(part, e):
+        def f(p):
+            if part in p:
+                raise e
+            return good(p)
+        return f
+    refused = urllib.error.HTTPError("u", 403, "Forbidden", None, None)
+    assert decide(broken("/actions/runs?", TimeoutError()), "r", "tag", "test-i686") == (False, "unreadable: list of runs: TimeoutError")
+    # a refused run or job is not a reuse, and the reason says so
+    for part, name in (("/actions/runs/1/jobs", "run 1"), ("/actions/jobs/", "job of run 1")):
+        no, text = decide(broken(part, refused), "r", "tag", "test-i686")
+        assert not no and text.endswith(f"(unreadable: {name}: HTTPError 403)"), text
     print("OK reuse-result self-test")
 
 
