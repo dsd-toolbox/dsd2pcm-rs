@@ -11,7 +11,9 @@
 #
 # Between a version bump and its tag the README names a release that does not exist yet:
 # when the block's download URL is missing and the tag it names is not in the repository,
-# the check passes with a notice. A missing download for an existing tag fails.
+# the check passes with a notice. The same holds between the tag and the end of its release
+# run, which builds the files: when the release's SHA256SUMS (every release has it) is missing
+# too and the tag is less than 24 hours old. Any other missing download for an existing tag fails.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -38,7 +40,19 @@ if [[ -n "$url" ]] && ! curl -fsSIL --retry 3 -o /dev/null "$url"; then
     repo=${url%%/releases/download/*}
     tag=$(sed -n 's#.*/releases/download/\([^/]*\)/.*#\1#p' <<< "$url")
     if git ls-remote --exit-code --tags "$repo.git" "refs/tags/$tag" > /dev/null; then
-        echo "::error::$url does not download, but the tag $tag exists"
+        # Only a 404 says that nothing is published. Not asked of api.github.com: its limit per address is soon used up.
+        answer=$(curl -sSIL --retry 3 -o /dev/null -w '%{http_code}' "$repo/releases/download/$tag/SHA256SUMS" || true)
+        if [[ "$answer" == 404 ]]; then
+            git init -q --bare "$work/tag.git"
+            git -C "$work/tag.git" fetch -q --depth=1 --filter=tree:0 "$repo.git" "refs/tags/$tag:refs/tags/$tag"
+            tagged=$(git -C "$work/tag.git" for-each-ref --format='%(creatordate:unix)' "refs/tags/$tag")
+            age=$(($(date +%s) - tagged))
+            if ((age < 24 * 3600)); then
+                echo "::notice::$tag was tagged $((age / 60)) minutes ago and its release is not published yet: Quick start not run"
+                exit 0
+            fi
+        fi
+        echo "::error::$url does not download, but the tag $tag exists (its SHA256SUMS: HTTP $answer)"
         exit 1
     fi
     echo "::notice::$tag is not released yet (between the version bump and the tag): Quick start not run"
