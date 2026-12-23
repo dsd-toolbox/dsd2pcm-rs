@@ -84,6 +84,8 @@ jobs:
         with: {persist-credentials: false}
       - name: Pipeline script selftest (security-approvals exit paths and the rest)
         run: python3 -I -B .forgejo/pipeline/selftest_pipeline.py -v
+      - name: Quality comparison selftest (candidate gate, quality job)
+        run: python3 -I -B .forgejo/gate/quality-compare.py --self-test
   lint:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]

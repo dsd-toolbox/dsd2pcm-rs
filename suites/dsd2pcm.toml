@@ -13,7 +13,8 @@
 # The null tests and the rest are in docs/release-test-plan.md, item 11.
 # --single-thread keeps the run light; the output bytes are the same with any thread count.
 # dsd2pcm prints no version, so each device declares one (`version`); dsd-measure records
-# it with the SHA-256 of the executable. Change both versions with the tags.
+# it with the SHA-256 of the executable. The declared version is a label in the report: it
+# selects nothing and no figure depends on it. What is measured is the build in new/ or old/.
 #
 # Coverage: every filter at every output rate it supports.
 #   precise  the default from 0.2.0 (`default` is another name for it): cutoff 40 at
