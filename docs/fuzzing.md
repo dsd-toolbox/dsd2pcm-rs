@@ -26,12 +26,14 @@ It is a separate crate, outside the main workspace, and needs a nightly toolchai
 Its dependencies are checked with their own cargo-deny config, `fuzz/deny.toml`, which
 also allows libFuzzer's NCSA licence; from the repository root:
 
-<!-- docs-run: checkout=1 image=fedora-net timeout=7200 setup="dnf -y -q --setopt=install_weak_deps=False install gcc gcc-c++ git-core && .github/scripts/rust-setup.sh 1.100.0 && mkdir -p ~/.local && ln -s ~/.cargo/bin ~/.local/bin && curl -sSfL -o /tmp/deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz && echo '9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f  /tmp/deny.tar.gz' | sha256sum -c && tar -C /tmp -xzf /tmp/deny.tar.gz && cp /tmp/cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny ~/.cargo/bin/" -->
+<!-- docs-run: checkout=1 image=fedora-net timeout=7200 setup="dnf -y -q --setopt=install_weak_deps=False install gcc gcc-c++ make cmake git-core && .github/scripts/rust-setup.sh 1.100.0 && mkdir -p ~/.local && ln -s ~/.cargo/bin ~/.local/bin && curl -sSfL -o /tmp/deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz && echo '9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f  /tmp/deny.tar.gz' | sha256sum -c && tar -C /tmp -xzf /tmp/deny.tar.gz && cp /tmp/cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny ~/.cargo/bin/" -->
 ```sh
 cargo deny --manifest-path fuzz/Cargo.toml check
 ```
 
 ## Setup
+
+The fuzz crate builds libFLAC, so `cmake` and a C and C++ compiler must be installed.
 
 <!-- docs-run: checkout=1 -->
 ```sh

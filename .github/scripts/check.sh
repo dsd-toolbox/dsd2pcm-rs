@@ -43,6 +43,7 @@ step "cargo clippy"   cargo clippy --workspace --all-targets --locked -- -D warn
 step "cargo doc"      doc_no_warnings
 rm -f "$log.doc"
 step "shell scripts parse" scripts_parse
+step "deep campaign memory sizes" bash .forgejo/scripts/deep-campaign.sh --self-test
 step "unit tests"     cargo test --workspace --lib --bins --locked
 
 if [[ $failed -ne 0 ]]; then echo "make check: FAILED"; exit 1; fi
