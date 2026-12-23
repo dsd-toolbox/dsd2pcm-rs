@@ -51,6 +51,8 @@ def scan_message(text, rxs):
     hits = {(MESSAGE, rx.pattern) for rx in rxs if rx.search(text)}
     if HOME_ARPA.search(ALLOWED.sub("", text)):
         hits.add((MESSAGE, HOME_ARPA.pattern))
+    if OUTBOUND.search(text):
+        hits.add((MESSAGE, OUTBOUND.pattern))
     return hits
 
 
@@ -63,10 +65,33 @@ def messages(path):
         return None
 
 
+HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+
+
+def new_path(line):
+    """The path of a `+++ ` header line; git quotes a name with special characters: `+++ "b/..."`. None for /dev/null."""
+    if line.startswith('+++ "b/'):
+        return line[7:].rstrip().removesuffix('"')
+    return line[6:] if line.startswith("+++ b/") else None
+
+
 def scan(diff, rxs):
-    """File lines only. A commit's headers, message and diffstat (up to its first file diff) are not file lines; the messages come from messages()."""
-    hits, path, msg = set(), None, False
-    for line in diff.splitlines():
+    """File lines only. A commit's headers, message and diffstat (up to its first file diff) are not file lines; the messages come from messages().
+    Inside a hunk the line counts of its `@@` header decide what is content, never the text: an added line `++ x` reads `+++ x` in the patch and is no
+    file header. A line that cannot stand in a hunk ends it, so a hunk header written in a commit message cannot swallow the next file."""
+    hits, path, msg, old, new = set(), None, False, 0, 0
+    for line in diff.split("\n"):      # not splitlines(): it also cuts at form feeds and the like, which are content
+        if (old > 0 or new > 0) and line[:1] in ("", " ", "+", "-", "\\"):
+            if line.startswith("+"):
+                new -= 1
+                if path:
+                    hits |= scan_text(line[1:], path, path.startswith(SKIP), rxs)
+            elif line.startswith("-"):
+                old -= 1
+            elif not line.startswith("\\"):
+                old, new = old - 1, new - 1
+            continue
+        old = new = 0
         if FROM.match(line):
             path, msg = None, True
         elif line.startswith("diff --git "):
@@ -74,10 +99,12 @@ def scan(diff, rxs):
         elif msg:
             continue
         elif line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
+            path = new_path(line)
             if path:
                 hits |= scan_text(path, path, path.startswith(SKIP), rxs)
-        elif line.startswith("+") and path:
+        elif m := HUNK.match(line):
+            old, new = (1 if n is None else int(n) for n in m.groups())
+        elif line.startswith("+") and path:      # more added lines than the header counts: git writes no such patch; read them all the same
             hits |= scan_text(line[1:], path, path.startswith(SKIP), rxs)
     return sorted(hits)
 
@@ -86,7 +113,7 @@ def main(argv):
     rxs = load(argv[1]) if len(argv) > 1 else []
     if not rxs:
         print("published-text: no pattern list: failing closed"); return 2
-    hits = set(scan(sys.stdin.read(), rxs))
+    hits = set(scan(sys.stdin.buffer.read().decode("utf-8", "replace"), rxs))
     if len(argv) > 2:
         msgs = messages(argv[2])
         if msgs is None:

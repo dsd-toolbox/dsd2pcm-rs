@@ -1,6 +1,6 @@
 """Write the commit records of a pull request to a file, page after page (devsys issues 2487, 2504, 2509, 2781).
 Runs in the published-text check from the BASE branch, so the change under review cannot edit the loop.
-Environment: TOKEN, API, REPO, PR. Argument: output path. Exit 1 (fail closed) on a failed fetch, a page that repeats the one before
+Environment: TOKEN, API, REPO, PR. Argument: output path. Exit 1 (fail closed) on a failed fetch, a redirect, an empty first page, a page that repeats the one before
 (the server ignores `page`), or more than 100 pages."""
 import json
 import os
@@ -20,9 +20,16 @@ def tls_context():
     return ssl.create_default_context(cafile=bundle) if bundle else ssl.create_default_context()
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would follow a redirect and send the Authorization header along; refused, the 3xx answer is an HTTPError."""
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def get(url, token):
     req = urllib.request.Request(url, headers={"Authorization": "token " + token})
-    with urllib.request.urlopen(req, timeout=60, context=tls_context()) as r:
+    opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=tls_context()))
+    with opener.open(req, timeout=60) as r:
         return json.load(r)
 
 
@@ -32,6 +39,9 @@ def collect(fetch):
     while True:
         cur = fetch(page)
         if not cur:
+            if page == 1:
+                print("published-text: the server lists no commits for the pull request; failing closed")
+                raise SystemExit(1)
             return out
         if [c.get("sha") for c in cur] == [c.get("sha") for c in prev]:
             print("published-text: the server repeated a page of commits (it ignores page); failing closed")
