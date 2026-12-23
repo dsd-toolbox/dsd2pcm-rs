@@ -64,15 +64,6 @@ GitHub's hosted runners measured, as one job each: the C interface 22 to 27 minu
 - Needs the lab (FUSE mount, performance timing, hardware ARM, or the release candidate gate): keep it in the lab, off the pre-merge workflow unless it is a fast check.
 - Every GitHub workflow pins actions by commit SHA, sets `permissions: contents: read`, sets a timeout under 6 hours, sets `concurrency` with `cancel-in-progress: true` (except `release.yml` and `bench.yml`), and caches what it rebuilds. It sets no repository secret. `security-events: write` is only for a SARIF upload, and the workflow says why. Scripts shared by both sides live under `.github/scripts`. Nothing in a public file names a machine, an address, or a private repository.
 
-## See also
-
-- [Which checks a pull request runs](lab-ci.md)
-- [Testing for long-lived processes](testing.md)
-- [Fuzzing](fuzzing.md)
-- [Development](development.md)
-
-Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
-
 ## Time limits of the GitHub `ci.yml` main jobs
 
 The jobs of the public `ci.yml` that run on a push of `main` have `timeout-minutes`: `private-names` 10, `lint` 45, `test-other` (Windows and macOS) 60. The limits are far above the measured times below, so a job that reaches one is stuck.
@@ -114,3 +105,12 @@ A job on `lab-fast` may not have a limit above 10 minutes (the `fast-lane` check
 | `deny` | 10 min | 32 | 17 s | 54 s |
 | `docs` | 10 min | 35 | 14 s | 33 s |
 | `cross-check` | 10 min | 32 | 35 s | 2 min 12 s |
+
+## See also
+
+- [Which checks a pull request runs](lab-ci.md)
+- [Testing for long-lived processes](testing.md)
+- [Fuzzing](fuzzing.md)
+- [Development](development.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
