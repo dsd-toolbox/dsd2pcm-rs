@@ -23,15 +23,15 @@ scarletbook-pcm 0.7.0's CPU time; `fast` keeps scarletbook-pcm's filter and byte
 deterministic within a release and may change between releases when measured quality
 improves, with every change in the changelog ([design.md](design.md#the-contract-deterministic-output-the-deepest-stopband-filter-by-default)).
 
-Done in 0.3.0: PCM output from DSD128 and DSD256 (precise filter, standard and 30 kHz
+Done in 0.3.0 (not published, released as part of 0.3.1): PCM output from DSD128 and DSD256 (precise filter, standard and 30 kHz
 cutoffs, and `wide` at 176.4 and 352.8 kHz; [design](design.md#dsd128-and-dsd256-input)); the
 `neon` level on aarch64; salvage mode for damaged files; RF64 in the library's WAV writer and
 reader (`WavOptions::with_rf64`), AIFF, ID3 and channel-layout code shared with the rest of
 the toolbox ([changelog](../CHANGELOG.md)).
 
-Since 0.3.0 (unreleased): `convert_file`, the CLI and the C interface write RF64
-automatically when a WAV output passes 4 GiB; on Windows, the C interface adds
-`dsd2pcm_convert_file_w` for UTF-16 paths ([changelog](../CHANGELOG.md#unreleased)).
+Done in 0.3.1, the first public release of the 0.3 line: `convert_file`, the CLI and the C interface
+write RF64 when a WAV output passes 4 GiB; FLAC output behind the feature `flac-encode`; on Windows,
+the C interface adds `dsd2pcm_convert_file_w` for UTF-16 paths ([changelog](../CHANGELOG.md)).
 
 Next (each has an issue):
 
