@@ -474,11 +474,11 @@ jobs:
           null "old fast wide 352800" "new fast wide 352800" fast-wide-352800
           null "old pysacd 88200" "new pysacd 88200" pysacd-88200
           null "old pysacd 176400" "new pysacd 176400" pysacd-176400
-          null "old fast 40 88200" "new precise 40 88200" precise-40-88200
-          null "old fast 40 176400" "new precise 40 176400" precise-40-176400
-          null "old fast 40 352800" "new precise 40 352800" precise-40-352800
-          null "old fast wide 176400" "new precise wide 176400" precise-wide-176400
-          null "old fast wide 352800" "new precise wide 352800" precise-wide-352800
+          null "old precise 40 88200" "new precise 40 88200" precise-40-88200
+          null "old precise 40 176400" "new precise 40 176400" precise-40-176400
+          null "old precise 40 352800" "new precise 40 352800" precise-40-352800
+          null "old precise wide 176400" "new precise wide 176400" precise-wide-176400
+          null "old precise wide 352800" "new precise wide 352800" precise-wide-352800
           cp -r target/quality/report target/quality/null gate-out/
           python3 -I .gate-src/.forgejo/gate/quality-compare.py target/quality/report target/quality/null gate-out/quality.md
       - uses: actions/upload-artifact@v3
