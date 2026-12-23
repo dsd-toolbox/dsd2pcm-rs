@@ -94,7 +94,7 @@ jobs:
           TOKEN: ${{ github.token }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
-          RUN_INDEX: ${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           # Jobs named arm-* are advisory (they feed no verdict) and are excluded below by that name: a future REQUIRED job must not be named arm-*.
           # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
@@ -107,13 +107,12 @@ jobs:
               req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
               return json.load(urllib.request.urlopen(req, timeout=30))
           try:
-              rid = None
-              for page in range(1, 5):
-                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
-                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
-                  if rid or len(runs) < 50:
-                      break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")] if rid else []
+              # github.run_id is the API's id of the run; the number in the run's web address is a different one (aclater/dsd2pcm-work#247)
+              d = get(f"/repos/{os.environ['REPO']}/actions/runs/{os.environ['RUN_ID']}/jobs")
+              jobs = d["jobs"] if isinstance(d, dict) else d
+              if not jobs:
+                  raise ValueError(f"no jobs listed for run {os.environ['RUN_ID']}")
+              red = [j["name"] for j in jobs if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")]
           except Exception as e:
               print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
@@ -155,7 +154,7 @@ jobs:
           TOKEN: ${{ github.token }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
-          RUN_INDEX: ${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
           # It is reported as failed, never as passed; the verdict lists it as stopped early. Any API problem: carry on and run.
@@ -167,13 +166,12 @@ jobs:
               req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
               return json.load(urllib.request.urlopen(req, timeout=30))
           try:
-              rid = None
-              for page in range(1, 5):
-                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
-                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
-                  if rid or len(runs) < 50:
-                      break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")] if rid else []
+              # github.run_id is the API's id of the run; the number in the run's web address is a different one (aclater/dsd2pcm-work#247)
+              d = get(f"/repos/{os.environ['REPO']}/actions/runs/{os.environ['RUN_ID']}/jobs")
+              jobs = d["jobs"] if isinstance(d, dict) else d
+              if not jobs:
+                  raise ValueError(f"no jobs listed for run {os.environ['RUN_ID']}")
+              red = [j["name"] for j in jobs if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")]
           except Exception as e:
               print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
@@ -243,7 +241,7 @@ jobs:
           TOKEN: ${{ github.token }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
-          RUN_INDEX: ${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
           # It is reported as failed, never as passed; the verdict lists it as stopped early. Any API problem: carry on and run.
@@ -255,13 +253,12 @@ jobs:
               req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
               return json.load(urllib.request.urlopen(req, timeout=30))
           try:
-              rid = None
-              for page in range(1, 5):
-                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
-                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
-                  if rid or len(runs) < 50:
-                      break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")] if rid else []
+              # github.run_id is the API's id of the run; the number in the run's web address is a different one (aclater/dsd2pcm-work#247)
+              d = get(f"/repos/{os.environ['REPO']}/actions/runs/{os.environ['RUN_ID']}/jobs")
+              jobs = d["jobs"] if isinstance(d, dict) else d
+              if not jobs:
+                  raise ValueError(f"no jobs listed for run {os.environ['RUN_ID']}")
+              red = [j["name"] for j in jobs if j.get("status") == "failure" and j["name"] != "verdict" and not j["name"].startswith("arm-")]
           except Exception as e:
               print(f"::warning::stop-early check failed ({e}); running the job (no saving from stopping early)", file=sys.stderr)
               red = []
