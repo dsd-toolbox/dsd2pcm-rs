@@ -1244,33 +1244,38 @@ mod tests {
 
     /// `Plan::size` sizes the buffers for the longest pass of each kind: no shorter pass
     /// needs more, at any length (every even one up to a pass), plan and level.
-    #[test]
-    fn longest_pass_bounds_every_buffer() {
+    /// (One test for each design, as they take minutes each under Miri.)
+    fn longest_pass_bounds_every_buffer(design: Design) {
         for level in SimdLevel::available() {
             for (rate, cutoff) in ALL {
-                for design in DESIGNS {
-                    let p = with_simd_level(level, || Plan::with_design(rate, cutoff, design))
-                        .unwrap()
-                        .unwrap();
-                    let (o, l) = p.sizes();
-                    for n in (2..=p.pass).step_by(2) {
-                        let x = p.lens(n);
-                        let m = if p.lanes.is_some() && n >= p.lanes_min {
-                            l
-                        } else {
-                            o
-                        };
-                        assert!(
-                            x.ab <= m.ab
-                                && x.eo <= m.eo
-                                && x.bytes <= m.bytes
-                                && x.lanes <= m.lanes,
-                            "{level:?} {rate:?} {cutoff:?} {design:?} n = {n}: {x:?} over {m:?}"
-                        );
-                    }
+                let p = with_simd_level(level, || Plan::with_design(rate, cutoff, design))
+                    .unwrap()
+                    .unwrap();
+                let (o, l) = p.sizes();
+                for n in (2..=p.pass).step_by(2) {
+                    let x = p.lens(n);
+                    let m = if p.lanes.is_some() && n >= p.lanes_min {
+                        l
+                    } else {
+                        o
+                    };
+                    assert!(
+                        x.ab <= m.ab && x.eo <= m.eo && x.bytes <= m.bytes && x.lanes <= m.lanes,
+                        "{level:?} {rate:?} {cutoff:?} {design:?} n = {n}: {x:?} over {m:?}"
+                    );
                 }
             }
         }
+    }
+
+    #[test]
+    fn longest_pass_bounds_every_buffer_fast() {
+        longest_pass_bounds_every_buffer(Design::Fast);
+    }
+
+    #[test]
+    fn longest_pass_bounds_every_buffer_precise() {
+        longest_pass_bounds_every_buffer(Design::Precise);
     }
 
     /// The exactness proof holds for every stage of every plan, derived from the tables the
@@ -1581,38 +1586,60 @@ mod tests {
     /// The plans for DSD128 and DSD256 input are proven exact, as the others: S1's sums stay
     /// below 2^31, and every product and partial sum of every later stage below 2^53, at
     /// S1's tap scale of 2^30; so every stage is fused and the output cannot depend on the
-    /// summation order. Also the refusals: only the precise filter takes DSD128 and DSD256
-    /// input.
-    #[test]
-    fn high_rate_plans_are_exact_and_refuse_the_rest() {
-        for mult in [2, 4] {
-            for (rate, cutoff) in ALL {
-                let plan = Plan::with_design_in(rate, cutoff, Design::Precise, mult).unwrap();
-                let half = S1Kind::of_in(Design::Precise, cutoff, mult).unwrap().half();
-                let s1 = exact::s1_bound(half);
-                assert!(s1 < i32::MAX as u128, "S1 bound {s1}");
-                let mut x = s1;
-                for op in &plan.ops {
-                    let (sum, out) = exact::stage(op, x)
-                        .unwrap_or_else(|| panic!("x{mult} {rate:?} {cutoff:?}: {op:?} not exact"));
-                    assert!(sum < exact::LIMIT);
-                    assert!(
-                        sym(op).fused,
-                        "x{mult} {rate:?} {cutoff:?}: {op:?} not fused"
-                    );
-                    x = out;
-                }
-                assert!(16 * x < exact::LIMIT);
+    /// summation order.
+    /// (One test for each multiple, and the refusals apart: under Miri each takes minutes, and
+    /// separate tests spread over the shards.)
+    fn high_rate_plans_are_exact(mult: usize) {
+        for (rate, cutoff) in ALL {
+            let plan = Plan::with_design_in(rate, cutoff, Design::Precise, mult).unwrap();
+            let half = S1Kind::of_in(Design::Precise, cutoff, mult).unwrap().half();
+            let s1 = exact::s1_bound(half);
+            assert!(s1 < i32::MAX as u128, "S1 bound {s1}");
+            let mut x = s1;
+            for op in &plan.ops {
+                let (sum, out) = exact::stage(op, x)
+                    .unwrap_or_else(|| panic!("x{mult} {rate:?} {cutoff:?}: {op:?} not exact"));
+                assert!(sum < exact::LIMIT);
+                assert!(
+                    sym(op).fused,
+                    "x{mult} {rate:?} {cutoff:?}: {op:?} not fused"
+                );
+                x = out;
             }
-            for (rate, cutoff) in ALL {
-                for design in DESIGNS {
-                    let ok = design == Design::Precise;
-                    let plan = Plan::with_design_in(rate, cutoff, design, mult);
-                    // (the wide filter at 88.2 kHz is refused for every input)
-                    assert_eq!(plan.is_ok(), ok, "x{mult} {design:?} {rate:?} {cutoff:?}");
-                }
+            assert!(16 * x < exact::LIMIT);
+        }
+    }
+
+    #[test]
+    fn dsd128_plans_are_exact() {
+        high_rate_plans_are_exact(2);
+    }
+
+    #[test]
+    fn dsd256_plans_are_exact() {
+        high_rate_plans_are_exact(4);
+    }
+
+    /// Only the precise filter takes input above DSD64.
+    fn high_rate_plans_refuse_the_rest(mult: usize) {
+        for (rate, cutoff) in ALL {
+            for design in DESIGNS {
+                let ok = design == Design::Precise;
+                let plan = Plan::with_design_in(rate, cutoff, design, mult);
+                // (the wide filter at 88.2 kHz is refused for every input)
+                assert_eq!(plan.is_ok(), ok, "x{mult} {design:?} {rate:?} {cutoff:?}");
             }
         }
+    }
+
+    #[test]
+    fn dsd128_plans_refuse_the_rest() {
+        high_rate_plans_refuse_the_rest(2);
+    }
+
+    #[test]
+    fn dsd256_plans_refuse_the_rest() {
+        high_rate_plans_refuse_the_rest(4);
     }
 
     /// The precise plans written out from `docs/design.md`, independently of
