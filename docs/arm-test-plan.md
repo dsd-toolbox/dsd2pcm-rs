@@ -5,7 +5,7 @@
 Status: plan written 2026-12-09; ARM restored 2026-12-18 (the 2026-12-14 suspension is lifted). The ARM release check
 runs as the legs `arm-test`, `arm-capi` and `arm-musl` of `.forgejo/workflows/candidate-gate.yml`, one after the other, on the lab ARM
 runner (label `lab-arm64`, real hardware, no emulation). `.forgejo/workflows/nightly-arm.yml` is the by-hand run; there is no nightly
-schedule. Measured times per leg: to be recorded here from the first gate run (each leg writes `arm-time.log` as an artifact).
+schedule. The measured times per leg are in the table below (each leg writes `arm-time.log` as an artifact, and the status `candidate-gate / arm` gives the three times).
 
 Rules in force (since 2026-12-18): ARM is tested on real ARM hardware only (no qemu as a test signal; the
 qemu row of `docs/release-test-plan.md` is a local aid, not ARM proof). Only arm64 labels are ever on the judy
@@ -49,20 +49,23 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
 
 (The two "planned" rows are not written: they need the runner, rootless containers and KVM for the test account, in that order.)
 
-Time per leg on judy (to measure; fill in from the first run, then size `timeout-minutes` from it):
+Time per leg on the board, from the green gate of `v0.3.1-rc8` (run 30131), with the job limit beside it:
 
-| Leg | Measured time | Run |
+| Leg | Measured time | Limit |
 |---|---|---|
-| `test-aarch64` (gate job `arm-test`) | passed; time to copy from `arm-time.log` | candidate gate run 2486 (`v0.3.0-rc1`) |
-| `capi-aarch64` (gate job `arm-capi`) | passed; time to copy from `arm-time.log` | candidate gate run 2486 (`v0.3.0-rc1`) |
-| `musl-aarch64` (gate job `arm-musl`) | passed; time to copy from `arm-time.log` | candidate gate run 2486 (`v0.3.0-rc1`) |
-| `mount-aarch64` | to measure | - |
+| `test-aarch64` (gate job `arm-test`) | 21 min 31 s: tests at both SIMD levels 6 min 40 s, two soaks of 1000 iterations 10 min 23 s, release-profile tests 3 min 22 s | 120 min |
+| `capi-aarch64` (gate job `arm-capi`) | 5 min 12 s | 60 min |
+| `musl-aarch64` (gate job `arm-musl`) | 1 min 46 s | 60 min |
+| `mount-aarch64` | not measured (by hand only) | - |
+
+The limits leave room for a cold toolchain download and a slower board, so they stay.
 
 ## Product checks on ARM
 
-- **Soak RSS growth.** Growth of resident memory in the soak on ARM was reported (public dsd2pcm-rs#33, #5
-  here). The short soak is part of the release check; the cause (allocator arenas, `MALLOC_ARENA_MAX`) is to
-  be reproduced on judy and either fixed or documented with data. Open until measured.
+- **Resident memory in the soak.** Growth on ARM was reported (public dsd2pcm-rs#33, #5 here). Measured on the
+  board on 2026-12-23: the live heap does not grow, and the resident set, read after `malloc_trim(0)`, levels off.
+  The growth was free memory held in glibc's per-thread arenas ([testing](testing.md#soak-test)). Both soaks of the
+  release check (default arenas, and `MALLOC_ARENA_MAX=2`) keep watching it.
 
 - **Output identical to x86-64.** The golden hashes in the tests (`identity.rs`, `golden_files.rs`)
   are the same on every platform (AGENTS.md, "Output stability"), so a green `test-aarch64` is the
