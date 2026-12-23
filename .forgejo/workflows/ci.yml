@@ -172,7 +172,7 @@ jobs:
       - name: Tests at SIMD levels avx2 and avx2fma
         if: needs.changes.outputs.code != 'false'
         env: {DSD2PCM_LEVELS: "avx2 avx2fma"}
-        run: "echo throwaway red leg; exit 1"
+        run: .github/scripts/test-simd-levels.sh
   test-x86_64-soak-release-flac:
     # Short soak with the FLAC writer, consumer release profile and FLAC tests (see test-x86_64-simd-generic-sse2).
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
