@@ -638,7 +638,7 @@ cover every reader (see [fuzzing.md](fuzzing.md)).
 Files that bend their format are accepted when the audio is intact and real tools write or
 read them, and refused with a typed error when reading them would give wrong or silently
 missing audio. Each rule has a test with a crafted file (`tests/containers.rs`,
-`tests/flac.rs`):
+`tests/channel_layout.rs`, `tests/flac.rs`):
 
 | Case | Rule | Why |
 |---|---|---|
@@ -648,6 +648,8 @@ missing audio. Each rule has a test with a crafted file (`tests/containers.rs`,
 | Valid bits above the container | `Malformed` | Contradicts the container |
 | Sub-format GUID other than `KSDATAFORMAT`'s PCM or float | `Unsupported` (`Encoding`) | Another format (such as Ambisonic B-format) whose first bytes look like PCM's |
 | DSDIFF `DSD ` chunk not a multiple of the channel count | The partial last turn (under one byte per channel) is not read | Every channel keeps the same length; the audio before it is intact |
+| DSDIFF without an `FVER` chunk, or with its name damaged | Read; an unknown chunk is skipped. An `FVER` that is present must say version 1 | The specification requires the chunk, but the audio is intact and nothing else depends on it; ffmpeg refuses the file |
+| DSF channel type that does not fit the channel count, or is unknown | Read by the channel count; `channel_mask()` is `None` and a WAV gets the mask of the count | Only the speaker names are in doubt, the audio is intact; ffmpeg refuses a type 3 file with 2 channels |
 | DSF tag over 16 MiB | Not loaded; `DsfReader::skipped_metadata_len` gives its size | Bounded memory for any file; the audio still reads |
 | FLAC shorter than STREAMINFO declares | `Truncated` after the frames present | As the reference decoder |
 | FLAC longer than STREAMINFO declares | Read to the end; `FlacReader::declared_frames` keeps the declared count, `info().frames` becomes the count delivered | As the reference decoder and ffmpeg; dropping the frames would lose audio unnoticed |
