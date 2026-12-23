@@ -68,7 +68,17 @@ jobs:
       - name: 1-2. Test suite at every SIMD level (generic, sse2, avx2, avx2fma), golden hashes and scarletbook-pcm identity
         run: |
           .github/scripts/release-test.sh simd 2>&1 | tee gate-out/simd.log; test "$(tail -n1 gate-out/simd.log)" = 'PASS simd'
+      - name: Reuse the pull-request test-i686 of this exact tree (opt in, repository variable GATE_REUSE=1)
+        id: reuse
+        env:
+          TOKEN: ${{ github.token }}
+          GATE_REUSE: ${{ vars.GATE_REUSE }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          if [ "$GATE_REUSE" = 1 ]; then out=$(timeout 120 python3 -I .forgejo/gate/reuse-result.py "${{ github.server_url }}/api/v1" "${{ github.repository }}" "$SHA" test-i686) || out="reuse=false why=timeout or error"; else out="reuse=false why=GATE_REUSE is not 1"; fi
+          echo "$out"; echo "reuse=$(sed -n 's/^reuse=\(true\|false\).*/\1/p' <<< "$out")" >> "$GITHUB_OUTPUT"
       - name: 1. i686 Linux, every level, the CLI is a 32-bit program
+        if: steps.reuse.outputs.reuse != 'true'
         run: |
           TARGET=i686-unknown-linux-gnu
           .github/scripts/test-simd-levels.sh --target $TARGET 2>&1 | tee gate-out/i686.log

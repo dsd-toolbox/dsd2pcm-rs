@@ -105,6 +105,8 @@ jobs:
         run: |
           .github/scripts/doc-only-test.sh
           .github/scripts/miri-core.sh --self-test
+      - name: Deep campaign memory sizes (selftest)
+        run: bash .forgejo/scripts/deep-campaign.sh --self-test
       - if: needs.changes.outputs.code != 'false'
         run: cargo fmt --all --check
       - if: needs.changes.outputs.code != 'false'
@@ -124,6 +126,8 @@ jobs:
         run: .github/scripts/needs-long-checks-test.sh
       - name: Release notes script (selftest)
         run: .github/scripts/release-notes-test.sh
+      - name: Gate reuse script (selftest)
+        run: python3 -I -B .forgejo/gate/reuse-result.py --self-test
       - name: Pipeline selftest
         run: python3 -I -B .forgejo/pipeline/selftest_pipeline.py
       - name: Build cache statistics
