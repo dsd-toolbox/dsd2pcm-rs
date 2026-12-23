@@ -8,7 +8,8 @@
 #   i686                  1, 2: the same for i686-unknown-linux-gnu, in a Fedora container
 #   aarch64               1, 2: the same for aarch64-unknown-linux-gnu, in a Fedora
 #                         container, run under qemu-user
-#   fuzz SECONDS          3: every fuzz target for SECONDS, all targets at once, one process each
+#   fuzz SECONDS [K/N]    3: every fuzz target for SECONDS, all targets at once, one process each; K/N: only part K
+#                         of N of the targets (every Nth), so the gate can run the parts as jobs
 #   soak SECONDS          4: the leak soak (tests/soak.rs) for SECONDS
 #   miri [PART]           5: Miri on the C interface and the core crate; PART (capi:K/N, lib:K/N, containers:K/N,
 #                         flac, frames, flac-frames) runs one part, so the gate can run the parts as jobs; no PART: all
@@ -135,11 +136,19 @@ aarch64)
     ;;
 fuzz)
     seconds=${1:?fuzz SECONDS}
+    part=${2:-1/1}
+    if ! [[ $part =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+        echo "fuzz: the part must be K/N with K from 1 to N, not '$part'" >&2
+        exit 2
+    fi
+    k=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
     cd fuzz
     export RUSTUP_TOOLCHAIN=$nightly CARGO_TARGET_DIR=$root/target/rtp-fuzz
     capped cargo fuzz build -O
     capped cargo run --release --locked --bin make_seeds
-    mapfile -t targets < <(cargo fuzz list | while read -r t; do [[ -f fuzz_targets/$t.rs ]] && echo "$t"; done)
+    mapfile -t targets < <(cargo fuzz list | while read -r t; do [[ -f fuzz_targets/$t.rs ]] && echo "$t"; done | awk -v k="$k" -v n="$n" 'NR % n == k % n')
+    [[ ${#targets[@]} -gt 0 ]] || { echo "fuzz: no target in part $part"; verdict 1; }
+    echo "fuzz: part $part: ${targets[*]}"
     mkdir -p "$root/target/rtp-fuzz-logs"
     # Each fuzzer runs in its own process group (setsid: its PID is the group's ID), so
     # stopping it also stops the fuzz binary cargo-fuzz started. If this script ends

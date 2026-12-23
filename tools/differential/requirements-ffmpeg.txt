@@ -1,0 +1,3 @@
+# The reference reader: the ffmpeg 7.0.2 program (GPL-3.0-or-later build) inside this wheel. It is only run,
+# as a separate program; nothing of it is linked, copied or shipped. readers.py also checks the program's hash.
+imageio-ffmpeg==0.6.0 --hash=sha256:c7e46fcec401dd990405049d2e2f475e2b397779df2519b544b8aab515195282

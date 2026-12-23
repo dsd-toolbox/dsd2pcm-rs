@@ -5,9 +5,36 @@ candidate ("new ...") with those of the previous release ("old ...") and read th
     quality-compare.py REPORT_DIR NULL_DIR OUT.md
 
 A figure worse by 0.01 dB or more, or a null that is not identical between old and new fast (same
-filter, cutoff and rate), exits 1. Changes for the better, and the precise filter against the old
-default, are listed. An accepted regression goes in docs/quality/X.Y.Z.md; the gate does not accept it."""
+filter, cutoff and rate), exits 1. So does a new device without an old one, or a pair without a figure
+to compare: nothing was compared then, and that is not a pass (aclater/dsd2pcm-work#512). Changes for the
+better are listed, and so is a precise or pysacd null that is not identical: it is a fault only if a figure is worse. An accepted regression goes in docs/quality/X.Y.Z.md; the gate does not accept it."""
 import json, sys, pathlib
+
+if sys.argv[1:] == ["--self-test"]:
+    import subprocess, tempfile
+
+    def case(old, new, tier="identical"):
+        """Exit code of a comparison of one precise device; OLD/NEW: SINAD, or None for no device; TIER: the null's verdict."""
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            for name, v in (("old", old), ("new", new)):
+                if v is None:
+                    continue
+                d = t / "report" / f"{name}-precise-40-88200"
+                d.mkdir(parents=True)
+                m = {"tone_0dbsacd": {"sinad_db": v, "thd_db": -160.0}, "noise": {"unweighted_dbfs": -148.9}} if v else {}
+                (d / "results.json").write_text(json.dumps({"metrics": m}))
+            d = t / "null" / "p"
+            d.mkdir(parents=True)
+            (d / "results.json").write_text(json.dumps({"pairs": [{"a": "old precise 40", "b": "new precise 40", "verdict": {"tier": tier, "depth_db": 300}}]}))
+            return subprocess.run([sys.executable, "-I", __file__, str(t / "report"), str(t / "null"), str(t / "o.md")], capture_output=True).returncode
+
+    cases = [("the same", 141.75, 141.75, 0), ("better", 141.75, 142.0, 0), ("worse", 141.75, 141.70, 1),
+             ("no old device", None, 141.75, 1), ("no figures", 0, 0, 1),
+             ("null differs, same figures", 141.75, 141.75, 0, "differs"), ("null differs, worse", 141.75, 141.70, 1, "differs")]
+    failed = [n for n, o, w, want, *tier in cases if case(o, w, *tier) != want]
+    print("quality-compare self-test:", "FAILED " + ", ".join(failed) if failed else "ok, %d cases" % len(cases))
+    sys.exit(bool(failed))
 
 report, nulls, out = map(pathlib.Path, sys.argv[1:4])
 # (label, getter, higher_is_better)
@@ -29,15 +56,17 @@ for name, m in dev.items():
     key = name[4:]
     old = dev.get("old-" + key)
     if old is None:
-        rows.append(f"| {key} | (no old device: new only) | | | |")
+        rows.append(f"| {key} | NOT COMPARED (no old device) | | | |")
+        bad += 1
         continue
-    cells = []
+    cells, compared = [], 0
     for label, get, up in FIG:
         try:
             a, b = get(old), get(m)
         except (KeyError, TypeError):
             cells.append("n/a")
             continue
+        compared += 1
         d_ = (b - a) if up else (a - b)  # positive: better
         if label == "alias rejection":
             a, b = -a, -b
@@ -45,6 +74,9 @@ for name, m in dev.items():
         if flag == "WORSE":
             bad += 1
         cells.append(f"{a:.2f} -> {b:.2f} ({flag})")
+    if compared < 3:    # alias rejection does not exist at 352800; the other three always do
+        cells[0] += " NOT COMPARED"
+        bad += 1
     rows.append(f"| {key} | " + " | ".join(cells) + " |")
 nrows, nbad = [], 0
 for d in sorted(nulls.iterdir()) if nulls.is_dir() else []:
@@ -58,11 +90,13 @@ for d in sorted(nulls.iterdir()) if nulls.is_dir() else []:
         if fast_pair and tier != "identical":
             flag = "NOT IDENTICAL (fast vs fast)"
             nbad += 1
+        elif tier != "identical":
+            flag = "not identical (listed, no fault by itself)"
         nrows.append(f"| {p['a']} vs {p['b']} | {tier} | {p['verdict'].get('depth_db', 0):.1f} dB | {flag} |")
 text = ["# Quality comparison, candidate against the previous release", "",
         "| device | " + " | ".join(l for l, _, _ in FIG) + " |", "|---|---|---|---|---|", *rows, "",
         "| null test | verdict | depth | flag |", "|---|---|---|---|", *nrows, "",
-        f"worse figures: {bad}; non-identical fast nulls: {nbad}; devices compared: {len(rows)}; nulls: {len(nrows)}"]
+        f"worse or missing figures: {bad}; non-identical fast nulls: {nbad}; devices compared: {len(rows)}; nulls: {len(nrows)}"]
 out.write_text("\n".join(text) + "\n")
 print("\n".join(text))
 if not rows or not nrows:
