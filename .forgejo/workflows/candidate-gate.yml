@@ -443,22 +443,20 @@ jobs:
           path: gate-out
           if-no-files-found: warn
   quality:
-    # Item 11 (quality comparison with the previous release): the Python dsd-measure that produced these figures is retired and runs nowhere
-    # (owner order 23 Dec 2026). Until the Rust dsd-measure takes its place the figures do not exist, so this job states that openly and is
-    # red: a candidate has no verdict "success" without them. The job stays so the verdict job and perf keep their needs lists.
+    # Item 11 (quality comparison with the previous release). The Python dsd-measure that produced these figures is retired and runs nowhere.
+    # Until the Rust version is wired in here, a release candidate is red in this job: it must not pass without measured quality. Any other run
+    # of the gate (nightly, a probe) says that the figures are missing and goes on, or it would be red every night for a known reason.
     runs-on: pipeline-small
     needs: [resolve]
     timeout-minutes: 5
     steps:
       - name: Quality figures are missing
+        env:
+          IS_RC: ${{ needs.resolve.outputs.is_rc }}
         run: |
-          {
-            echo "# Quality comparison: MISSING"
-            echo
-            echo "The quality figures (item 11) were not measured: the Python dsd-measure is retired and the Rust dsd-measure is not wired into this gate yet."
-            echo "A release needs these figures; this gate is red until they exist."
-          } | tee quality-missing.md
-          echo "::error::quality figures missing: no measurement tool is wired into item 11"
+          echo "Item 11, quality comparison with the previous release: NOT MEASURED. The Python dsd-measure is retired, the Rust version is not wired in yet."
+          if [ "$IS_RC" = false ]; then echo "::warning::quality figures missing; not a release candidate, so the gate goes on"; exit 0; fi
+          echo "::error::quality figures missing: a release candidate needs them"
           exit 1
   perf:
     runs-on: lab-perf
