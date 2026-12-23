@@ -127,6 +127,55 @@ class Selftest(unittest.TestCase):
         self.assertEqual(status[0]["state"], "failure")
         self.assertTrue(status[0]["description"].startswith("check could not run: IndexError"))
 
+    def _pending_run(self, reviewer_code, status_code):
+        """cmd_security on a head that needs approvals (a new package); returns (exit code or None, status posts)."""
+        calls = []
+        diff = 'diff --git a/Cargo.lock b/Cargo.lock\n--- a/Cargo.lock\n+++ b/Cargo.lock\n+name = "x"\n'
+
+        class FakeApi:
+            def __init__(self, base, token):
+                pass
+
+            def get(self, path, raw=False):
+                if path.endswith(".diff"):
+                    return diff
+                return {"head": {"sha": HEAD}, "base": {"sha": OLD, "ref": "main"}, "user": {"login": "c"},
+                        "requested_reviewers": []}
+
+            def file(self, repo, path, ref):
+                return '{"reviewers": ["a", "b"], "need": 2}' if path.endswith("pipeline.json") else None
+
+            def pages(self, path):
+                if path.endswith("/files"):
+                    return [{"filename": "Cargo.lock", "status": "modified"}]
+                return []
+
+            def call(self, method, path, body=None, raw=False):
+                calls.append((path, body))
+                return (reviewer_code, {}) if path.endswith("/requested_reviewers") else (status_code, {})
+
+        real, pl.Api = pl.Api, FakeApi
+        code = None
+        try:
+            try:
+                pl.cmd_security({"API": "", "TOKEN": "", "REPO": "o/r", "PR": "1"})
+            except SystemExit as e:
+                code = e.code
+        finally:
+            pl.Api = real
+        return code, [b for p, b in calls if p == f"/repos/o/r/statuses/{HEAD}" and b["context"] == "security-approvals"]
+
+    def test_refused_reviewer_request_does_not_fail_the_job(self):
+        code, status = self._pending_run(422, 201)
+        self.assertIsNone(code)
+        self.assertEqual(len(status), 1)
+        self.assertEqual(status[0]["state"], "pending")
+
+    def test_refused_status_post_fails_the_job(self):
+        code, status = self._pending_run(201, 500)
+        self.assertEqual(code, 1)
+        self.assertEqual(status[0]["state"], "pending")
+
 
 if __name__ == "__main__":
     unittest.main()
