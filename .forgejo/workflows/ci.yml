@@ -429,33 +429,10 @@ jobs:
               tail -n 2 plant.log
               [[ $rc -eq 1 ]] || { echo "planted $plant: exit status $rc, not 1"; exit 1; }
           done
-  differential-pcm:
-    # The conversion against dsd-measure's reference decoder (tools/differential/README.md), within written limits, then with two
-    # planted differences that must leave them (exit status 1 exactly). devsys#2410: pull requests only, as the other code jobs.
-    needs: [changes]
-    if: ${{ github.event_name == 'pull_request' && (!cancelled() && needs.changes.outputs.code != 'false') }}
-    runs-on: lab-container
-    container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - name: dsd-measure 0.1.4, the commit the release comparison pins
-        run: pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
-      - run: cargo build --release --locked -p dsd2pcm-cli
-      - name: Every filter and rate within its limits
-        run: python3 -I tools/differential/pcm.py --dsd2pcm target/release/dsd2pcm --dsd-measure "$HOME/.local/bin/dsd-measure"
-      - name: A planted difference is found
-        run: |
-          for plant in filter gain; do
-              rc=0
-              python3 -I tools/differential/pcm.py --dsd2pcm target/release/dsd2pcm --dsd-measure "$HOME/.local/bin/dsd-measure" --plant "$plant" || rc=$?
-              [[ $rc -eq 1 ]] || { echo "planted $plant: exit status $rc, not 1"; exit 1; }
-          done
   fast-ok:
     # The single required check of a pull request. It needs every blocking fast job, so a job added to this file is
     # gated by adding it here. fuzz-smoke and miri-short stay advisory as before (not in needs). Skipped is accepted only for the jobs that skip on a documentation-only change.
-    needs: [changes, private-names, lint, filter-tables, test-x86_64, test-i686, capi, capi-src, msrv, deny, docs, cross-check, differential-readers, differential-pcm]
+    needs: [changes, private-names, lint, filter-tables, test-x86_64, test-i686, capi, capi-src, msrv, deny, docs, cross-check, differential-readers]
     if: ${{ github.event_name == 'pull_request' && always() }}
     runs-on: pipeline-small
     timeout-minutes: 5
@@ -469,7 +446,7 @@ jobs:
           needs = json.loads(os.environ["NEEDS"])
           # fail closed: a skip is accepted only when `changes` succeeded AND said the change is Markdown-only
           doc_only = needs["changes"]["result"] == "success" and needs["changes"]["outputs"].get("code") == "false"
-          optional = {"cross-check", "differential-readers", "differential-pcm"}
+          optional = {"cross-check", "differential-readers"}
           bad = []
           for name, n in sorted(needs.items()):
               r = n["result"]

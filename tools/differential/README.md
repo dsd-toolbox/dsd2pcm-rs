@@ -4,8 +4,9 @@
 
 The same input goes to dsd2pcm and to an independent program, and the two answers are
 compared. A disagreement is a finding: a fault here, a fault there, or a deliberate rule
-that is written down below. The jobs `differential-readers` and `differential-pcm` run both
-comparisons on every code pull request ([CI](../../docs/ci.md)).
+that is written down below. The job `differential-readers` runs the comparison of the readers on every
+code pull request ([CI](../../docs/ci.md)). The comparison of the conversion (`pcm.py`) is not run at present:
+it needs the Python version of dsd-measure, which is retired. Its limits stay here for the Rust version.
 
 Both scripts end with status 0 (they agree), 1 (they differ) or 2 (the comparison could not
 run: the reference program is missing or is another version, or there was no input). After
@@ -80,17 +81,13 @@ input and the 30 kHz cutoff are not part of this comparison.
 
 On x86-64 Linux, from the repository root:
 
-<!-- docs-run: skip="downloads a 30 MB reference program and builds the crate twice; the CI jobs run the same commands" -->
+<!-- docs-run: skip="downloads a 30 MB reference program and builds the crate; the CI job runs the same commands" -->
 ```bash
 python3 -m venv target/differential
 target/differential/bin/pip install --require-hashes --only-binary=:all: -r tools/differential/requirements-ffmpeg.txt
 cargo build --locked -p dsd2pcm --example dsd_dump
-python3 -I tools/differential/readers.py --ours target/debug/examples/dsd_dump \
-    --ffmpeg "$(target/differential/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
-
-target/differential/bin/pip install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
-cargo build --release --locked -p dsd2pcm-cli
-python3 -I tools/differential/pcm.py --dsd2pcm target/release/dsd2pcm --dsd-measure target/differential/bin/dsd-measure
+target/differential/bin/python -c 'import imageio_ffmpeg, os; os.symlink(imageio_ffmpeg.get_ffmpeg_exe(), "target/differential/ffmpeg")'
+python3 -I tools/differential/readers.py --ours target/debug/examples/dsd_dump --ffmpeg target/differential/ffmpeg
 ```
 
 ffmpeg (this build: GPL-3.0-or-later) and dsd-measure (MIT OR Apache-2.0) are run as separate
