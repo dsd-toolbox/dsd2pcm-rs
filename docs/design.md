@@ -222,9 +222,11 @@ converted alone or in a run.
 **Why.** The 0 dB mapping is scarletbook-pcm's, so the samples stay identical. Clamping
 with a count, rather than scaling down automatically, keeps the output a fixed function of
 the input and tells the caller exactly where to lower the gain. 100 % positive modulation
-is one step above the largest 24-bit code, so a sustained all-ones input reports clips;
-real discs stay far below it. *Alternative:* a fixed -6 dB pad, which would give up 6 dB of
-resolution on every disc to avoid clips that real discs do not have.
+is one step above the largest 24-bit code, so a sustained all-ones input reports clips.
+Discs within the Scarlet Book's peak level stay below full scale; a few are mastered above it
+and clip ([levels](pcm-quality.md#levels-and-headroom)), so the tool warns and names a lower
+gain. *Alternative:* a fixed -6 dB pad, as some converters have, which would lower every disc
+by 6 dB, and give up the identity with scarletbook-pcm, for the few that need it.
 
 ## Output formats
 

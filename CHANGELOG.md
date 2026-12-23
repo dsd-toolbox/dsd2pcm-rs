@@ -9,6 +9,10 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+### Added
+
+- The command-line tool prints a warning when samples clipped, and names a lower `--gain`. The exit status and the output are unchanged. The user guide has a section on [gain and clipping](docs/user-guide.md#gain-and-clipping).
+
 ### Changed
 
 - 32-bit x86: faster conversion of DSD64 with `fast` and `precise`, at the SIMD levels `sse2` and
