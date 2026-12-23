@@ -315,14 +315,14 @@ fn idle_convert(
 /// exact zeros, and the output length is the DSD64 rule at the higher rate); every other filter
 /// is refused, and so are DSD512 and above.
 ///
-/// One test for each multiple and output rate: under Miri the conversions take minutes each, and separate
-/// tests spread over the shards.
-fn high_rate_input_converts_with_the_precise_filter_only(mult: u32, rate: dsd2pcm::PcmRate) {
-    for cutoff in [
-        dsd2pcm::Cutoff::Standard,
-        dsd2pcm::Cutoff::Low,
-        dsd2pcm::Cutoff::Wide,
-    ] {
+/// One test for each multiple and output rate, and at 352.8 kHz the wide cutoff apart: under Miri
+/// each conversion takes minutes, and separate tests spread over the shards.
+fn high_rate_input_converts_with_the_precise_filter_only(
+    mult: u32,
+    rate: dsd2pcm::PcmRate,
+    cutoffs: &[dsd2pcm::Cutoff],
+) {
+    for &cutoff in cutoffs {
         if cutoff == dsd2pcm::Cutoff::Wide && rate == dsd2pcm::PcmRate::Hz88200 {
             continue; // the wide filter needs 176.4 or 352.8 kHz
         }
@@ -370,34 +370,68 @@ fn high_rate_input_converts_with_the_precise_filter_only(mult: u32, rate: dsd2pc
     }
 }
 
+const ALL_CUTOFFS: [dsd2pcm::Cutoff; 3] = [
+    dsd2pcm::Cutoff::Standard,
+    dsd2pcm::Cutoff::Low,
+    dsd2pcm::Cutoff::Wide,
+];
+const NOT_WIDE: [dsd2pcm::Cutoff; 2] = [dsd2pcm::Cutoff::Standard, dsd2pcm::Cutoff::Low];
+const WIDE: [dsd2pcm::Cutoff; 1] = [dsd2pcm::Cutoff::Wide];
+
 #[test]
 fn dsd128_input_converts_to_88200_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz88200);
+    high_rate_input_converts_with_the_precise_filter_only(
+        2,
+        dsd2pcm::PcmRate::Hz88200,
+        &ALL_CUTOFFS,
+    );
 }
 
 #[test]
 fn dsd128_input_converts_to_176400_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz176400);
+    high_rate_input_converts_with_the_precise_filter_only(
+        2,
+        dsd2pcm::PcmRate::Hz176400,
+        &ALL_CUTOFFS,
+    );
 }
 
 #[test]
 fn dsd128_input_converts_to_352800_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz352800);
+    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz352800, &NOT_WIDE);
+}
+
+#[test]
+fn dsd128_input_converts_to_352800_wide_with_the_precise_filter_only() {
+    high_rate_input_converts_with_the_precise_filter_only(2, dsd2pcm::PcmRate::Hz352800, &WIDE);
 }
 
 #[test]
 fn dsd256_input_converts_to_88200_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz88200);
+    high_rate_input_converts_with_the_precise_filter_only(
+        4,
+        dsd2pcm::PcmRate::Hz88200,
+        &ALL_CUTOFFS,
+    );
 }
 
 #[test]
 fn dsd256_input_converts_to_176400_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz176400);
+    high_rate_input_converts_with_the_precise_filter_only(
+        4,
+        dsd2pcm::PcmRate::Hz176400,
+        &ALL_CUTOFFS,
+    );
 }
 
 #[test]
 fn dsd256_input_converts_to_352800_with_the_precise_filter_only() {
-    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz352800);
+    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz352800, &NOT_WIDE);
+}
+
+#[test]
+fn dsd256_input_converts_to_352800_wide_with_the_precise_filter_only() {
+    high_rate_input_converts_with_the_precise_filter_only(4, dsd2pcm::PcmRate::Hz352800, &WIDE);
 }
 
 /// DSD512 is read but not converted.
@@ -737,6 +771,34 @@ fn dff_partial_last_turn_is_not_read() {
     let mut r = DffReader::new(Cursor::new(b)).unwrap();
     assert_eq!(r.info().samples, 800);
     assert_eq!(read_all(&mut r, 7), data);
+}
+
+/// The specification requires `FVER`; a file whose `FVER` is missing, or damaged in its name
+/// (and so skipped as an unknown chunk), still has its audio intact and is read. An `FVER`
+/// that is present must say version 1.
+#[test]
+fn dff_without_fver_is_read() {
+    let data = pattern(2, 501);
+    let good = dff_bytes(&data, 2_822_400);
+    assert_eq!(&good[16..20], b"FVER");
+    let mut renamed = good.clone();
+    renamed[16] ^= 1;
+    let mut absent = good.clone();
+    absent.drain(16..32);
+    let form = absent.len() as u64 - 12;
+    absent[4..12].copy_from_slice(&form.to_be_bytes());
+    let mut version_2 = good.clone();
+    version_2[28] = 2;
+    assert!(matches!(
+        DffReader::new(Cursor::new(version_2)),
+        Err(Error::Unsupported(_))
+    ));
+    let want = DffReader::new(Cursor::new(good)).unwrap().info();
+    for (what, f) in [("renamed", renamed), ("absent", absent)] {
+        let mut r = DffReader::new(Cursor::new(f)).unwrap();
+        assert_eq!(r.info(), want, "{what}");
+        assert_eq!(read_all(&mut r, 64), data, "{what}");
+    }
 }
 
 /// A DSF tag larger than `MAX_METADATA` is not loaded: the audio reads, `metadata` is

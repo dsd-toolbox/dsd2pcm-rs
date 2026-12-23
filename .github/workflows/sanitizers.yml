@@ -7,7 +7,7 @@
 #   and splitting it would rebuild the standard library once per piece.
 # On schedule (nightly), workflow_dispatch, and v* tags. Never on pull_request or push to main.
 # The lab's pre-merge run is the short Miri only, and the release candidate gate runs full Miri
-# (8 shards) and ThreadSanitizer before a tag.
+# (28 shards) and ThreadSanitizer before a tag.
 name: sanitizers
 
 on:

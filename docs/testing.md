@@ -10,7 +10,7 @@ and no undefined behaviour or data races. These checks cover that, on Linux.
 |---|---|---|
 | Soak test, short (1000 iterations), and its leak self-test | `crates/dsd2pcm/tests/soak.rs`, `ci.yml` (x86_64, aarch64) | every pull request and push |
 | C leak loop under AddressSanitizer, LeakSanitizer and UBSan | `crates/dsd2pcm-capi/tests/leakloop.c`, `ci.yml` (C library) | every pull request and push |
-| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml`, 19 shards, `max-parallel: 4` ([CI](ci.md)) | GitHub nightly, `workflow_dispatch`, and `v*` tags. The lab runs the short form before a merge ([Lab CI](lab-ci.md)) and 21 shards in the candidate gate |
+| Miri: the C interface's tests and the core crate's feasible tests | `sanitizers.yml`, 19 shards, `max-parallel: 4` ([CI](ci.md)) | GitHub nightly, `workflow_dispatch`, and `v*` tags. The lab runs the short form before a merge ([Lab CI](lab-ci.md)) and 28 shards in the candidate gate |
 | ThreadSanitizer: threaded whole-file path, frame runs, soak, C interface | `sanitizers.yml` (tsan), one job | GitHub nightly, `workflow_dispatch`, and `v*` tags; candidate gate `capi` |
 | Heap-flat, exact, with its positive control (a leak must fail it) | `crates/dsd2pcm/tests/heap_flat.rs`, `cargo test` | every pull request and push; by hand with `HEAP_FLAT_CONVERSIONS=100` before a release |
 | Soak test, one hour | by hand, before a release | results below |
@@ -205,12 +205,22 @@ integration test.
 19 shards (`max-parallel: 4`) of 5 to 25 minutes, by estimate ([CI](ci.md)). Never on pull requests or on a
 push to `main`. The lab's pre-merge run is `miri-core.sh short` (the ID3 parser and the decimator
 dispatch). The release
-candidate gate runs the full set too. `.github/scripts/miri-core.sh PART` (`lib`, `lib:K/N`,
+candidate gate runs the full set too, in 28 shards that aim at 25 minutes or less. `.github/scripts/miri-core.sh PART` (`lib`, `lib:K/N`,
 `containers`, `containers:K/N`, `flac`, `frames`, `flac-frames`, `capi`, `capi:K/N`, or no
 argument for the core parts) runs one part and prints how long each step took. The whole core
 run is too long for one job (66 minutes on one core of an Intel Core i9-13900H at 0.2.1, over
 the 45-minute limit), so it is split: `lib` took 35 minutes (its job has a 60-minute limit,
 for a slower runner), `containers` 18, `flac` 10 and `frames` 4 (the last two in one job).
+
+`K/N` shares a part's tests out by their measured minutes, the list `weights` in the script: the
+longest first, each to the shard with the least so far. The list decides only where a test runs,
+never whether it runs (`miri-core.sh --check-shards` proves that every test is in exactly one
+shard). When a shard of the gate gets too long, read each test's time from the time stamps in the
+shard's log and correct the list; a test that is too long alone is split into tests with the same
+cases, as more shards do not shorten it. Split it so that each part builds other S1 tables: they
+are built once in each process, and under Miri that can be most of a test's time. The longest
+shards are those with the wide filter's DSD256 table, about 27 minutes.
+
 Until 0.2.0 Miri ran on pull requests only when they touched the C interface, and with
 0.2.0's tests the core job hit its 150-minute limit.
 
