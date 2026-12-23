@@ -37,6 +37,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      filters: ${{ steps.diff.outputs.filters }}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -48,12 +49,20 @@ jobs:
         run: |
           git config --global --add safe.directory "$PWD"
           code=true
+          # filters=false only when the diff is readable and touches nothing the filter-tables check reads: the generator and its pinned
+          # requirements (tools/filters/), the committed tables, and this workflow. The check compares those files only; GitHub's nightly and
+          # the candidate gate run it on the whole tree. Anything unreadable, or a push, is filters=true.
+          filters=true
           if [[ "$EVENT" == pull_request ]]; then
               out=$(.github/scripts/doc-only.sh "$BASE_SHA" "$HEAD_SHA")
               printf '%s\n' "$out"
               [[ $(tail -n1 <<< "$out") == true ]] && code=false
+              if names=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA") && [[ -n "$names" ]]; then
+                  grep -Eq '^(tools/filters/|crates/dsd2pcm/src/decimator/tables_precise\.rs$|\.forgejo/workflows/ci\.yml$)' <<< "$names" || filters=false
+              fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "filters=$filters" >> "$GITHUB_OUTPUT"
   private-names:
     if: github.event_name != 'schedule'
     runs-on: lab-fast
@@ -146,12 +155,15 @@ jobs:
       - name: Documentation-only pull request
         if: needs.changes.outputs.code == 'false'
         run: 'echo "documentation only: this job does not compile or test"'
+      - name: No file the filter tables depend on changed
+        if: needs.changes.outputs.code != 'false' && needs.changes.outputs.filters == 'false'
+        run: 'echo "this pull request changes no file the filter tables are checked against (tools/filters/, tables_precise.rs, this workflow): the check runs in the nightly and in the candidate gate"'
       - name: NumPy (hash-pinned)
-        if: needs.changes.outputs.code != 'false'
+        if: needs.changes.outputs.code != 'false' && needs.changes.outputs.filters != 'false'
         run: |
           python3 -m venv "$HOME/venv"
           "$HOME/venv/bin/pip" install --require-hashes --only-binary=:all: -r tools/filters/requirements.txt
-      - if: needs.changes.outputs.code != 'false'
+      - if: needs.changes.outputs.code != 'false' && needs.changes.outputs.filters != 'false'
         run: '"$HOME/venv/bin/python" -I tools/filters/design_precise.py --check'
   test-x86_64-simd-generic-sse2:
     # The x86_64 tests split by measured duration (a 7 min job became jobs of 2-3 min): SIMD levels generic and sse2. Every step of the old job runs in exactly one of three jobs.
