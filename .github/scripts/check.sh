@@ -44,6 +44,7 @@ step "cargo doc"      doc_no_warnings
 rm -f "$log.doc"
 step "shell scripts parse" scripts_parse
 step "unit tests"     cargo test --workspace --lib --bins --locked
+step "quality comparison self-test" python3 -I .forgejo/gate/quality-compare.py --self-test
 
 if [[ $failed -ne 0 ]]; then echo "make check: FAILED"; exit 1; fi
 echo "make check: all green"
