@@ -1,14 +1,18 @@
 #!/bin/bash
 # Performance of the candidate's dsd2pcm against the previous release's, same machine, alternating order.
-#   perf-prev.sh OLD_BIN NEW_BIN OUTDIR [ROUNDS]   (default 5, 15 for 6 ch 352.8 kHz; a 60 s 2-channel and 6-channel music-like DSF)
+#   perf-prev.sh OLD_BIN NEW_BIN OUTDIR [ROUNDS]   (default 5; a 60 s 2-channel and 6-channel music-like DSF)
 # Records the load average before and after; waits up to 30 min for the 1-minute load to be at most 2.0, then measures;
 # exits 3 (not measured) if it never gets quiet. Fails if the candidate's best time is more than 5 % slower than the old one's.
-# Every round's time is kept in OUTDIR/rounds.txt. After the verdict rows the 6 ch 352.8 kHz case is repeated NOISE_RUNS times (default 20, 0 = off;
-# about 6 min, no new run is started after NOISE_MAX = 900 s) to measure how far two best-of-15 values differ by noise alone: OUTDIR/noise.txt.
-# That series never changes the result. It is here because the host is quiet at this point; set the default to 0 once #453 has its numbers.
+# One case is reported and does not decide unless it is more than 30 % slower: 6 ch at 352.8 kHz. It uses every core, and its time jumps between about 440 and 570 ms on an empty
+# host. In 20 series there (gate run 3332, 23 Dec 2026) the best of 5, 10 and 15 rounds were over +5 % in 3, 2 and 3 of them, with a mean near zero,
+# the largest at +17 %, so more rounds do not help. The other three cases decide; their spread is about 1 %.
+# Every round's time is kept in OUTDIR/rounds.txt. The inputs and the output file are in a work directory under target/, never in OUTDIR:
+# OUTDIR is uploaded even when the job is killed.
 set -euo pipefail
 old=$1 new=$2 out=$3 rounds=${4:-5}
-mkdir -p "$out"
+mkdir -p "$out" target
+work=$(mktemp -d target/perf-prev.XXXXXX)
+trap 'rm -rf "$work"' EXIT
 # The builds are done before this runs; wait for the host to go quiet (poll every WAIT_STEP s, up to WAIT_MAX s).
 step=${WAIT_STEP:-30}; max=${WAIT_MAX:-1800}; waited=0
 while :; do
@@ -26,45 +30,16 @@ echo "load1 before: $load (waited ${waited} s)" | tee "$out/load.txt"
 one_ms() {
     local s
     s=$(date +%s%N)
-    "$1" "$out/in-$2ch.dsf" "$out/o.wav" --rate "$3" >/dev/null 2>&1 || return 1
+    "$1" "$work/in-$2ch.dsf" "$work/o.wav" --rate "$3" >/dev/null 2>&1 || return 1
     ms=$(( ($(date +%s%N) - s) / 1000000 ))
-}
-# noise_series RUNS: RUNS gate-like runs of 6 ch 352.8 kHz; one line per run with the best of the first 5, 10 and 15 rounds, then the spread
-noise_series() {
-    local runs=$1 end=$(( SECONDS + ${NOISE_MAX:-900} )) run r b bo bn order line
-    for (( run = 1; run <= runs; run++ )); do
-        if (( SECONDS >= end )); then echo "noise series stopped at its time limit after $(( run - 1 )) of $runs runs"; break; fi
-        bo=999999; bn=999999; line="run $run load1 $(cut -d' ' -f1 /proc/loadavg)"
-        for (( r = 1; r <= 15; r++ )); do
-            if (( r % 2 )); then order="$old $new"; else order="$new $old"; fi
-            for b in $order; do
-                one_ms "$b" 6 352800 || { echo "noise series: $b failed in run $run"; return 1; }
-                if [ "$b" = "$old" ]; then (( ms < bo )) && bo=$ms; else (( ms < bn )) && bn=$ms; fi
-            done
-            if (( r % 5 == 0 )); then line="$line best-of-$r $bo $bn"; fi
-        done
-        echo "$line"
-    done | tee "$out/noise.txt"
-    [ "${PIPESTATUS[0]}" = 0 ] || return 1
-    # fields: run N load1 L best-of-5 OLD NEW best-of-10 OLD NEW best-of-15 OLD NEW
-    awk '$1 == "run" { n++; for (i = 5; i <= 11; i += 3) { d = ($(i+2) - $(i+1)) * 100 / $(i+1); s[i] += d; q[i] += d * d; if (d > 5) o[i]++ } }
-        END { if (n < 2) { print "noise: fewer than 2 runs, no spread"; exit }
-              for (i = 5; i <= 11; i += 3) { m = s[i] / n; v = (q[i] - n * m * m) / (n - 1); if (v < 0) v = 0
-                  printf "noise, best of %d, %d runs: mean %+.1f %%, sd %.1f %%, over +5 %%: %d\n", (i - 5) / 3 * 5 + 5, n, m, sqrt(v), o[i] } }' \
-        "$out/noise.txt" > "$out/noise-summary.txt"
-    cat "$out/noise-summary.txt"
 }
 rc=0
 : > "$out/rounds.txt"
 for ch in 2 6; do
-    python3 -I .github/scripts/make-test-dsf.py --music 60 "$ch" "$out/in-${ch}ch.dsf"
+    python3 -I .github/scripts/make-test-dsf.py --music 60 "$ch" "$work/in-${ch}ch.dsf"
     for rate in 176400 352800; do
         bo=999999; bn=999999
-        # 6 ch at 352.8 kHz alone has a run-to-run spread of about 25 % (sd 4.3 % of the best of 5 in 22 gate runs, 3 of them over +5 %
-        # with a symmetric spread around zero: noise, not a slowdown). The limit stays 5 %; that configuration takes the best of more rounds.
-        n=$rounds
-        if [ "$ch" = 6 ] && [ "$rate" = 352800 ]; then n=${NOISY_ROUNDS:-15}; (( n < rounds )) && n=$rounds; fi
-        for r in $(seq 1 "$n"); do
+        for r in $(seq 1 "$rounds"); do
             if (( r % 2 )); then order="$old $new"; else order="$new $old"; fi
             for b in $order; do
                 one_ms "$b" "$ch" "$rate"
@@ -75,12 +50,12 @@ for ch in 2 6; do
         done
         pct=$(( (bn - bo) * 100 / bo ))
         echo "${ch} ch, ${rate} Hz, default filter: previous best ${bo} ms, candidate best ${bn} ms (${pct}%)" | tee -a "$out/perf.txt"
-        if (( bn * 100 > bo * 105 )); then echo "  SLOWER than 5 %"; rc=1; fi
+        if (( bn * 100 > bo * 105 )); then
+            if [ "$ch" = 6 ] && [ "$rate" = 352800 ] && (( bn * 100 <= bo * 130 )); then
+                echo "  over 5 %, reported only: this case alone varies by that much" | tee -a "$out/perf.txt"
+            else echo "  SLOWER than 5 %"; rc=1; fi
+        fi
     done
 done
 echo "load1 after: $(cut -d' ' -f1 /proc/loadavg)" | tee -a "$out/load.txt"
-if (( ${NOISE_RUNS:-20} > 0 )); then
-    noise_series "${NOISE_RUNS:-20}" || echo "noise series not complete; the result above stands"
-fi
-rm -f "$out"/in-*.dsf "$out/o.wav"
 exit $rc
