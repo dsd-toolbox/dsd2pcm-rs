@@ -75,7 +75,7 @@ jobs:
           GATE_REUSE: ${{ vars.GATE_REUSE }}
           SHA: ${{ needs.resolve.outputs.sha }}
         run: |
-          if [ "$GATE_REUSE" = 1 ]; then out=$(timeout 120 python3 -I .forgejo/gate/reuse-result.py "${{ github.server_url }}/api/v1" "${{ github.repository }}" "$SHA" test-i686); else out="reuse=false why=GATE_REUSE is not 1"; fi
+          if [ "$GATE_REUSE" = 1 ]; then out=$(timeout 120 python3 -I .forgejo/gate/reuse-result.py "${{ github.server_url }}/api/v1" "${{ github.repository }}" "$SHA" test-i686) || out="reuse=false why=timeout or error"; else out="reuse=false why=GATE_REUSE is not 1"; fi
           echo "$out"; echo "reuse=$(sed -n 's/^reuse=\(true\|false\).*/\1/p' <<< "$out")" >> "$GITHUB_OUTPUT"
       - name: 1. i686 Linux, every level, the CLI is a 32-bit program
         if: steps.reuse.outputs.reuse != 'true'
