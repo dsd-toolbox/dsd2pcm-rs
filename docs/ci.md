@@ -2,7 +2,7 @@
 
 # CI
 
-The lab runs fast checks before each merge and the full release candidate gate before a tag. GitHub Actions runs two short checks on a push to `main`, and heavier portable checks on schedule, by hand and on `v*` tags. FUSE mounts and performance timing stay on the lab.
+The lab runs fast checks before each merge and the full release candidate gate before a tag. GitHub Actions runs two short checks and the Windows and macOS tests on a push to `main`, and heavier portable checks on schedule, by hand and on `v*` tags. FUSE mounts and performance timing stay on the lab.
 
 ## Job placement
 
@@ -52,7 +52,7 @@ ClusterFuzzLite builds from `.clusterfuzzlite/` (a Dockerfile, `build.sh`, and `
 
 On the lab, a completed code pull request that ran full Miri took 47 to 131 minutes of wall time (median 86 minutes, 7 runs). One that did not took 4 to 11 minutes (median 8 minutes, 13 runs). Full Miri was eight jobs with limits of 60 and 120 minutes, so pre-merge CI keeps only the fast checks, a short Miri job and a 10-second fuzz smoke.
 
-On GitHub, the organisation shares one free pool of about 20 concurrent runner jobs (5 macOS). Previously, a single push to `main` triggered over 40 jobs across 10 workflows, and pull requests also declared GitHub triggers. Restricting push to `main` to `lint` and `private-names` keeps push runs to 2 short jobs, removes all `pull_request` triggers, staggers schedules onto odd minutes, and caps the 14-shard Miri matrix at `max-parallel: 4`.
+On GitHub, the organisation shares one free pool of about 20 concurrent runner jobs (5 macOS). Previously, a single push to `main` triggered over 40 jobs across 10 workflows, and pull requests also declared GitHub triggers. A push to `main` now runs four jobs: `lint`, `private-names` and `test-other` on Windows and on macOS. The split also removed all `pull_request` triggers, moved schedules onto staggered odd minutes, and capped the 14-shard Miri matrix at `max-parallel: 4`.
 
 GitHub's hosted runners measured, as one job each: the C interface 22 to 27 minutes, the library tests 39 to 40, the container tests 26 to 42, and FLAC and frames together 14 to 17. Those are split into 14 shards (C interface 3, library 5, containers 4, FLAC and frames 1 each) with a 45-minute timeout per shard. At `max-parallel: 4`, the full nightly Miri run completes in about an hour without filling the shared pool. ThreadSanitizer stays one job: splitting it would rebuild the standard library once per piece, and it already fit in a 19-minute run.
 
@@ -60,7 +60,7 @@ GitHub's hosted runners measured, as one job each: the C interface 22 to 27 minu
 
 - Fast and blocking a merge (about 10 minutes or less): put it in the lab's pre-merge workflow with `cancel-in-progress` and the Markdown-only skip for required code jobs. Document it in the table above.
 - Portable and slow (full Miri, ThreadSanitizer, feature matrix, macOS, Windows, ARM, CodeQL, long fuzz, coverage): put it in GitHub Actions on `schedule` (staggered odd minute), `workflow_dispatch`, and `tags: ["v*"]`. Never add `pull_request` to a GitHub workflow, and cap large matrices with `max-parallel`.
-- Push to `main` on GitHub: keep to at most two short cheap jobs (`lint` and `private-names`).
+- Push to `main` on GitHub: keep to `lint`, `private-names` and the two `test-other` jobs (Windows and macOS, so that a break shows on the merge that caused it). By the nightly times in the [table below](#time-limits-of-the-github-ciyml-main-jobs) the two `test-other` jobs add about 8 minutes of hosted runner time per merge. Add no other job there.
 - Needs the lab (FUSE mount, performance timing, hardware ARM, or the release candidate gate): keep it in the lab, off the pre-merge workflow unless it is a fast check.
 - Every GitHub workflow pins actions by commit SHA, sets `permissions: contents: read`, sets a timeout under 6 hours, sets `concurrency` with `cancel-in-progress: true` (except `release.yml` and `bench.yml`), and caches what it rebuilds. It sets no repository secret. `security-events: write` is only for a SARIF upload, and the workflow says why. Scripts shared by both sides live under `.github/scripts`. Nothing in a public file names a machine, an address, or a private repository.
 
