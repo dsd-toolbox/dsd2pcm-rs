@@ -10,7 +10,7 @@ schedule. The measured times per leg are in the table below (each leg writes `ar
 Rules in force (since 2026-12-18): ARM is tested on real ARM hardware only (no qemu as a test signal; the
 qemu row of `docs/release-test-plan.md` is a local aid, not ARM proof). Only arm64 labels are ever on the judy
 runners (`lab-arm64`, `lab-arm64-fuse`), and no non-ARM job is put on them. The legs of this product run in
-sequence on the one runner (`needs:`); there is no wide userland matrix as a gate leg. Per-push ARM CI of the
+sequence on the one runner (`needs:`); there is no wide userland matrix as a gate leg. ARM CI (nightly, by hand and on `v*` tags) of the
 public repository runs on GitHub's `ubuntu-24.04-arm` runners. No valgrind, fuzzing, Miri or multi-hour soak on
 ARM: x86-64 covers those.
 
@@ -84,8 +84,8 @@ and stay outside `candidate-gate / verdict`, so an offline or slow runner does n
 tracked: the job `arm-report` posts the status `candidate-gate / arm` and, when a leg that ran is red, opens one issue
 for the product's developer. A leg that was skipped (non-RC run, or an x86-64 job was red, so the chain never started) is no ARM
 result: no status and no issue. A candidate with no ARM status 48 hours after its tag raises a lab anomaly
-(`arm-watch` in `nightly-gate.yml`). `arm-test` has 120 minutes; once the first run has filled the table below, check
-that its time leaves room and size the limits from the figures. A manual
+(`arm-watch` in `nightly-gate.yml`). The limits and the measured times are
+in the table above. A manual
 `forge dispatch <repo> candidate-gate.yml <rc-tag>` shows how the chain and the verdict behave.
 
 ## Skipping while there is no runner (by-hand workflow only)
@@ -93,8 +93,9 @@ that its time leaves room and size the limits from the figures. A manual
 A job whose label no runner serves waits in the queue and never ends, so the legs are not allowed to
 reach the queue: each has `if: vars.LAB_ARM64 == 'true'` (or `LAB_ARM64_FUSE`), and the `notice` job
 (on an x86-64 runner) prints a `::notice::` saying the ARM legs were skipped and why. The
-workflow is separate from `ci.yml`; its legs become a sequenced part of the candidate gate (#186). The required
-GitHub check `tests (aarch64-linux)` comes back once it is green, through the documented ruleset flow. To enable: register the runner, set
+workflow is separate from `ci.yml`; the release check itself runs as the sequenced legs of the candidate gate. The
+GitHub job `tests (aarch64-linux)` is not a required check: public pull requests do not run GitHub Actions, so it would never report
+there. It runs nightly, by hand and on `v*` tags. To enable: register the runner, set
 the variable to `true`. To disable: set it to `false`.
 
 ## Setup of the Rust legs
