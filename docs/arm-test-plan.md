@@ -5,12 +5,12 @@
 Status: plan written 2026-12-09; ARM restored 2026-12-18 (the 2026-12-14 suspension is lifted). The ARM release check
 runs as the legs `arm-test`, `arm-capi` and `arm-musl` of `.forgejo/workflows/candidate-gate.yml`, one after the other, on the lab ARM
 runner (label `lab-arm64`, real hardware, no emulation). `.forgejo/workflows/nightly-arm.yml` is the by-hand run; there is no nightly
-schedule. Measured times per leg: to be recorded here from the first gate run (each leg writes `arm-time.log` as an artifact).
+schedule. The measured times per leg are in the table below (each leg writes `arm-time.log` as an artifact, and the status `candidate-gate / arm` gives the three times).
 
 Rules in force (since 2026-12-18): ARM is tested on real ARM hardware only (no qemu as a test signal; the
 qemu row of `docs/release-test-plan.md` is a local aid, not ARM proof). Only arm64 labels are ever on the judy
 runners (`lab-arm64`, `lab-arm64-fuse`), and no non-ARM job is put on them. The legs of this product run in
-sequence on the one runner (`needs:`); there is no wide userland matrix as a gate leg. Per-push ARM CI of the
+sequence on the one runner (`needs:`); there is no wide userland matrix as a gate leg. ARM CI (nightly, by hand and on `v*` tags) of the
 public repository runs on GitHub's `ubuntu-24.04-arm` runners. No valgrind, fuzzing, Miri or multi-hour soak on
 ARM: x86-64 covers those.
 
@@ -49,20 +49,23 @@ variable `LAB_ARM64` (or `LAB_ARM64_FUSE`) to `true` (see "Skipping" below).
 
 (The two "planned" rows are not written: they need the runner, rootless containers and KVM for the test account, in that order.)
 
-Time per leg on judy (to measure; fill in from the first run, then size `timeout-minutes` from it):
+Time per leg on the board, from the green gate of `v0.3.1-rc8` (run 30131), with the job limit beside it:
 
-| Leg | Measured time | Run |
+| Leg | Measured time | Limit |
 |---|---|---|
-| `test-aarch64` (gate job `arm-test`) | passed; time to copy from `arm-time.log` | candidate gate run 2486 (`v0.3.0-rc1`) |
-| `capi-aarch64` (gate job `arm-capi`) | passed; time to copy from `arm-time.log` | candidate gate run 2486 (`v0.3.0-rc1`) |
-| `musl-aarch64` (gate job `arm-musl`) | passed; time to copy from `arm-time.log` | candidate gate run 2486 (`v0.3.0-rc1`) |
-| `mount-aarch64` | to measure | - |
+| `test-aarch64` (gate job `arm-test`) | 21 min 31 s: tests at both SIMD levels 6 min 40 s, two soaks of 1000 iterations 10 min 23 s, release-profile tests 3 min 22 s | 120 min |
+| `capi-aarch64` (gate job `arm-capi`) | 5 min 12 s | 60 min |
+| `musl-aarch64` (gate job `arm-musl`) | 1 min 46 s | 60 min |
+| `mount-aarch64` | not measured (by hand only) | - |
+
+The limits leave room for a cold toolchain download and a slower board, so they stay.
 
 ## Product checks on ARM
 
-- **Soak RSS growth.** Growth of resident memory in the soak on ARM was reported (public dsd2pcm-rs#33, #5
-  here). The short soak is part of the release check; the cause (allocator arenas, `MALLOC_ARENA_MAX`) is to
-  be reproduced on judy and either fixed or documented with data. Open until measured.
+- **Resident memory in the soak.** Growth on ARM was reported (public dsd2pcm-rs#33, #5 here). Measured on the
+  board on 2026-12-23: the live heap does not grow, and the resident set, read after `malloc_trim(0)`, levels off.
+  The growth was free memory held in glibc's per-thread arenas ([testing](testing.md#soak-test)). Both soaks of the
+  release check (default arenas, and `MALLOC_ARENA_MAX=2`) keep watching it.
 
 - **Output identical to x86-64.** The golden hashes in the tests (`identity.rs`, `golden_files.rs`)
   are the same on every platform (AGENTS.md, "Output stability"), so a green `test-aarch64` is the
@@ -81,8 +84,8 @@ and stay outside `candidate-gate / verdict`, so an offline or slow runner does n
 tracked: the job `arm-report` posts the status `candidate-gate / arm` and, when a leg that ran is red, opens one issue
 for the product's developer. A leg that was skipped (non-RC run, or an x86-64 job was red, so the chain never started) is no ARM
 result: no status and no issue. A candidate with no ARM status 48 hours after its tag raises a lab anomaly
-(`arm-watch` in `nightly-gate.yml`). `arm-test` has 120 minutes; once the first run has filled the table below, check
-that its time leaves room and size the limits from the figures. A manual
+(`arm-watch` in `nightly-gate.yml`). The limits and the measured times are
+in the table above. A manual
 `forge dispatch <repo> candidate-gate.yml <rc-tag>` shows how the chain and the verdict behave.
 
 ## Skipping while there is no runner (by-hand workflow only)
@@ -90,8 +93,9 @@ that its time leaves room and size the limits from the figures. A manual
 A job whose label no runner serves waits in the queue and never ends, so the legs are not allowed to
 reach the queue: each has `if: vars.LAB_ARM64 == 'true'` (or `LAB_ARM64_FUSE`), and the `notice` job
 (on an x86-64 runner) prints a `::notice::` saying the ARM legs were skipped and why. The
-workflow is separate from `ci.yml`; its legs become a sequenced part of the candidate gate (#186). The required
-GitHub check `tests (aarch64-linux)` comes back once it is green, through the documented ruleset flow. To enable: register the runner, set
+workflow is separate from `ci.yml`; the release check itself runs as the sequenced legs of the candidate gate. The
+GitHub job `tests (aarch64-linux)` is not a required check: public pull requests do not run GitHub Actions, so it would never report
+there. It runs nightly, by hand and on `v*` tags. To enable: register the runner, set
 the variable to `true`. To disable: set it to `false`.
 
 ## Setup of the Rust legs
