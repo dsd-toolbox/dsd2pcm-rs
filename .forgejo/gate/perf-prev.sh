@@ -3,6 +3,9 @@
 #   perf-prev.sh OLD_BIN NEW_BIN OUTDIR [ROUNDS]   (default 5, 15 for 6 ch 352.8 kHz; a 60 s 2-channel and 6-channel music-like DSF)
 # Records the load average before and after; waits up to 30 min for the 1-minute load to be at most 2.0, then measures;
 # exits 3 (not measured) if it never gets quiet. Fails if the candidate's best time is more than 5 % slower than the old one's.
+# Every round's time is kept in OUTDIR/rounds.txt. After the verdict rows the 6 ch 352.8 kHz case is repeated NOISE_RUNS times (default 20, 0 = off;
+# about 6 min, no new run is started after NOISE_MAX = 900 s) to measure how far two best-of-15 values differ by noise alone: OUTDIR/noise.txt.
+# That series never changes the result. It is here because the host is quiet at this point; set the default to 0 once #453 has its numbers.
 set -euo pipefail
 old=$1 new=$2 out=$3 rounds=${4:-5}
 mkdir -p "$out"
@@ -19,7 +22,40 @@ while :; do
     sleep "$step"; waited=$(( waited + step ))
 done
 echo "load1 before: $load (waited ${waited} s)" | tee "$out/load.txt"
+# one_ms BIN CH RATE: run BIN once and set ms
+one_ms() {
+    local s
+    s=$(date +%s%N)
+    "$1" "$out/in-$2ch.dsf" "$out/o.wav" --rate "$3" >/dev/null 2>&1 || return 1
+    ms=$(( ($(date +%s%N) - s) / 1000000 ))
+}
+# noise_series RUNS: RUNS gate-like runs of 6 ch 352.8 kHz; one line per run with the best of the first 5, 10 and 15 rounds, then the spread
+noise_series() {
+    local runs=$1 end=$(( SECONDS + ${NOISE_MAX:-900} )) run r b bo bn order line
+    for (( run = 1; run <= runs; run++ )); do
+        if (( SECONDS >= end )); then echo "noise series stopped at its time limit after $(( run - 1 )) of $runs runs"; break; fi
+        bo=999999; bn=999999; line="run $run load1 $(cut -d' ' -f1 /proc/loadavg)"
+        for (( r = 1; r <= 15; r++ )); do
+            if (( r % 2 )); then order="$old $new"; else order="$new $old"; fi
+            for b in $order; do
+                one_ms "$b" 6 352800 || { echo "noise series: $b failed in run $run"; return 1; }
+                if [ "$b" = "$old" ]; then (( ms < bo )) && bo=$ms; else (( ms < bn )) && bn=$ms; fi
+            done
+            if (( r % 5 == 0 )); then line="$line best-of-$r $bo $bn"; fi
+        done
+        echo "$line"
+    done | tee "$out/noise.txt"
+    [ "${PIPESTATUS[0]}" = 0 ] || return 1
+    # fields: run N load1 L best-of-5 OLD NEW best-of-10 OLD NEW best-of-15 OLD NEW
+    awk '$1 == "run" { n++; for (i = 5; i <= 11; i += 3) { d = ($(i+2) - $(i+1)) * 100 / $(i+1); s[i] += d; q[i] += d * d; if (d > 5) o[i]++ } }
+        END { if (n < 2) { print "noise: fewer than 2 runs, no spread"; exit }
+              for (i = 5; i <= 11; i += 3) { m = s[i] / n; v = (q[i] - n * m * m) / (n - 1); if (v < 0) v = 0
+                  printf "noise, best of %d, %d runs: mean %+.1f %%, sd %.1f %%, over +5 %%: %d\n", (i - 5) / 3 * 5 + 5, n, m, sqrt(v), o[i] } }' \
+        "$out/noise.txt" > "$out/noise-summary.txt"
+    cat "$out/noise-summary.txt"
+}
 rc=0
+: > "$out/rounds.txt"
 for ch in 2 6; do
     python3 -I .github/scripts/make-test-dsf.py --music 60 "$ch" "$out/in-${ch}ch.dsf"
     for rate in 176400 352800; do
@@ -31,9 +67,9 @@ for ch in 2 6; do
         for r in $(seq 1 "$n"); do
             if (( r % 2 )); then order="$old $new"; else order="$new $old"; fi
             for b in $order; do
-                s=$(date +%s%N)
-                "$b" "$out/in-${ch}ch.dsf" "$out/o.wav" --rate "$rate" >/dev/null 2>&1
-                ms=$(( ($(date +%s%N) - s) / 1000000 ))
+                one_ms "$b" "$ch" "$rate"
+                who=candidate; [ "$b" = "$old" ] && who=previous
+                echo "$ch $rate $r $who $ms" >> "$out/rounds.txt"
                 if [ "$b" = "$old" ]; then (( ms < bo )) && bo=$ms; else (( ms < bn )) && bn=$ms; fi
             done
         done
@@ -42,6 +78,9 @@ for ch in 2 6; do
         if (( bn * 100 > bo * 105 )); then echo "  SLOWER than 5 %"; rc=1; fi
     done
 done
-rm -f "$out"/in-*.dsf "$out/o.wav"
 echo "load1 after: $(cut -d' ' -f1 /proc/loadavg)" | tee -a "$out/load.txt"
+if (( ${NOISE_RUNS:-20} > 0 )); then
+    noise_series "${NOISE_RUNS:-20}" || echo "noise series not complete; the result above stands"
+fi
+rm -f "$out"/in-*.dsf "$out/o.wav"
 exit $rc

@@ -5,7 +5,7 @@
 # Full Miri, ThreadSanitizer, Windows, macOS, Linux ARM and the long fuzz run on GitHub nightly,
 # on workflow_dispatch and on v* tags; GitHub also runs Windows and macOS tests on every push of main
 # (hosted minutes per merge). The release
-# candidate gate still runs the full set. On a push of main the lab runs only private-names (devsys#2410); GitHub runs lint and private-names there, the Windows and macOS tests (test-other) on every main push, and the rest nightly and on tags.
+# candidate gate still runs the full set. On a push of main the lab runs only private-names and pipeline-selftest (devsys#2410); GitHub runs lint and private-names there, the Windows and macOS tests (test-other) on every main push, and the rest nightly and on tags.
 # A pull request whose every file is Markdown (.github/scripts/doc-only.sh) does not compile. Those
 # jobs still succeed: their names are required to merge. Every job runs in the image of
 # .forgejo/dsd2pcm-gate.Containerfile.

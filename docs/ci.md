@@ -9,6 +9,7 @@ The lab runs fast checks before each merge and the full release candidate gate b
 | Job | Where | Trigger | Release check covering it |
 |---|---|---|---|
 | `private-names` | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR and push to `main`; GitHub: push to `main`, nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge) |
+| `pipeline-selftest` (tests of the lab's pipeline scripts) | Lab (`ci.yml`) | PR and push to `main` | Not in the `needs` of `fast-ok`; the required `lint` job runs the same tests on a PR |
 | `lint` (format, clippy, docs build, script syntax, unit tests, selftests) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: push to `main`, nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge); candidate gate `tests` |
 | `filter-tables` (NumPy check) | Lab (`ci.yml`) and GitHub (`ci.yml`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Candidate gate `tests` |
 | `test-x86_64` (aggregator of three jobs `test-x86_64-simd-generic-sse2`, `test-x86_64-simd-avx2`, `test-x86_64-soak-release-flac`: SIMD levels generic and sse2; avx2 and avx2fma; short soak with the FLAC writer, consumer release profile and FLAC tests) | Lab (`ci.yml`) and GitHub (`ci.yml` `test-linux`) | Lab: PR; GitHub: nightly (05:23 UTC), `workflow_dispatch`, `v*` tags | Required on `main` (lab pre-merge); candidate gate `tests` and `soak` (1 h) |
@@ -88,11 +89,28 @@ The jobs of the public `ci.yml` that run on a push of `main` have `timeout-minut
 
 ## Fast tier of a pull request
 
-Every job of the lab `ci.yml` on a pull request is part of the fast tier; the single required check is `fast-ok` (job `fast-ok`), which needs all of them: `private-names`, `lint`, `filter-tables`, `test-x86_64`, `test-i686`, `capi`, `capi-src`, `msrv`, `deny`, `docs` and `cross-check` (`fuzz-smoke` and `miri-short` run on every code pull request but stay advisory, as before) (cargo check of `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`). A job added to `ci.yml` is gated by adding it to the `needs` of `fast-ok`. Jobs of 3 minutes or less run on `lab-fast`; the test legs stay on `lab-container`. A pull request whose files are all Markdown skips the compile jobs (`doc-only.sh`); any other change, including `Cargo.lock`, toolchain files, workflows and build scripts, runs everything. `.github/scripts/ci-cache.sh` turns on sccache when the image has it. The current job image (`ci-dsd2pcm:1`) has no sccache and the sccache image is not built yet, so `ci-cache.sh enable` prints "cold build" and the build cache is not live until a job image with sccache is built and the workflows point at it (the lab keeps the list of job images, `images.list`, outside this repository). The long tier (full Miri, fuzz, soak, perf, ARM, sanitizers) is the candidate gate and the nightly gate.
+Every job of the lab `ci.yml` on a pull request is part of the fast tier. The job `fast-ok` sums them up and is meant to become the single required check; it needs all of them: `private-names`, `lint`, `filter-tables`, `test-x86_64`, `test-i686`, `capi`, `capi-src`, `msrv`, `deny`, `docs` and `cross-check` (`fuzz-smoke` and `miri-short` run on every code pull request but stay advisory, as before) (cargo check of `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`). A job added to `ci.yml` is gated by adding it to the `needs` of `fast-ok`. Jobs that usually take about 3 minutes or less run on `lab-fast`; the test legs stay on `lab-container`. A pull request whose files are all Markdown skips the compile jobs (`doc-only.sh`); any other change, including `Cargo.lock`, toolchain files, workflows and build scripts, runs everything. `.github/scripts/ci-cache.sh` turns on sccache when the job image has it; the current image does not, so every job builds cold. The long tier (full Miri, fuzz, soak, perf, ARM, sanitizers) is the candidate gate and the nightly gate.
 
-Known limits of the fast tier (infrastructure review of #454, #460):
+Known limits of the fast tier:
 
-- The build cache is inert today: the job image (`ci-dsd2pcm:1`) does not install sccache, so `ci-cache.sh enable` does nothing and every job builds cold until an image layer with sccache ships. The lab-fast runners mount one sccache directory per host, shared by all jobs; once the image has sccache, pull-request jobs write to the cache that `main` jobs read. Read devsys `docs/ci-cache.md` before that layer ships.
-- The 10-minute limit on the `lab-fast` jobs was set without measured durations. Record a cold and a warm run per job here and raise the limit when the margin is thin.
-- `cross-check` is a cold `cargo check --all-targets` for two extra targets with 4 GB per job. An out-of-memory kill turns `fast-ok` red.
-- `fast-ok` is the single required check only after the branch protection change is made; until then the previous set of required checks applies.
+- There is no build cache, and none is planned: a trial saved about 25 seconds per job. Before an image with sccache is used, decide who may write the cache: with one cache directory per host, pull-request jobs would write entries that other jobs read.
+- `cross-check` is a cold `cargo check --all-targets` for two extra targets with 4 GB of memory per job. An out-of-memory kill would turn `fast-ok` red. None of the 32 runs measured below had one.
+- `fast-ok` is not a required check yet. On 23 Dec 2026 `main` requires `private-names`, `lint`, `test-x86_64`, `capi`, `deny`, `msrv` and `security-approvals`. Until `fast-ok` is added, a red `filter-tables`, `test-i686`, `capi-src`, `docs` or `cross-check` does not block a merge by itself.
+
+### Time limits of the lab fast jobs
+
+Measured on 23 Dec 2026 from the first to the last line of each job's log, over the 35 finished pull-request runs of that day from 12:28 to 16:34 UTC. Passed jobs only, without the ones that skipped their work on a Markdown-only change. All of them are cold builds, so there is no warm column. Waiting for a runner is not included.
+
+A job on `lab-fast` may not have a limit above 10 minutes (the `fast-lane` check enforces it), so a job that outgrows the limit moves to `lab-container` or is split. `msrv` has the thinnest margin: its longest run used just over two thirds of the limit. Move or split it if a run passes 8 minutes.
+
+| Job | Limit | Runs | Median | Longest |
+| --- | --- | --- | --- | --- |
+| `changes` | 10 min | 35 | 12 s | 36 s |
+| `private-names` | 10 min | 35 | 16 s | 55 s |
+| `lint` | 10 min | 31 | 1 min 21 s | 3 min 7 s |
+| `capi` | 10 min | 32 | 1 min 22 s | 3 min 31 s |
+| `capi-src` | 10 min | 32 | 36 s | 1 min 35 s |
+| `msrv` | 10 min | 32 | 3 min 0 s | 6 min 51 s |
+| `deny` | 10 min | 32 | 17 s | 54 s |
+| `docs` | 10 min | 35 | 14 s | 33 s |
+| `cross-check` | 10 min | 32 | 35 s | 2 min 12 s |
