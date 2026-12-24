@@ -240,6 +240,7 @@ pub enum FlacBits { B16, B24 }   // non_exhaustive
 Commands for step 2's tests and its docs (the tool names are the reference decoder `flac`
 and `sox`, both in the build environment):
 
+<!-- docs-run: skip="a template: input.dsf is your own file, and the byte count 1048576 stands for the size of its decoded audio; the FLAC tests in crates/dsd2pcm/tests do the same comparison" -->
 ```sh
 # the same run, both formats
 dsd2pcm input.dsf out.wav
