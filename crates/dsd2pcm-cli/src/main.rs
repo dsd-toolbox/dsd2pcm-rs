@@ -1,4 +1,4 @@
-//! `dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav|OUT.flac`
+//! `dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav` (and `OUT.flac` in a build with the feature `flac-encode`)
 
 use dsd2pcm::{
     convert_file_to, Cutoff, Filter, OutputFormat, OutputOptions, PcmOptions, PcmRate, Threads,
@@ -15,11 +15,23 @@ use std::time::Instant;
 #[allow(unsafe_code)]
 mod windows;
 
-const USAGE: &str = "usage: dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav|OUT.flac
-options: [--format wav|flac] [--bits 24] [--compression 0-8] [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
+// The help text names only what this build can do: a build without `flac-encode`, as the release archives are, writes WAV only.
+macro_rules! usage_1 {
+    () => {
+        "usage: dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff "
+    };
+}
+macro_rules! usage_2 {
+    () => {
+        "[--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
        dsd2pcm -V|--version
 
-Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (DSD512, DSD1024 and 48 kHz-family DSD, such as 3.072 MHz, are refused) to 24-bit PCM WAV or FLAC (DSD128 and DSD256: --filter precise only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
+Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (DSD512, DSD1024 and 48 kHz-family DSD, such as 3.072 MHz, are refused) to 24-bit PCM "
+    };
+}
+macro_rules! usage_3 {
+    () => {
+        " (DSD128 and DSD256: --filter precise only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
 Cutoffs: 30 (pass 30 kHz, stop 36 kHz), 40 (pass 40 kHz, stop 48 kHz),
 wide (pass 80 kHz; 176.4 and 352.8 kHz only).
 Filters (figures from docs/pcm-quality.md and docs/performance.md):
@@ -30,12 +42,12 @@ Filters (figures from docs/pcm-quality.md and docs/performance.md):
            0.55 times precise's CPU time on one core (0.44 to 0.67).
   pysacd   pysacd's filter and dithered quantiser, computed in f64 (pysacd computes
            in f32); 88200 and 176400 only, fixed response.
---format wav|flac: the output file format (default: flac if OUT ends in .flac in any
-case, else wav). FLAC needs a build with the flac-encode feature (a release archive has it
-where noted in the docs); without it --format flac and a .flac name are refused.
---bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
---compression 0-8: FLAC compression level (default 5, as the flac tool); FLAC only.
---single-thread: convert on the calling thread only (default: all cores).
+"
+    };
+}
+macro_rules! usage_4 {
+    () => {
+        "--single-thread: convert on the calling thread only (default: all cores).
 --threads N: convert on at most N threads, the calling one included; 1 to 256 (1 is
 --single-thread). The output bytes are the same with any count.
 -n, --no-clobber: fail if OUT exists, and never replace a file that appears at OUT
@@ -46,7 +58,41 @@ stretch becomes silence of the same length. Every gap (position, length, reason)
 on standard error, and the exit status is 3 (converted with damage), not 0. Without it,
 damaged input is refused. (Exit status: 0 success, 1 failure, 2 usage, 3 salvaged.)
 --: every later argument is a file name, even one that starts with '-'.
-File names may be in any encoding the system allows.";
+File names may be in any encoding the system allows."
+    };
+}
+
+#[cfg(feature = "flac-encode")]
+const USAGE: &str = concat!(
+    usage_1!(),
+    "OUT.wav|OUT.flac
+options: [--format wav|flac] [--bits 24] [--compression 0-8] ",
+    usage_2!(),
+    "WAV or FLAC",
+    usage_3!(),
+    "--format wav|flac: the output file format (default: flac if OUT ends in .flac in any
+case, else wav).
+--bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
+--compression 0-8: FLAC compression level (default 5, as the flac tool); FLAC only.
+",
+    usage_4!()
+);
+
+#[cfg(not(feature = "flac-encode"))]
+const USAGE: &str = concat!(
+    usage_1!(),
+    "OUT.wav
+options: [--format wav] [--bits 24] ",
+    usage_2!(),
+    "WAV",
+    usage_3!(),
+    "--format wav: the output file format, the only one this build writes. A name ending in
+.flac is refused. For FLAC output build the tool with its feature flac-encode:
+cargo install dsd2pcm-cli --features flac-encode (needs cmake and a C compiler).
+--bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
+",
+    usage_4!()
+);
 
 /// The `Err` value that asks `main` for the version output (not a message).
 const VERSION_REQUEST: &str = "\0version";
@@ -238,7 +284,10 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
         Some(v) => return Err(format!("format {v:?}: wav or flac")),
     };
     if format == OutputFormat::Flac && !cfg!(feature = "flac-encode") {
-        return Err("FLAC output needs a build with the flac-encode feature".into());
+        return Err(
+            "FLAC output needs a build with the flac-encode feature, and this one is without it"
+                .into(),
+        );
     }
     if let Some(v) = value("bits")? {
         match v.as_str() {

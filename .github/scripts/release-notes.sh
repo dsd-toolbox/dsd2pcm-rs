@@ -30,7 +30,7 @@ dsd2pcm $v: the crates [dsd2pcm](https://crates.io/crates/dsd2pcm/$v) and [dsd2p
 - \`dsd2pcm-$v-x86_64-linux-musl.tar.gz\`: Linux x86_64, statically linked (musl): any Linux, Alpine included.
 - \`dsd2pcm-$v-aarch64-macos.tar.gz\`: macOS 11 or later on Apple silicon. Signed with a Developer ID and notarised by Apple (the tool and the C library's \`libdsd2pcm.1.dylib\`).
 - \`dsd2pcm-$v-x86_64-macos.tar.gz\`: macOS 11 or later on Intel. Signed and notarised the same way.
-- \`dsd2pcm-$v-x86_64-windows.zip\`: Windows 10 or 11, x86_64. Not code-signed.
+- \`dsd2pcm-$v-x86_64-windows.zip\`: Windows 10 or later, x86_64 (tested on Windows Server 2025). Not code-signed.
 
 $begin
 The Linux aarch64 files (64-bit ARM; the tool and the C library, glibc and musl) follow in this release, for the same version, built from the same commit and checked the same way. This notice goes away when they are out.

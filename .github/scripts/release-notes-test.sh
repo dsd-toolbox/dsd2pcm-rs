@@ -35,7 +35,7 @@ if grep -q 'aarch64-pending' "$tmp/replaced"; then fail "replace: marker left"; 
 if grep -q 'follow in this release' "$tmp/replaced"; then fail "replace: pending text left"; fi
 grep -q 'dsd2pcm-1.2.3-aarch64-linux-musl.tar.gz' "$tmp/replaced" || fail "replace: arm block missing"
 grep -q '^Built from abc123\.$' "$tmp/replaced" || fail "replace: tail lost"
-grep -q 'Windows 10 or 11' "$tmp/replaced" || fail "replace: head lost"
+grep -q 'Windows 10 or later' "$tmp/replaced" || fail "replace: head lost"
 
 # replace without markers fails and prints nothing.
 if out=$("$script" replace "$tmp/arm" < "$tmp/replaced" 2>"$tmp/err"); then
