@@ -475,7 +475,7 @@ jobs:
     outputs:
       measured: ${{ steps.compare.outputs.measured }}
     env:
-      DSD_MEASURE_COMMIT: 5e5977d0bc6673bec64866dc8df833e906cfc20a
+      DSD_MEASURE_COMMIT: 73e0b52333c16892e27e6496475b72cd181db3c5
     steps:
       - uses: actions/checkout@v4
         with:
