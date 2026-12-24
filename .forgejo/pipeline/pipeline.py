@@ -14,7 +14,7 @@ Config on the base branch: .forgejo/pipeline.json
 `rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off; not for the major release).
 `release_owner`: candidates only while the release freeze is on, with a budget (docs/release-owner.md).
 Everything is read through the API; no code of a pull request is run."""
-import base64, datetime, json, os, re, shlex, sys, time, urllib.error, urllib.parse, urllib.request, ssl
+import base64, datetime, json, os, re, shlex, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, ssl
 
 
 # the host name is written in parts so the copy in a product does not carry it (the products' private-names check; devsys issue 1786)
@@ -790,6 +790,37 @@ def mirror_silence(api, repo, branch, account, limit=50):
         return None
 
 
+def figures_line(text):
+    """The one JSON line of lab-figures.sh as it may stand in a public tag message, else None: known keys, numbers, and short lists of plain words (devsys#3206)."""
+    word = re.compile(r"[A-Za-z0-9 ()@.,+/_-]{1,80}")
+    number = lambda v: v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
+    try:
+        d = json.loads(text)
+        r = d["reviews"]
+        ok = (set(d) == {"v", "jobs", "failed", "repaired", "stopped", "open", "seconds", "longest", "tests", "fuzz", "cpu_seconds", "cpus", "systems", "reviews"}
+              and all(number(d[k]) for k in ("v", "jobs", "failed", "repaired", "stopped", "open", "seconds", "longest", "tests", "fuzz", "cpu_seconds"))
+              and all(d[k] is None or (isinstance(d[k], list) and len(d[k]) <= 12 and all(isinstance(x, str) and word.fullmatch(x) for x in d[k])) for k in ("cpus", "systems"))
+              and (r is None or (set(r) == {"since", "changes", "one", "two", "requests"} and STABLE.match(r["since"]) and all(number(r[k]) for k in ("changes", "one", "two", "requests")))))
+    except (ValueError, KeyError, TypeError):
+        return None
+    return json.dumps(d, separators=(",", ":")) if ok else None
+
+
+def lab_figures(env, repo, sha, last):
+    """What was tested on `sha`, counted by the script LAB_FIGURES names (devsys#3206), or None. It never holds a release up: any failure is said in the log and the tag goes without."""
+    script = env.get("LAB_FIGURES")
+    if not script or not os.path.isfile(script):
+        return None
+    try:
+        r = subprocess.run(["bash", script], env=dict(env, REPO=repo, SHA=sha, SINCE="v" + dotted(last) if last else ""), capture_output=True, text=True, errors="replace", timeout=900)
+        line = figures_line(r.stdout) if r.returncode == 0 else None
+    except Exception as e:      # whatever it is: the figures are an addition, the tag is not
+        print("lab figures: none (%s)" % type(e).__name__)
+        return None
+    print("lab figures: %s" % (line or "none (exit %d) %s" % (r.returncode, r.stderr.strip()[-300:])))
+    return line
+
+
 def cmd_tag(env, major=False):
     api, repo = Api(env["API"], env["TOKEN"]), env["REPO"]
     branch = api.get("/repos/%s" % repo)["default_branch"]
@@ -861,6 +892,7 @@ def cmd_tag(env, major=False):
             print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
     if target == tip:
         (action, detail), gh, allowed, used, evidence = evaluate(tip, True)
+    at_tip = target == tip
     tip = target    # the messages and the tag below name the commit that was judged
     print(action, detail, "(commit %s)" % tip[:8])
     if env.get("DRY"):
@@ -894,7 +926,12 @@ def cmd_tag(env, major=False):
         if c not in (201, 409):
             sys.exit(1)
     elif action == "tag":
-        c, j = api.call("POST", "/repos/%s/tags" % repo, {"tag_name": "v" + detail, "target": tip, "message": "release v%s" % detail})
+        note = lab_figures(env, repo, tip, last)
+        now = evaluate(tip, at_tip)[0]      # counting takes up to 15 minutes: the checks are read again, and the tag is made only when the answer is still the same
+        if tuple(now) != (action, detail):
+            print("wait the answer became %s while the figures were counted: %s" % tuple(now))      # tag.yml asks again after a line that starts with "wait"
+            return
+        c, j = api.call("POST", "/repos/%s/tags" % repo, {"tag_name": "v" + detail, "target": tip, "message": "release v%s" % detail + ("\n\nlab-figures: " + note if note else "")})
         print("tag v%s http %s" % (detail, c))
         if c not in (201, 409):
             sys.exit(1)
