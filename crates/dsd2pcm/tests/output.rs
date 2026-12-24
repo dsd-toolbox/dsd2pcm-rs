@@ -519,11 +519,6 @@ fn an_unreadable_file_appearing_during_the_conversion_is_not_replaced() {
         &flag,
     );
     std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o600)).unwrap();
-    if std::fs::File::open(&out).is_ok()
-        && std::fs::metadata(&out).unwrap().permissions().mode() == 0
-    {
-        return;
-    }
     assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
     assert_eq!(std::fs::read(&out).unwrap(), b"mine");
     assert_eq!(names(&d), ["in.dsf", "out.wav"]);
