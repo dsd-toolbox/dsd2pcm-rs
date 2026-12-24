@@ -9,7 +9,8 @@
 #          the version's section of CHANGELOG.md (or FILE) without its heading, and with its heading
 #          every section that begins with "Not published; released as part of VERSION". Relative
 #          links point at the tag's files. It fails when there is no such section or it is empty,
-#          when it holds one of the markers below (`replace` would then hit the wrong place), and
+#          when it holds the word of a marker below, even outside a comment (`replace` would hit
+#          the wrong place, or a repeated late step would take the block for pending), and
 #          when it is too long for a release page. The job `preflight` runs it first, so that
 #          this is found before anything is published.
 #   main   the text that is the same for every release. The Linux aarch64 files are not named as
@@ -57,8 +58,8 @@ for part in parts[1:]:
 if not own:
     stop(f"no section for {version}, or an empty one")
 text = "\n\n".join([own, *folded])
-if re.search(r"<!-- /?(aarch64|macos)-pending -->", text):
-    stop(f"the section of {version} holds a marker of the release notes")
+if re.search(r"(aarch64|macos)-pending", text):  # the later steps look for the bare word
+    stop(f"the section of {version} holds a marker word of the release notes (aarch64-pending, macos-pending)")
 if len(text) > 100000:  # GitHub takes 125000 characters for the whole page
     stop(f"the section of {version} is too long for the release page ({len(text)} characters)")
 blob = f"https://github.com/{repo}/blob/v{version}/"

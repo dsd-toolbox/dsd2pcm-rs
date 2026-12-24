@@ -114,6 +114,10 @@ printf '## 1.2.3 - 2026-01-02\n\n## 1.2.2\n\ntext\n' > "$tmp/empty.md"
 refused "an empty section" 1.2.3 "$tmp/empty.md"
 printf '## 1.2.3\n\nThe line <!-- macos-pending --> is ours.\n' > "$tmp/marker.md"
 refused "a marker in the section" 1.2.3 "$tmp/marker.md"
+for word in macos-pending aarch64-pending; do
+    printf '## 1.2.3\n\nThe block `%s` is mentioned.\n' "$word" > "$tmp/word.md"
+    refused "the bare word $word in the section" 1.2.3 "$tmp/word.md"
+done
 refused "no changelog" 1.2.3 "$tmp/none.md"
 
 # The changelog of this tree has the section of the workspace version.

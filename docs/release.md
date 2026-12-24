@@ -260,6 +260,8 @@ steps 1 to 5 for that crate alone.
    CHANGELOG.md into the version and date (`## 0.3.5 - 2026-12-24` for 0.3.5), and update the version in README and docs (the
    `versions` check of `docs.yml` lists every place). CI must be green on that commit; the
    Quick start check skips with a notice until the tag is released.
+   The version and its CHANGELOG section go into the same pull request: `lint` fails when the
+   workspace version has no section or an empty one.
 2. Optional: a dry run of the release workflow on `main` (Actions, release, Run workflow).
 3. Tag the release commit, the `main` commit that CI and a security review approved, and
    push the tag:
