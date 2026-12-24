@@ -70,7 +70,7 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
   352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
   its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
   only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
-  a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
+  a message saying so. See [design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/design.md#dsd128-and-dsd256-input).
 
 - Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
 - Shared container code that the rest of the toolbox wrote its own copies of (the toolbox de-duplication, library side):
@@ -82,14 +82,14 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
   - `quantize::Quantizer`: the deterministic 16-bit TPDF and 24-bit requantiser.
   - `PcmRead` and `DsdWrite` are open traits (they were sealed): another crate can implement them.
   - Fuzz targets `aiff_read`, `id3_read` and `range_read`.
-- `--cutoff wide` (and `Cutoff::Wide` in the library, the cutoff option in the C interface) for DSD128 and DSD256 input, with the precise filter, at 176.4 and 352.8 kHz only (as for DSD64); at 88.2 kHz it is refused as before. At 352.8 kHz a rounding stage runs before the first F40 stage; every wide plan is proven exact by `decimator/exact.rs`. DSD64 output is unchanged (golden hashes and the identity tests with scarletbook-pcm pass as before). Still refused with a message: `--filter fast` and `--filter pysacd` (DSD64 only), and DSD512 and DSD1024 (read, not converted). See [design](docs/design.md#dsd128-and-dsd256-input).
+- `--cutoff wide` (and `Cutoff::Wide` in the library, the cutoff option in the C interface) for DSD128 and DSD256 input, with the precise filter, at 176.4 and 352.8 kHz only (as for DSD64); at 88.2 kHz it is refused as before. At 352.8 kHz a rounding stage runs before the first F40 stage; every wide plan is proven exact by `decimator/exact.rs`. DSD64 output is unchanged (golden hashes and the identity tests with scarletbook-pcm pass as before). Still refused with a message: `--filter fast` and `--filter pysacd` (DSD64 only), and DSD512 and DSD1024 (read, not converted). See [design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/design.md#dsd128-and-dsd256-input).
 - aarch64: a `neon` SIMD level (lane passes as at `sse2`; fused multiply-add only in stages that the exactness proof in `exact.rs` covers; no new `unsafe`). Output bytes are the same as at every other level. `DSD2PCM_SIMD=neon` selects it; `generic` still caps it. Speed-ups are in [Performance](docs/performance.md).
 
 ### Fixed
 
 - The command-line tool refuses `--threads N` together with `--single-thread` (usage error, exit status 2); until now the later one won silently.
 - The C interface smoke test accepts the `neon` SIMD level that `dsd2pcm_simd_level()` returns on aarch64 (test expectation only, the library was right).
-- Soak test: the resident-set check reads the resident set after `malloc_trim(0)` on glibc, so freed memory held in per-thread arenas no longer fails it while the live heap is flat. Documented in [Testing](docs/testing.md#soak-test).
+- Soak test: the resident-set check reads the resident set after `malloc_trim(0)` on glibc, so freed memory held in per-thread arenas no longer fails it while the live heap is flat. Documented in [Testing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/testing.md#soak-test).
 
 ### Changed
 
@@ -107,7 +107,7 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 - `Error` is derived with `thiserror`; the messages and `source()` are as before.
 - `dsd2pcm-cli` hands its signal flag to the library as the cancel flag (it already used signal-hook).
 
-- Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](docs/release.md#linux-aarch64-files).
+- Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/release.md#linux-aarch64-files).
 - The candidate gate treats the Linux aarch64 checks as advisory: the verdict does not wait for them; they post their own status and a red result opens an issue.
 
 - Dependencies: `prodash` 31 (default features off), `tempfile` 3, `thiserror` 2 and (command-line tool only) `clap` 4.6 (no default features) are added; the shared versions are in the workspace's `[workspace.dependencies]`. cargo-deny now denies duplicate versions (one skip: `windows-sys` 0.59, from `tempfile` 3.20.0, which is held for the 1.83 MSRV). `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
@@ -123,7 +123,7 @@ Not published; folded into 0.3.0.
   352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
   its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
   only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
-  a message saying so. See [design](docs/design.md#dsd128-and-dsd256-input).
+  a message saying so. See [design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/design.md#dsd128-and-dsd256-input).
 
 - Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
 
@@ -144,7 +144,7 @@ the C ABI (version 1).
 
 ## 0.2.0 - 2026-11-24
 
-Quality: [docs/quality/0.2.0.md](docs/quality/0.2.0.md), every filter measured against 0.1.2
+Quality: [docs/quality/0.2.0.md](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/quality/0.2.0.md), every filter measured against 0.1.2
 with dsd-measure 0.1.2.
 
 Known issue: Linux aarch64 builds are tested in CI on GitHub's hosted ARM runners and under emulation; one long-running memory test does not yet pass there and is being investigated. Release testing on our own ARM hardware resumes when our ARM test machine arrives.
@@ -189,14 +189,14 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   change when measured quality improves; every such change is listed in this changelog with
   its measured effect (`docs/quality/<version>.md`). Releases up to 0.1.2 keep their
   behaviour as released. This replaces the rule that output bytes change only with a major
-  version ([design](docs/design.md#the-contract-deterministic-output-the-deepest-stopband-filter-by-default),
+  version ([design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/design.md#the-contract-deterministic-output-the-deepest-stopband-filter-by-default),
   [AGENTS.md](AGENTS.md)).
 - **The default filter is now `precise`; 0.1.x's default stays available as `fast`.**
   A conversion with default settings gives other bytes than 0.1.x: SINAD with a very quiet
   DSD64 source rises from about 122 dB to 142 to 145 dB (116 to 144 dB with `wide`), at
   about 1.8 times the CPU time on one core (1.5 to 2.3 times;
-  [PCM quality](docs/pcm-quality.md#the-precise-filter),
-  [performance](docs/performance.md#precise-against-fast-by-rate-and-cutoff)). `fast`
+  [PCM quality](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/pcm-quality.md#the-precise-filter),
+  [performance](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/performance.md#precise-against-fast-by-rate-and-cutoff)). `fast`
   (scarletbook-pcm 0.7.0's filters) is lower CPU, lower quality, and gives the bytes of
   0.1.x's default and of scarletbook-pcm 0.7.0, unchanged.
   - Command line: `--filter precise|fast|pysacd`, default `precise`. `--filter default` is
@@ -213,7 +213,7 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   128.07 dB; dsd-measure 0.1.1, 1 kHz at 0 dB SACD). Output bytes change; they are the
   same on every CPU and SIMD level. pysacd's taps, response, dither and seeding are
   unchanged. A conversion on one core takes 1.2 to 1.3 times as long at the AVX2 level and
-  1.5 to 1.8 times at the generic level ([design](docs/design.md#the-pysacd-preset)).
+  1.5 to 1.8 times at the generic level ([design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/design.md#the-pysacd-preset)).
 - Output: DSD to WAV conversion writes the channel mask of the input's layout (DSF channel
   type, DSDIFF channel IDs) instead of the one of its channel count. The WAV header changes
   only where the two differ: a DSF of type 5 (FL FR C LFE) was labelled quad (FL FR BL BR),
@@ -273,15 +273,15 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   last frame that are not a frame (an ID3v1 tag, padding) are still not audio.
 - Readers: the rules for files that bend their format (WAV cut short, DSDIFF `DSD ` chunk
   not a multiple of the channel count, DSF tag over 16 MiB) are documented with a test
-  each ([design](docs/design.md#robustness)); their behaviour is unchanged.
+  each ([design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/design.md#robustness)); their behaviour is unchanged.
 - Docs: [PCM quality](docs/pcm-quality.md) corrected after an independent review: the
   pysacd preset's extra in-band noise is stopband folding, not its dither; passband figures
   are the largest deviation from the DC gain; the ultrasonic figures say which signal they
   are for; claims the filter floor contradicts are reworded; the gain advice is 0 dB plus
   the clip counter. `tools/quality/dsd-sha256.txt` lists the generated test files' SHA-256.
-- Docs: [PCM quality](docs/pcm-quality.md#comparisons): three foobar2000 SACD plug-in
+- Docs: [PCM quality](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/pcm-quality.md#comparisons): three foobar2000 SACD plug-in
   settings measured again from a re-run whose input and output SHA-256 are published in
-  [docs/quality/data](docs/quality/data/README.md). The figures are unchanged at the
+  [docs/quality/data](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/quality/data/README.md). The figures are unchanged at the
   precision shown, except the DSD-silence transient of Multistage (32fp) at 352.8 kHz
   (-26.7 dBFS, was -37.3). One file of that setting differs from the first run's, for a
   reason not known.
@@ -294,13 +294,13 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   working) with the new status `DSD2PCM_E_EXISTS`. An existing output is refused and left
   as it was, and the result is put in place without ever replacing a file that appeared
   during the conversion: a hard link, or on file systems without hard links an exclusive
-  create then a rename ([design](docs/design.md#output-files)).
+  create then a rename ([design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/design.md#output-files)).
 - Channel layouts: `WavReader::channel_mask` and `FlacReader::channel_mask` (and
   `PcmRead::channel_mask`) give the channel mask a file declares (`WAVE_FORMAT_EXTENSIBLE`,
   or FLAC's `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` comment); `DsdRead::channel_mask` the
   layout of a DSF channel type or of DSDIFF channel IDs; `WavWriter::with_channel_mask`,
   `DsfWriter::set_channel_mask`, `dsf::channel_mask_for_type` and
-  `dsf::channel_type_for_mask` ([user guide](docs/user-guide.md#formats)).
+  `dsf::channel_type_for_mask` ([user guide](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/user-guide.md#formats)).
 - C library: CI, `crates/dsd2pcm-capi/check.sh` and the release archive checks verify that
   the libraries hold no claxon (FLAC decoder) symbols, by their symbol tables (`nm`), and
   CI checks that the check catches a library built with `--features flac`
@@ -310,14 +310,14 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   LLVM bitcode embedded in Rust's `compiler_builtins` objects, fails on bitcode from a newer
   LLVM, and skipped those members.
 - CI: a check that tracked files and commit identities hold no private names or addresses
-  ([testing](docs/testing.md#private-names)).
+  ([testing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/testing.md#private-names)).
 - Docs: the shared DSD Toolbox docs checks in `docs.yml` (page and README shape, links in
   every Markdown file, the facts regions, a docs change with every code change on pull
   requests, and weekly the documented commands: the Quick start and user guide against the
   published release, the build, test and fuzzing commands in a copy of the commit, and a
   refresh of the facts regions onto the branch `docs/facts-update`), and a `docs-audit`
   workflow to run after each release
-  ([releasing](docs/release.md#after-the-release-run-the-docs-audit)). lychee now checks the
+  ([releasing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/release.md#after-the-release-run-the-docs-audit)). lychee now checks the
   external links only; the shared check covers relative links and anchors.
 - Tests: golden SHA-256 hashes of whole output files (header and samples) from
   `convert_file`, for mono, stereo and six-channel input, DSF channel types 5 to 7 and
@@ -350,7 +350,7 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   (`fast`: about 110 dB) and about half the passband ripple. With a very quiet DSD64
   source the audio-band floor falls from -128 dBFS (SINAD 122 dB) to the 24-bit output's,
   about -150 dBFS (SINAD 142 to 145 dB); it takes about twice the CPU time
-  ([PCM quality](docs/pcm-quality.md#the-precise-filter)). Its taps come from
+  ([PCM quality](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/pcm-quality.md#the-precise-filter)). Its taps come from
   `tools/filters/design_precise.py`.
 - Tests: golden SHA-256 hashes of the precise filter, named and as the default, at every
   SIMD level, for the sample tests (`tests/identity.rs`) and the whole output files
@@ -370,7 +370,7 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   frames STREAMINFO declares, which is less than `info().frames` at the end of a stream that
   holds more. `DsfReader::skipped_metadata_len`: the
   size of a DSF tag over `MAX_METADATA` (16 MiB) that was not loaded; before, such a tag
-  was dropped without a trace ([design](docs/design.md#robustness)).
+  was dropped without a trace ([design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/design.md#robustness)).
 - C interface: `tests/struct_size.c` checks `struct_size` versioning from C, also under
   AddressSanitizer and UndefinedBehaviorSanitizer: a `dsd2pcm_file_options` of the 0.1.0
   size (no `no_clobber`) passed as a heap block of exactly that size and as one followed
@@ -388,7 +388,7 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   default floating-point model because their integer reference computed each stage's
   shift with `log2`, which Miri perturbs; the shift now comes from the scale's exponent
   bits. Test code only: output is unchanged, and the library's output path uses no
-  operation whose result Rust leaves unspecified ([testing](docs/testing.md#miri)).
+  operation whose result Rust leaves unspecified ([testing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/testing.md#miri)).
 - Tests: the soak test failed every run of 1000 iterations at 0.2.0's code without a leak
   (the live heap rose 1.1 MiB from its 20 to 50 % window to the second half, all of it the
   kept converters' buffers growing). It now judges memory after a warm-up of two rounds of
@@ -396,10 +396,10 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   heap leaves out the kept converters' growth, which has its own check, and the resident
   set is judged by its medians with a bound that grows with the worker count. A self-test,
   `soak_catches_a_leak`, checks that leaks put in on purpose fail the checks
-  ([testing](docs/testing.md#soak-test)).
+  ([testing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/testing.md#soak-test)).
 - CI: Miri runs on every pull request in two jobs, `miri (capi)` and `miri (core)`, of
   under 20 minutes each; the core job hit its 150-minute limit. Three tests that take over
-  50 minutes each under Miri run natively only ([testing](docs/testing.md#miri)).
+  50 minutes each under Miri run natively only ([testing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/testing.md#miri)).
 - Command line: a file name or option value that is not valid UTF-8 (possible on Linux and
   other Unix systems) no longer ends the tool with a panic. File names are passed to the
   system as they are; an option value that is not UTF-8 is a usage error (exit status 2).
@@ -407,7 +407,7 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   (its thread or memory limit), the conversion goes on with the threads that did start, at
   least the calling one, with the same output; before, it panicked (in the C interface,
   `DSD2PCM_E_INTERNAL`). The calling thread now converts too, so a conversion starts one
-  thread fewer for the same parallelism ([design](docs/design.md#frame-runs-threading-and-sharing)).
+  thread fewer for the same parallelism ([design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/design.md#frame-runs-threading-and-sharing)).
 - `frames::Converter` with the precise filter: at 176.4 kHz on the avx2fma level, a long
   run after a short run with neighbours grew a buffer, so a call after the first could
   allocate (one reallocation per converter). The buffer the short runs keep is now sized
@@ -427,7 +427,7 @@ Each with what to change in a caller. The C interface stays ABI version 1, with 
   channels and SIMD level); before, one held 0.4 to 3.6 MiB after one 7-frame run. Output
   bytes unchanged. `tests/frames_alloc.rs` checks every rate, cutoff, filter and channel count
   with runs of every length, edge, layout and order from the first call
-  ([design](docs/design.md#frame-runs-threading-and-sharing)). On macOS the first
+  ([design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.2.0/docs/design.md#frame-runs-threading-and-sharing)). On macOS the first
   `dsd2pcm_frames_convert` call on a handle still allocated once (64 bytes: std's `Mutex`
   there boxes its pthread mutex on first use); `dsd2pcm_frames_new` now takes the lock once,
   and the C library's allocation test passes on aarch64 macOS.
