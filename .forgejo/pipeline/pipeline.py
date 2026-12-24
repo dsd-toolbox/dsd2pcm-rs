@@ -67,7 +67,7 @@ def path_hits(files, patterns):
 LOCK_NAMES = re.compile(r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*(?:requirements|constraints)[^/]*\.(txt|in)|requirements/[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
 # the lock files pip reads: any requirement form counts there; in the others only a pinned `name==` line does
 PIP_NAMES = re.compile(r"(^|/)([^/]*(?:requirements|constraints)[^/]*\.(txt|in|lock)|requirements/[^/]*\.(txt|in)|locks/.*\.(txt|in))$")
-MANIFESTS = re.compile(r"(^|/)(Cargo\.toml|pyproject\.toml)$")
+MANIFESTS = re.compile(r"(^|/)(Cargo\.toml|pyproject\.toml|uv\.toml)$")
 REQUIREMENT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._\-]*)\s*(?:\[[^\]]*\])?\s*(?:@\s*(\S+)|(?=[<>=!~]=|[<>;,(]|--|$))")
 # the options of a requirements file that change no package source, with "does it take a value"; every other option is named (issue 3158)
 PIP_HARMLESS = {"--hash": True, "--require-hashes": False, "--only-binary": True, "--no-binary": True, "--pre": False}
@@ -167,9 +167,14 @@ def lock_additions(diff):
             if m:
                 tgt.add(m.group(1))
                 continue
-            m = re.match(r'^source = "([^"]+)"', text)
+            # `source` in Cargo.lock; the others stand in a [package.source] table (poetry.lock)
+            m = re.match(r'^(?:source|url|git|registry) = "([^"]+)"', text)
             if m:
                 tgt.add("source:" + m.group(1))
+                continue
+            m = re.match(r"^source\s*=\s*(\{.*)", text)         # uv.lock: source = { git = "..." }; named whole, so no form of the table is passed over
+            if m:
+                tgt.add("source:" + m.group(1).strip())
                 continue
             if pip:
                 tgt |= requirement(text)
@@ -198,12 +203,38 @@ def dependency_table(table):
             if isinstance(d, dict):
                 if isinstance(d.get("package"), str):       # Cargo: the real name of a renamed dependency
                     out.add(d["package"])
-                out |= {"source:%s:%s" % (name, d[k]) for k in ("git", "registry", "url") if isinstance(d.get(k), str)}
+                out |= {"source:%s:%s" % (name, d[k]) for k in ("git", "registry", "url", "source") if isinstance(d.get(k), str)}
+    return out
+
+
+# the keys of a [tool.uv.sources] entry that do not say where the package comes from: a version (as for Cargo), or when the entry applies
+UV_NO_SOURCE = {"rev", "tag", "branch", "marker", "extra", "group", "editable", "package"}
+
+
+def index_entry(entry):
+    """One package index ([[tool.uv.index]], [[tool.poetry.source]], [[tool.pdm.source]]) as a source. Its name and its other keys (explicit,
+    default, priority) count too: they decide which packages come from it."""
+    rest = ["%s=%s" % (k, v) for k, v in sorted(entry.items()) if k not in ("name", "url")]
+    return "source:" + " ".join([":".join(str(entry[k]) for k in ("name", "url") if k in entry), *rest])
+
+
+def python_sources(tool):
+    """Where packages come from, as set in the [tool] tables of a pyproject.toml (issue 3163)."""
+    out, uv = set(), tool.get("uv", {})
+    for name, spec in uv.get("sources", {}).items():
+        for d in spec if isinstance(spec, list) else [spec]:
+            out |= {"source:%s:%s" % (name, v if isinstance(v, str) else "%s=%s" % (k, v)) for k, v in d.items() if k not in UV_NO_SOURCE}
+    for table in (uv, uv.get("pip", {})):
+        for key in ("index-url", "extra-index-url", "find-links"):
+            value = table.get(key, [])
+            out |= {"source:%s" % v for v in (value if isinstance(value, list) else [value])}
+    for entries in (uv.get("index", []), tool.get("poetry", {}).get("source", []), tool.get("pdm", {}).get("source", [])):
+        out |= {index_entry(e) for e in entries}
     return out
 
 
 def manifest_deps(text, path):
-    """Dependency names (and git/registry sources) declared in a Cargo.toml or pyproject.toml. Raises when the text is not TOML."""
+    """Dependency names and sources declared in a Cargo.toml, a pyproject.toml or a uv.toml. Raises when the text is not TOML."""
     import tomllib      # here, not at the top: a Python older than 3.11 then fails this check only (closed), not the release steps of this program
     out, cargo = set(), path.endswith("Cargo.toml")
 
@@ -217,12 +248,15 @@ def manifest_deps(text, path):
                 walk(value)
 
     doc = tomllib.loads(text)
+    if path.endswith("uv.toml"):        # the [tool.uv] table in a file of its own; uv reads it instead of that table
+        doc = {"tool": {"uv": doc}}
     walk(doc)
     if cargo:
         for table in [*doc.get("patch", {}).values(), doc.get("replace", {})]:      # another source for a package
             out |= dependency_table(table)
     else:
         out |= dependency_table({"requires": doc.get("build-system", {}).get("requires", [])}) | dependency_table(doc.get("dependency-groups", {}))
+        out |= python_sources(doc.get("tool", {}))
     return out
 
 
@@ -503,6 +537,10 @@ def github_from_status(statuses, account=MIRROR_ACCOUNT_DEFAULT):
 
 
 # ---- Forgejo API ------------------------------------------------------------------------------------
+class CutContent(ValueError):
+    """The server answered with other content than the file has (a file above its API size limit: 200 with an empty `content`)."""
+
+
 class Api:
     def __init__(self, base, token):
         self.base, self.token = base, token
@@ -549,7 +587,21 @@ class Api:
             return None
         if c != 200:
             raise RuntimeError("GET contents/%s -> %s" % (path, c))
-        return base64.b64decode(j["content"]).decode(errors="replace") if j and j.get("content") is not None else None
+        if not j or j.get("content") is None:
+            return None
+        data = base64.b64decode(j["content"])
+        if len(data) != j.get("size"):      # raised, not None: a list or config file read as absent would fail open (issue 3170)
+            raise CutContent("contents/%s: %d bytes read, size %s" % (path, len(data), j.get("size")))
+        return data.decode(errors="replace")
+
+
+def file_or_none(api, repo, path, ref):
+    """A lock or manifest file for the security check; None also when the server cuts its content, so it is named as unreadable and can be approved."""
+    try:
+        return api.file(repo, path, ref)
+    except CutContent as e:
+        print(e)
+        return None
 
 
 def cmd_security(env):
@@ -570,12 +622,12 @@ def cmd_security(env):
         deps = lock_additions(diff)
         present = sorted({f["filename"] for f in files if f.get("status") not in ("removed", "deleted")})
         for n in filter(PIP_NAMES.search, present):     # the whole file, not the diff: the declaration may stand in the base already
-            new = api.file(repo, n, head)
+            new = file_or_none(api, repo, n, head)
             if (new is None or pip_other_encoding(new)) and "unreadable:" + n not in deps:
                 deps.append("unreadable:" + n)
         for n in filter(MANIFESTS.search, present):
-            old = api.file(repo, n, pr.get("merge_base") or base_sha) or ""
-            new = api.file(repo, n, head)       # None: the server gives no content (a symbolic link); that is not an empty manifest
+            old = file_or_none(api, repo, n, pr.get("merge_base") or base_sha) or ""     # cut in the base: read as empty, which names more, never less
+            new = file_or_none(api, repo, n, head)      # None: the server gives no content (a symbolic link) or cuts it (too large); that is not an empty manifest
             deps += ["unreadable:" + n] if new is None else manifest_additions(old, new, n)
         seen["deps"] = deps
         reviews = api.pages("/repos/%s/pulls/%s/reviews" % (repo, pr_no))
