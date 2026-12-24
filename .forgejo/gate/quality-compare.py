@@ -13,7 +13,7 @@ import json, sys, pathlib
 if sys.argv[1:] == ["--self-test"]:
     import subprocess, tempfile
 
-    def case(old, new, tier="identical"):
+    def case(old, new, tier="identical", kind="precise", chan=None):
         """Exit code of a comparison of one precise device; OLD/NEW: SINAD, or None for no device; TIER: the null's verdict."""
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
@@ -26,13 +26,22 @@ if sys.argv[1:] == ["--self-test"]:
                 (d / "results.json").write_text(json.dumps({"metrics": m}))
             d = t / "null" / "p"
             d.mkdir(parents=True)
-            (d / "results.json").write_text(json.dumps({"pairs": [{"a": "old precise 40", "b": "new precise 40", "verdict": {"tier": tier, "depth_db": 300}}]}))
+            ch = {"gain_db": 0.0, "polarity_inverted": False, "delay_samples": 0.0}
+            ch.update(chan if isinstance(chan, dict) else {})
+            (d / "results.json").write_text(json.dumps({"pairs": [{"a": f"old {kind} 40", "b": f"new {kind} 40", "verdict": {"tier": tier, "depth_db": 300},
+                                                                   "result": {"channels": [ch] if chan != "none" else []}}]}))
             return subprocess.run([sys.executable, "-I", __file__, str(t / "report"), str(t / "null"), str(t / "o.md")], capture_output=True).returncode
 
     cases = [("the same", 141.75, 141.75, 0), ("better", 141.75, 142.0, 0), ("worse", 141.75, 141.70, 1),
              ("no old device", None, 141.75, 1), ("no figures", 0, 0, 1),
-             ("null differs, same figures", 141.75, 141.75, 0, "differs"), ("null differs, worse", 141.75, 141.70, 1, "differs")]
-    failed = [n for n, o, w, want, *tier in cases if case(o, w, *tier) != want]
+             ("null differs, same figures", 141.75, 141.75, 0, "differs"), ("null differs, worse", 141.75, 141.70, 1, "differs"),
+             ("fast, 0.05 dB louder but graded identical", 141.75, 141.75, 1, "identical", "fast", {"gain_db": 0.05}),
+             ("fast, inverted but graded identical", 141.75, 141.75, 1, "identical", "fast", {"polarity_inverted": True}),
+             ("fast, delayed but graded identical", 141.75, 141.75, 1, "identical", "fast", {"delay_samples": 1.0}),
+             ("fast, same level, polarity and delay", 141.75, 141.75, 0, "identical", "fast"),
+             ("precise, inverted", 141.75, 141.75, 1, "identical", "precise", {"polarity_inverted": True}),
+             ("no channel figures in the null", 141.75, 141.75, 1, "identical", "precise", "none")]
+    failed = [c[0] for c in cases if case(c[1], c[2], *c[4:]) != c[3]]
     print("quality-compare self-test:", "FAILED " + ", ".join(failed) if failed else "ok, %d cases" % len(cases))
     sys.exit(bool(failed))
 
@@ -87,10 +96,24 @@ for d in sorted(nulls.iterdir()) if nulls.is_dir() else []:
         tier = p["verdict"]["tier"]
         fast_pair = " fast " in p["a"] and " fast " in p["b"]
         flag = ""
-        if fast_pair and tier != "identical":
-            flag = "NOT IDENTICAL (fast vs fast)"
+        chans = (p.get("result") or {}).get("channels") or []
+        # dsd-measure's null fits and removes gain and polarity before it grades, so "identical" alone does not exclude a louder or
+        # inverted build: read them for every pair. A pair without channel figures is a fault (nothing was compared).
+        if not chans:
+            flag = "NO CHANNEL FIGURES"
             nbad += 1
-        elif tier != "identical":
+        for ch in chans:
+            g, pol, dl = ch.get("gain_db"), ch.get("polarity_inverted"), ch.get("delay_samples")
+            if pol is not False or not isinstance(g, (int, float)) or not isinstance(dl, (int, float)):
+                flag = flag or "POLARITY INVERTED OR GAIN/DELAY MISSING"
+                nbad += 1
+            elif fast_pair and (abs(g) >= 1e-6 or dl != 0):
+                flag = flag or f"FAST PAIR NOT AT THE SAME LEVEL OR DELAY (gain {g:.6f} dB, delay {dl} samples)"
+                nbad += 1
+        if fast_pair and tier != "identical":
+            flag = flag or "NOT IDENTICAL (fast vs fast)"
+            nbad += 1
+        elif tier != "identical" and not flag:
             flag = "not identical (listed, no fault by itself)"
         nrows.append(f"| {p['a']} vs {p['b']} | {tier} | {p['verdict'].get('depth_db', 0):.1f} dB | {flag} |")
 text = ["# Quality comparison, candidate against the previous release", "",
