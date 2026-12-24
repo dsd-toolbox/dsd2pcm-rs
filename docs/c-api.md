@@ -203,7 +203,10 @@ Both run without arguments.
 - The ABI version goes up on any incompatible change: a field removed, moved or retyped, a
   changed function signature, a changed meaning of a value.
 - Compatible changes only append: new fields go at the end of a struct, new functions,
-  constants and status codes are added. Zero in a new field means the old behaviour.
+  constants and status codes are added. Zero in a new field means the old behaviour,
+  with one exception: with `no_tags` (0.3.4) zero, FLAC files made from DSF files carry the tags of the
+  input, also for a program built against an older header. The bytes of these files change, their audio
+  does not.
 - `struct_size` makes this work both ways. The library never reads or writes a byte past
   the caller's `struct_size`, and checks everything before reading or writing a field:
   - below the struct's 0.1.0 size, or above 4096: refused (`DSD2PCM_E_INVALID_ARGUMENT`);

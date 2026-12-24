@@ -5,5 +5,5 @@ rules:
     # (GitHub changelog 2026-07-30) needs runner 2.336.0 or newer and no release run can prove it
     # before a tag, so the release keeps the form that has worked for every release so far.
     ignore:
-      - release.yml:145
-      - release.yml:200
+      - release.yml:146
+      - release.yml:202

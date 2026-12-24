@@ -12,11 +12,12 @@
 #      dependency order: dsd2pcm, then dsd2pcm-capi if it is publishable (not for 0.1.0),
 #      then dsd2pcm-cli (.github/scripts/publish-crates.sh). This job runs in the GitHub
 #      environment `release`: it starts by itself after that environment's 10-minute wait;
-#   3. create the GitHub release with nineteen archives (dsd2pcm-<v>-<platform> for eight
+#   3. create the GitHub release, in the end with nineteen archives (dsd2pcm-<v>-<platform> for eight
 #      platforms, libdsd2pcm-<v>-<platform> for nine, the source, dsd2pcm-<v>-src made
 #      with git archive, and the C library's source, libdsd2pcm-<v>-src made by
 #      .github/scripts/make-capi-src.sh), a .sha256 file for each,
-#      SHA256SUMS and a build provenance attestation (Sigstore) for each archive.
+#      SHA256SUMS and a build provenance attestation (Sigstore) for each archive. The macOS and
+#      the Linux aarch64 files come after the others, each when they are ready; nothing waits for them.
 # Any other run (a manual run) is a dry run:
 # the same builds and checks, and `cargo publish --dry-run`, with nothing published.
 # The steps that need a person are in docs/release.md.
@@ -28,9 +29,9 @@ on:
   workflow_dispatch:
     inputs:
       part:
-        description: "all: the whole release (a dry run on a branch). arm: only the Linux aarch64 files, to deliver or repeat them for the release of the tag this run is made from"
+        description: "all: the whole release (on a branch a dry run, without macOS). arm, macos: only the Linux aarch64 or the macOS files, to deliver or repeat them for the release of the tag this run is made from (on a branch a dry run)"
         type: choice
-        options: [all, arm]
+        options: [all, arm, macos]
         default: all
       arm_fail:
         description: "Dry run on a branch only: make the Linux aarch64 jobs fail on purpose, to show that the rest does not wait for them"
@@ -79,7 +80,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-preflight.sh
       - name: The crates package and verify (cargo publish --dry-run)
-        if: ${{ inputs.part != 'arm' }}
+        if: ${{ inputs.part != 'arm' && inputs.part != 'macos' }}
         run: .github/scripts/publish-crates.sh --dry-run
 
   # Linux binaries linked against glibc 2.17's symbols, so that they run on RHEL 7 era systems
@@ -98,7 +99,7 @@ jobs:
   linux:
     name: binary (${{ matrix.name }})
     needs: preflight
-    if: ${{ inputs.part != 'arm' }}
+    if: ${{ inputs.part != 'arm' && inputs.part != 'macos' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -148,6 +149,7 @@ jobs:
   # platforms does not wait for it, whatever its result, and its files follow in the same release
   # (check-arm, release-arm below). A manual run with part `arm` on the tag builds only these.
   linux-arm:
+    if: ${{ inputs.part != 'macos' }}
     name: binary (${{ matrix.name }})
     needs: preflight
     runs-on: ${{ matrix.runner }}
@@ -205,7 +207,7 @@ jobs:
   # (environment `release` on a tag: one wait, one notarisation), "macos-check" unpacks
   # the archives on a clean runner of each architecture and checks them.
   macos:
-    if: ${{ inputs.part != 'arm' }}
+    if: ${{ inputs.part == 'macos' || github.ref_type == 'tag' && inputs.part != 'arm' }}
     name: binary (${{ matrix.name }})
     needs: preflight
     runs-on: ${{ matrix.runner }}
@@ -287,7 +289,7 @@ jobs:
   # files are deleted in the next step whatever happens. This job builds nothing: it runs
   # codesign, notarytool and the packing script from the checked-out tag.
   macos-sign:
-    if: ${{ inputs.part != 'arm' }}
+    if: ${{ inputs.part == 'macos' || github.ref_type == 'tag' && inputs.part != 'arm' }}
     name: sign and notarise (macos)
     needs: [preflight, macos]
     # Signing does not depend on the machine's processor: codesign and notarytool handle an arm64
@@ -446,7 +448,7 @@ jobs:
           retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: bin-aarch64-macos
+          name: mac-aarch64-macos  # not bin-*, which the first release step takes
           # dist/<name>/ only: the artifact keeps paths relative to it.
           path: |
             dist/aarch64-macos/*.tar.gz
@@ -455,7 +457,7 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: bin-x86_64-macos
+          name: mac-x86_64-macos
           path: |
             dist/x86_64-macos/*.tar.gz
             dist/x86_64-macos/*.sha256
@@ -467,7 +469,7 @@ jobs:
   # notarised; then the tool converts the test file and the C library builds and runs a C
   # program.
   macos-check:
-    if: ${{ inputs.part != 'arm' }}
+    if: ${{ inputs.part == 'macos' || github.ref_type == 'tag' && inputs.part != 'arm' }}
     name: check (${{ matrix.name }})
     needs: [preflight, macos-sign]
     runs-on: ${{ matrix.runner }}
@@ -489,7 +491,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: bin-${{ matrix.name }}
+          name: mac-${{ matrix.name }}
           path: dist
       - name: Unpack
         run: |
@@ -528,7 +530,7 @@ jobs:
           .github/scripts/check-capi-archive.sh "$RUNNER_TEMP/check/$CPKG"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: bin-${{ matrix.name }}-smoke
+          name: mac-${{ matrix.name }}-smoke
           path: smoke/
           if-no-files-found: error
           retention-days: 7
@@ -536,7 +538,7 @@ jobs:
   # Windows x86_64, with the C runtime linked in (no Visual C++ redistributable needed),
   # packed as a zip.
   windows:
-    if: ${{ inputs.part != 'arm' }}
+    if: ${{ inputs.part != 'arm' && inputs.part != 'macos' }}
     name: binary (x86_64-windows)
     needs: preflight
     runs-on: windows-2025
@@ -638,7 +640,7 @@ jobs:
   # tool is built and tested here but not published (the MSVC one is). Rust's toolchain for
   # this host; gcc, binutils and pkgconf from MSYS2.
   windows-gnu:
-    if: ${{ inputs.part != 'arm' }}
+    if: ${{ inputs.part != 'arm' && inputs.part != 'macos' }}
     name: binary (x86_64-windows-gnu)
     needs: preflight
     runs-on: windows-2025
@@ -740,7 +742,7 @@ jobs:
   # same bytes a second time, the expected files, an offline build in a network namespace
   # of its own, the example run against it).
   source:
-    if: ${{ inputs.part != 'arm' }}
+    if: ${{ inputs.part != 'arm' && inputs.part != 'macos' }}
     name: source archive
     needs: preflight
     runs-on: ubuntu-24.04
@@ -800,10 +802,10 @@ jobs:
 
   # Every platform's binary made the same bytes from the test file, and every archive matches
   # its .sha256. On a dry run, the list of what a tag would publish. This is the first release
-  # step: fifteen archives, without the Linux aarch64 ones (check-arm checks those).
+  # step: eleven archives, without the Linux aarch64 and the macOS ones (check-arm and check-macos).
   check:
     name: same output everywhere
-    needs: [preflight, linux, macos-check, windows, windows-gnu, source]
+    needs: [preflight, linux, windows, windows-gnu, source]
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
@@ -818,20 +820,21 @@ jobs:
           cd dist
           sha256sum -c ./*.tar.gz.sha256 ./*.zip.sha256
           ls -l
-          # No Linux aarch64 file in this step, however it came here.
+          # No Linux aarch64 and no macOS file in this step, however it came here.
           ! compgen -G './*aarch64-linux*' > /dev/null || { echo "::error::a Linux aarch64 file is in the first release step"; exit 1; }
+          ! compgen -G './*-macos*' > /dev/null || { echo "::error::a macOS file is in the first release step"; exit 1; }
           tr -d '\r' < <(cat smoke-*.sha256) | tee /dev/stderr | awk '{print $1}' | sort -u > hashes
           n=$(wc -l < hashes)
           [[ "$n" -eq 1 ]] || { echo "::error::the platforms' binaries converted the test file to $n different outputs"; exit 1; }
           smokes=$(find . -maxdepth 1 -name 'smoke-*.sha256' | wc -l)
-          [[ "$smokes" -eq 7 ]] || { echo "::error::expected seven platforms' outputs, found $smokes"; exit 1; }
+          [[ "$smokes" -eq 5 ]] || { echo "::error::expected five platforms' outputs, found $smokes"; exit 1; }
           tools=$(find . -maxdepth 1 \( -name 'dsd2pcm-*.tar.gz' -o -name 'dsd2pcm-*.zip' \) ! -name '*-src.tar.gz' | wc -l)
-          [[ "$tools" -eq 6 ]] || { echo "::error::expected six archives of the tool, found $tools"; exit 1; }
+          [[ "$tools" -eq 4 ]] || { echo "::error::expected four archives of the tool, found $tools"; exit 1; }
           [[ -f "dsd2pcm-${VERSION}-src.tar.gz" ]] || { echo "::error::no source archive"; exit 1; }
           [[ -f "libdsd2pcm-${VERSION}-src.tar.gz" ]] || { echo "::error::no source archive of the C library"; exit 1; }
           clibs=$(find . -maxdepth 1 \( -name 'libdsd2pcm-*.tar.gz' -o -name 'libdsd2pcm-*.zip' \) ! -name '*-src.tar.gz' | wc -l)
-          [[ "$clibs" -eq 7 ]] || { echo "::error::expected seven archives of the C library, found $clibs"; exit 1; }
-          echo "all seven binaries: the same output"
+          [[ "$clibs" -eq 5 ]] || { echo "::error::expected five archives of the C library, found $clibs"; exit 1; }
+          echo "all five binaries: the same output"
       - name: What a tag would publish
         if: github.ref_type != 'tag'
         run: |
@@ -843,7 +846,7 @@ jobs:
             (cd dist && ls -1 ./*.tar.gz ./*.zip ./*.sha256 | grep -v smoke- | sed 's|^\./|- |')
             echo "- SHA256SUMS, and an attestation (.intoto.jsonl) per archive"
             echo
-            echo "The Linux aarch64 files follow in a second step (check-arm, release-arm)."
+            echo "The Linux aarch64 files (check-arm, release-arm) and the macOS files (check-macos, release-macos) follow in steps of their own."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Publishing to crates.io, on a tag only, in the environment `release` (10-minute wait, no
@@ -1078,10 +1081,10 @@ jobs:
     # without the wait they have: in that case the job runs in the environment `release`
     # (10-minute wait) too. In the run of the tag those two jobs have waited already.
     environment: ${{ inputs.part == 'arm' && 'release' || '' }}
-    # One writer of SHA256SUMS and the notes per tag: this job of a tag run and a manual `arm`
-    # run for the same tag wait for each other.
+    # One writer of SHA256SUMS and the notes per tag: this job, `release-macos` and a manual run of
+    # either for the same tag wait for each other.
     concurrency:
-      group: release-arm-${{ github.ref_name }}
+      group: release-late-files-${{ github.ref_name }}
       cancel-in-progress: false
     permissions:
       contents: write      # add files to the release and edit its notes
@@ -1187,3 +1190,135 @@ jobs:
             "🤖 AI agent (Claude Code) · dsd2pcm release")
           gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body" --label "release follow-up" \
             || gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+
+  # The macOS files, a release step of their own since 0.3.4: GitHub is often short of Apple
+  # silicon machines, and nothing above waits for them. Built, signed, notarised and checked in the
+  # run of the tag; here, as in check-arm: their checksums, exactly these files, and the same output from
+  # the test file as the x86_64 Linux tool of the first step.
+  check-macos:
+    name: same output (macos)
+    needs: [preflight, macos-check, linux]
+    if: ${{ !cancelled() && needs.macos-check.result == 'success' }}
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: mac-*
+          path: dist
+          merge-multiple: true
+      # The reference, as in check-arm.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: needs.linux.result == 'success'
+        with:
+          name: bin-x86_64-linux
+          path: ref
+      - name: The released x86_64 tool, the reference
+        if: needs.linux.result != 'success' && github.ref_type == 'tag'
+        run: |
+          pkg="dsd2pcm-$VERSION-x86_64-linux"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D ref -p "$pkg.tar.gz" -p "$pkg.tar.gz.sha256"
+          gh attestation verify "ref/$pkg.tar.gz" -R "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "refs/tags/$TAG" --deny-self-hosted-runners
+      - name: Checksums, the exact list of files and identical output (.github/scripts/late-files.sh)
+        run: .github/scripts/late-files.sh check macos dist ref
+      - name: What this step would publish
+        if: github.ref_type != 'tag'
+        run: |
+          {
+            echo "### Dry run: nothing published"
+            echo
+            echo "Release assets the macOS step would add:"
+            echo
+            (cd dist && ls -1 ./*.tar.gz ./*.sha256 | sed 's|^\./|- |')
+            echo "- an attestation (.intoto.jsonl) per archive, and SHA256SUMS with their sums added"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Adds the macOS files to the release of the tag, as release-arm does for its files: after
+  # `release` made it, or alone in a manual run with part `macos` from the tag.
+  release-macos:
+    name: GitHub release (macos)
+    needs: [preflight, release, check-macos]
+    if: >-
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.check-macos.result == 'success'
+      && (needs.release.result == 'success' || inputs.part == 'macos') }}
+    runs-on: ubuntu-24.04
+    # As in release-arm: a manual run waits in the environment `release`.
+    environment: ${{ inputs.part == 'macos' && 'release' || '' }}
+    concurrency:
+      group: release-late-files-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: write      # add files to the release and edit its notes
+      id-token: write      # sign the provenance attestation (Sigstore, the workflow's OIDC token)
+      attestations: write  # store the attestation with the repository
+      issues: write        # close the issue that says the files are late
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: mac-*
+          path: dist
+          merge-multiple: true
+      - name: The release takes new files
+        run: |
+          immutable=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.immutable // false')
+          if [[ "$immutable" == true ]]; then
+            echo "::error::the release $TAG is immutable: files cannot be added to it (docs/release.md, Files that come later)"; exit 1
+          fi
+          cd dist
+          rm -f smoke-*.sha256
+          sha256sum -c ./*.tar.gz.sha256
+          ls -l
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
+      - name: Provenance bundles
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          for f in dist/*.tar.gz; do
+            cp "$BUNDLE" "$f.intoto.jsonl"
+            gh attestation verify "$f" --bundle "$f.intoto.jsonl" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          done
+      - name: Add the files, their sums and the notes; close the issue (.github/scripts/late-files.sh)
+        run: .github/scripts/late-files.sh publish macos dist
+
+  # As arm-issue: when the release is out and the macOS files are not, one open issue says so. A
+  # job that GitHub gave up for lack of a machine counts too.
+  macos-issue:
+    name: issue for late macOS files
+    needs: [preflight, release, release-macos]
+    if: >-
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.release.result == 'success'
+      && needs.release-macos.result != 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open the issue, once
+        run: .github/scripts/late-files.sh issue macos

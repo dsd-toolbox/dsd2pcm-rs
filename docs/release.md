@@ -86,9 +86,9 @@ files, a `Cargo.lock` of the two crates only, `cargo build --offline --locked --
 dsd2pcm-capi` with an empty `CARGO_HOME` and no network, and `examples/minimal.c` run
 against the result. Every archive has a `.sha256` file and a
 build provenance attestation (`.intoto.jsonl`, also stored with GitHub). `SHA256SUMS` lists every archive:
-58 files in all (19 archives, 19 `.sha256`, 19 `.intoto.jsonl`, `SHA256SUMS`): 46 of them in
-the first step (15 archives) and 12 more in the second (4 archives, with `SHA256SUMS` replaced by
-the full list).
+58 files in all (19 archives, 19 `.sha256`, 19 `.intoto.jsonl`, `SHA256SUMS`): 34 of them in
+the first step (11 archives), 12 more with the Linux aarch64 files and 12 with the macOS files (4 archives
+each, with `SHA256SUMS` replaced by the full list).
 
 ## How the workflow runs
 
@@ -137,18 +137,18 @@ the full list).
    the smoke tests. Bare Mach-O files cannot be stapled: macOS looks the ticket up online.
    A tag without the signing secrets fails here, before anything is published; a dry run
    signs without a certificate (ad hoc) and does not notarise.
-3. **same output everywhere**: the fifteen archives of the first step (with the two source
-   archives, job `source archive`) are there and match their `.sha256`, and all seven binaries
+3. **same output everywhere**: the eleven archives of the first step (with the two source
+   archives, job `source archive`) are there and match their `.sha256`, and all five binaries
    made byte-identical output from the test file. The `binary (aarch64-linux)` and
-   `binary (aarch64-linux-musl)` jobs run beside it and nothing here waits for them; see
-   step 6.
+   `binary (aarch64-linux-musl)` jobs and the macOS jobs run beside it and nothing here waits for them; see
+   steps 6 and 7.
 4. **publish to crates.io** (tag only): in the GitHub environment `release`, so it starts by
    itself 10 minutes after the checks are green. Nobody approves it: to stop a release,
    cancel the run before then. Trusted publishing: the job's OIDC token is exchanged for
    a crates.io token valid for 30 minutes and revoked when the job ends. No crates.io token
    is stored in the repository.
 5. **GitHub release** (tag only, after the crates): checksums, attestation, release, without
-   the Linux aarch64 files. The workflow's own notes end with the block "Tested before release",
+   the Linux aarch64 and the macOS files. The workflow's own notes end with the block "Tested before release",
    which `.github/scripts/tested-before-release.sh` counts from the job records of the released
    commit, in a job of its own that can only read. A figure that cannot be read is left out, and the release never fails for it. What the
    block names as not covered is `NOT_COVERED` in `release.yml`: change it with the
@@ -159,8 +159,13 @@ the full list).
    their own attestations, their lines in `SHA256SUMS` and the notes' line "the Linux aarch64
    files follow" replaced by their names. If they do not pass, `issue for late aarch64 files`
    opens one issue (label `release follow-up`, when the repository has it) that stays open until they are out.
+7. **macOS** (tag only, a step of its own since 0.3.4, because GitHub is often short of Apple silicon
+   machines): the same for the four macOS archives, in `same output (macos)`, `GitHub release (macos)`
+   and `issue for late macOS files` (`.github/scripts/late-files.sh`). A job that GitHub gave up for lack of a machine
+   is repeated with "Re-run failed jobs"; the files are then added by themselves.
 
-A manual run (Actions, release, "Run workflow") is a dry run: steps 1 to 3, nothing published.
+A manual run (Actions, release, "Run workflow") is a dry run: steps 1 to 3 without macOS, nothing published. With `part`: `macos` it runs the
+macOS jobs alone.
 
 Permissions: every workflow reads only (`contents: read`). Only `sign and notarise
 (macos)` sees the six `MACOS_*` secrets, and only in its signing step. The crates job adds
@@ -336,6 +341,9 @@ manual run is in the environment `release`: it starts after the 10-minute wait, 
 A dry run (Actions, release, on a branch) can show this: tick `arm_fail` and the aarch64 jobs
 fail on purpose while the rest completes; a second run with `part` `arm` then checks the aarch64
 files.
+
+The macOS files work the same way: `part`: `macos`, and the issue "Release vX.Y.Z: the macOS files are
+not yet published".
 
 GitHub's immutable releases would stop this: files cannot be added to a published release that
 is immutable, and the second step fails with a message saying so, before it changes anything.

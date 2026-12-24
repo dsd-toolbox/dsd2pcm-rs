@@ -6,7 +6,9 @@
 #
 #   main   the whole notes of the first release step. The Linux aarch64 files are not named as
 #          files: one block between the markers PENDING_BEGIN and PENDING_END says they follow.
+#          A second block, MACOS_BEGIN to MACOS_END, says the same of the macOS files.
 #   arm    what replaces that block when the aarch64 files are on the release: their names.
+#   macos  the same for the macOS files.
 #
 # The markers are HTML comments, invisible on GitHub; `release-notes.sh replace NOTES` (the
 # notes of the release on stdin, the arm block from `arm` in the file NOTES) puts the block in
@@ -15,6 +17,8 @@ set -euo pipefail
 
 begin='<!-- aarch64-pending -->'
 end='<!-- /aarch64-pending -->'
+macos_begin='<!-- macos-pending -->'
+macos_end='<!-- /macos-pending -->'
 mode=${1:-}
 v=${VERSION:-}
 
@@ -28,9 +32,11 @@ dsd2pcm $v: the crates [dsd2pcm](https://crates.io/crates/dsd2pcm/$v) and [dsd2p
 - \`dsd2pcm-$v-x86_64-linux.tar.gz\`: Linux x86_64, glibc 2.17 or later.
 - \`dsd2pcm-$v-i686-linux.tar.gz\`: Linux 32-bit x86 (Pentium 4 and later), glibc 2.17 or later.
 - \`dsd2pcm-$v-x86_64-linux-musl.tar.gz\`: Linux x86_64, statically linked (musl): any Linux, Alpine included.
-- \`dsd2pcm-$v-aarch64-macos.tar.gz\`: macOS 11 or later on Apple silicon. Signed with a Developer ID and notarised by Apple (the tool and the C library's \`libdsd2pcm.1.dylib\`).
-- \`dsd2pcm-$v-x86_64-macos.tar.gz\`: macOS 11 or later on Intel. Signed and notarised the same way.
 - \`dsd2pcm-$v-x86_64-windows.zip\`: Windows 10 or later, x86_64 (tested on Windows Server 2025). Not code-signed.
+
+$macos_begin
+The macOS files (Apple silicon and Intel; the tool and the C library) follow in this release, for the same version, built from the same commit and checked the same way. This notice goes away when they are out.
+$macos_end
 
 $begin
 The Linux aarch64 files (64-bit ARM; the tool and the C library, glibc and musl) follow in this release, for the same version, built from the same commit and checked the same way. This notice goes away when they are out.
@@ -57,8 +63,23 @@ Linux aarch64 (64-bit ARM), added after the other files, for the same version an
 - \`libdsd2pcm-$v-aarch64-linux.tar.gz\`, \`libdsd2pcm-$v-aarch64-linux-musl.tar.gz\`: the C library, glibc 2.17 or later, and musl 1.2.3 or later.
 EOF
     ;;
+  macos)
+    : "${VERSION:?}"
+    cat <<EOF
+macOS, added after the other files, for the same version and from the same commit:
+
+- \`dsd2pcm-$v-aarch64-macos.tar.gz\`: macOS 11 or later on Apple silicon. Signed with a Developer ID and notarised by Apple (the tool and the C library's \`libdsd2pcm.1.dylib\`).
+- \`dsd2pcm-$v-x86_64-macos.tar.gz\`: macOS 11 or later on Intel. Signed and notarised the same way.
+- \`libdsd2pcm-$v-aarch64-macos.tar.gz\`, \`libdsd2pcm-$v-x86_64-macos.tar.gz\`: the C library for both.
+EOF
+    ;;
   replace)
-    notes=${2:?the file with the arm block}
+    notes=${2:?the file with the block}
+    case "${3:-arm}" in
+      arm) ;;
+      macos) begin=$macos_begin end=$macos_end ;;
+      *) echo "release-notes.sh: replace NOTES [arm|macos]" >&2; exit 2 ;;
+    esac
     python3 -I -c '
 import sys
 begin, end, armfile = sys.argv[1:4]
@@ -66,12 +87,12 @@ text = sys.stdin.read()
 i = text.find(begin)
 j = text.find(end)
 if i < 0 or j < i:
-    sys.exit("release-notes.sh: the aarch64 markers are not in the notes")
+    sys.exit("release-notes.sh: the markers are not in the notes")
 sys.stdout.write(text[:i] + open(armfile).read().rstrip("\n") + text[j + len(end):])
 ' "$begin" "$end" "$notes"
     ;;
   *)
-    echo "usage: release-notes.sh main|arm|replace FILE" >&2
+    echo "usage: release-notes.sh main|arm|macos|replace FILE [arm|macos]" >&2
     exit 2
     ;;
 esac
