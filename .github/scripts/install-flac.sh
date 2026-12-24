@@ -6,8 +6,7 @@
 set -euo pipefail
 case "$(uname -s)" in
 Linux)
-    sudo apt-get update -q >&2
-    sudo apt-get install -y -q --no-install-recommends flac >&2
+    "$(dirname "$0")/apt-install.sh" flac >&2
     flac --version
     ;;
 Darwin)
