@@ -184,7 +184,10 @@ a normal conversion, apart from the filter's ramp-in around each gap. With the l
 the options, the output size and the output path before writing. They refuse an output that
 is the input (by path, symbolic link or, on Unix, hard link), a directory or a path ending
 in a separator, an existing device, FIFO or socket, an existing file that is not writable,
-and a directory that cannot be written. The WAV goes to a temporary file
+a directory that cannot be written, and an existing DSF or DFF file, recognised by its first
+four bytes whatever its name. The tool also refuses every output name that ends in `.dsf` or
+`.dff` (any case), with and without `--format`; the library and the C library do not judge the
+name of a new file. The WAV goes to a temporary file
 `.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's directory, which is renamed over the output only on
 success and given the permissions of the file it replaces (not its owner, ACLs or extended
 attributes). On any error or cancel an existing output is left as it was and no partial

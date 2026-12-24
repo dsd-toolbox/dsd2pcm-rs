@@ -9,6 +9,11 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The command-line tool could replace an original recording.** `dsd2pcm --format wav *.dsf`, or the same with `--format flac`, in a folder with exactly two files took the second file as the output, replaced it with a WAV or FLAC file and reported success. Every release up to 0.3.4 that has `--format` is affected. Releases before 0.3.4 did the same without `--format` (`dsd2pcm *.dsf`), which 0.3.4 already refuses. An output name that ends in `.dsf` or `.dff` (any case) is now always refused with exit status 2, before anything is written.
+- An existing DSF or DFF file is never replaced, whatever its name: its first four bytes are checked before converting. This holds for the command-line tool (exit status 1), for `convert_file`, `convert_file_with`, `convert_file_to` and `create_flac_file` in Rust (`Error::InvalidArgument`), and for `dsd2pcm_convert_file` in C (`DSD2PCM_E_INVALID_ARGUMENT`). An existing output that cannot be read is refused as well.
+
 ## 0.3.4 - 2026-12-24
 
 **For programs that use the C library or `convert_file_to`:** a FLAC file made from a DSF file with tags now has them too, also when the program was built against an older header. The bytes of such a file differ from those of 0.3.3, the audio does not. `no_tags` switches it off.

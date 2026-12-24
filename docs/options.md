@@ -15,7 +15,9 @@ dsd2pcm [--format wav|flac] [--bits 24] [--compression 0-8] [--rate 88200|176400
 `IN` is a DSF or DFF file (DSD64, DSD128 or DSD256: DSD128 and DSD256 convert with the precise filter at every `--cutoff`; DSD512, DSD1024 and DSD of the 48 kHz family are refused); `OUT` is the file to write, 24-bit PCM: a WAV, or a
 FLAC file when its name ends in `.flac` ([FLAC output](user-guide.md#flac-output)). An existing
 `OUT` is replaced only when the conversion succeeds, and never with `-n`
-([output files](user-guide.md#output-files-and-interruptions)). Options and file names may
+([output files](user-guide.md#output-files-and-interruptions)). An `OUT` that ends in `.dsf` or
+`.dff` (any case) is refused with exit status 2, also with `--format`, and an existing DSF or DFF
+file under any other name with exit status 1: a recording is never replaced. Options and file names may
 come in any order. `--option=value` is accepted. An argument that starts with `-` is an
 option (including one that is not valid UTF-8, which is reported as an unknown option); `--`
 ends the options, so
@@ -35,7 +37,7 @@ library; the library `dsd2pcm` remains at Rust 1.83.
 | `--filter` | `precise`, `fast`, `pysacd` | `precise` | `precise`: at least 150 dB of stopband for DSD64 input, every rate and cutoff (for DSD128 and DSD256 input, which only `precise` converts, the composite figures have not been measured); `default` is accepted for it. `fast`: scarletbook-pcm 0.7.0's filter, byte-identical with it, lower quality (about 110 dB of stopband) at about 0.55 times precise's CPU time ([performance](performance.md#precise-against-fast-by-rate-and-cutoff)); the default up to 0.1.2. `pysacd`: pysacd's filter and dithered quantiser computed in `f64`, 88.2 and 176.4 kHz only, standard cutoff only. |
 | `--single-thread` | | all cores | Convert on the calling thread only. Not with `--threads` (a usage error, exit status 2). |
 | `--threads` | 1 to 256 | all cores | Convert on at most N threads, the calling one included (`Threads::Count` in Rust, `threads` in C). `1` is `--single-thread`; 0, a count above 256 or anything else is a usage error, and so is giving `--threads` and `--single-thread` together. The output bytes are the same with any count. |
-| `--format` | `wav`, `flac` | by the name of `OUT`: `flac` if it ends in `.flac` (any case), else `wav`. The ending of another audio format, such as `.mp3`, is refused (exit status 2) unless this option is given; any other ending gets a WAV file and a note on standard error | The output file format. The release archives write both from 0.3.3 on. In a build without the feature `flac-encode`, `--format flac` and a `.flac` name are a usage error (exit status 2). `--format wav` writes a WAV whatever the name. |
+| `--format` | `wav`, `flac` | by the name of `OUT`: `flac` if it ends in `.flac` (any case), else `wav`. The ending of another audio format, such as `.mp3`, is refused (exit status 2) unless this option is given; any other ending gets a WAV file and a note on standard error | The output file format. The release archives write both from 0.3.3 on. In a build without the feature `flac-encode`, `--format flac` and a `.flac` name are a usage error (exit status 2). `--format wav` writes a WAV whatever the name, except one that ends in `.dsf` or `.dff`. |
 | `--bits` | `24` | `24` | The sample size. 24 is the only one the converter writes; `--bits 16` is refused. |
 | `--compression` | 0 to 8 | `8` | FLAC compression level, on the scale of the `flac` tool. This encoder has three steps: 0 to 2, 3 to 5 and 6 to 8. The highest makes the smallest files and costs little time. At 352.8 kHz the files are up to 13 % larger than those of `flac -8`, which searches longer ([measured](performance.md#flac-writer-against-the-flac-tool)); at the other rates the difference is 4 % or less. Refused with a WAV output. The audio is the same at every level; only size and speed change. |
 | `--no-tags` | | off | FLAC output without the title, artist, cover and other tags of the DSF file ([below](#tags-in-flac-files)). |
@@ -83,7 +85,7 @@ Left out: length, size and type of the source file, and with `--gain` the Replay
 |---|---|
 | 0 | Converted, or `--help` or `--version`. |
 | 1 | The conversion failed or the options do not fit together; the message names the reason. |
-| 2 | Usage error: an unknown option, a missing value, an option value that is not UTF-8, a missing file name, more than two file names, or an output name with the ending of an audio format the tool does not write. |
+| 2 | Usage error: an unknown option, a missing value, an option value that is not UTF-8, a missing file name, more than two file names, an output name that ends in `.dsf` or `.dff`, or, without `--format`, one with the ending of another audio format the tool does not write. |
 | 3 | Converted in salvage mode, but the input was damaged: the output is written and the gaps are listed on standard error. |
 | 130 | Interrupted by SIGINT (Ctrl-C). |
 | 143 | Interrupted by SIGTERM. |

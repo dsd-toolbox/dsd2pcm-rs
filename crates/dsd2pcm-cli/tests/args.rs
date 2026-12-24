@@ -202,6 +202,53 @@ fn the_ending_picks_the_format() {
     }
 }
 
+/// `dsd2pcm --format wav *.dsf` in a folder with two files: the second recording is never the
+/// output, with and without `--format`, in any case of the ending. Up to 0.3.4 `--format`
+/// replaced it and reported success.
+#[test]
+fn a_source_file_name_is_never_the_output() {
+    let (_t, d) = dir("two-sources");
+    for name in ["01.dsf", "02.dsf", "03.DSF", "04.dff", "05.Dff"] {
+        small_dsf(&d.join(name));
+    }
+    let original = std::fs::read(d.join("01.dsf")).unwrap();
+    let options = [
+        &["--format", "wav"][..],
+        &["--format", "flac"],
+        &[],
+        &["-n", "--format", "wav"],
+    ];
+    for opts in options {
+        for name in ["02.dsf", "03.DSF", "04.dff", "05.Dff", "new.dsf"] {
+            let o = run(&d, &os(&[opts, &["01.dsf", name]].concat()));
+            let e = stderr(&o);
+            assert_eq!(o.status.code(), Some(2), "{opts:?} {name}: {e}");
+            assert!(e.contains(&format!("{name:?}")), "{e}");
+            assert!(e.contains("source file"), "{e}");
+        }
+    }
+    for name in ["01.dsf", "02.dsf", "03.DSF", "04.dff", "05.Dff"] {
+        assert_eq!(std::fs::read(d.join(name)).unwrap(), original, "{name}");
+    }
+    assert_eq!(std::fs::read_dir(&d).unwrap().count(), 5);
+}
+
+/// A recording under another name is not replaced either: the first bytes decide.
+#[test]
+fn a_dsd_file_under_another_name_is_not_replaced() {
+    let (_t, d) = dir("renamed-source");
+    small_dsf(&d.join("a.dsf"));
+    small_dsf(&d.join("b.wav"));
+    let original = std::fs::read(d.join("b.wav")).unwrap();
+    for opts in [&[][..], &["--format", "wav"]] {
+        let o = run(&d, &os(&[opts, &["a.dsf", "b.wav"]].concat()));
+        let e = stderr(&o);
+        assert_eq!(o.status.code(), Some(1), "{opts:?}: {e}");
+        assert!(e.contains("\"b.wav\"") && e.contains("DSD file"), "{e}");
+        assert_eq!(std::fs::read(d.join("b.wav")).unwrap(), original);
+    }
+}
+
 /// Every message about a file names it.
 #[test]
 fn file_errors_name_the_file() {

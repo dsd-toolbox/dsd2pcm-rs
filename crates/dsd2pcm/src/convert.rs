@@ -323,8 +323,10 @@ pub fn convert_file(input: &Path, output: &Path, opts: &PcmOptions) -> Result<Re
 ///
 /// Before anything is written, the input, its rate and channels, the options and the output
 /// size are checked, and so is `output`: a directory (or a path ending in a separator), a
-/// device, FIFO or socket, an existing file that is not writable, and the input file itself
-/// (by path, symbolic link or hard link) are refused. The WAV is then written to a new
+/// device, FIFO or socket, an existing file that is not writable, the input file itself
+/// (by path, symbolic link or hard link), and an existing DSF or DFF file (by its first four
+/// bytes, whatever its name) are refused. The name alone is not judged: a new file may have
+/// any name. The WAV is then written to a new
 /// temporary file `.dsd2pcm-XXXXXX.tmp` in `output`'s directory (created exclusively;
 /// creating it also checks that the directory is writable), synced, given the permissions
 /// of the file it replaces, and renamed over `output` only when the conversion succeeds; the
@@ -378,13 +380,15 @@ pub fn convert_file_to(
     let info = r.info();
     let mult = input_mult(info.sample_rate)?;
     check_options_in(opts, mult)?;
-    let replaced = check_output(output, out_opts.no_clobber)?;
-    if same_file(input, output) {
+    // Before `check_output`, which would call the input only "a DSD file"; with `no_clobber`
+    // that function refuses the input like anything else that exists.
+    if !out_opts.no_clobber && same_file(input, output) {
         return Err(Error::invalid(
             ArgumentKind::Output,
             "output is the input file",
         ));
     }
+    let replaced = check_output(output, out_opts.no_clobber)?;
     if out_opts.format == OutputFormat::Flac {
         #[cfg(not(feature = "flac-encode"))]
         return Err(Error::unsupported(
@@ -475,7 +479,8 @@ fn exists_error() -> Error {
 
 /// Checks the output path before converting. Returns the permissions of the regular file it
 /// would replace, or `None` when there is none (or it is a symbolic link, which is replaced).
-/// With `no_clobber`, anything at the path is refused.
+/// With `no_clobber`, anything at the path is refused; without it a DSD file is, whatever its
+/// name: it is a recording, never an earlier output of this library.
 pub(crate) fn check_output(
     output: &Path,
     no_clobber: bool,
@@ -523,7 +528,30 @@ pub(crate) fn check_output(
             format!("the existing output is not writable: {e}"),
         )));
     }
+    match is_dsd_file(output) {
+        Ok(false) => {}
+        Ok(true) => {
+            return Err(Error::invalid(
+                ArgumentKind::Output,
+                "the existing output is a DSD file (DSF or DFF); refusing to replace a recording",
+            ))
+        }
+        Err(e) => {
+            return Err(Error::Io(std::io::Error::new(
+                e.kind(),
+                format!("cannot read the existing output to see whether it is a DSD file: {e}"),
+            )))
+        }
+    }
     Ok(Some(meta.permissions()))
+}
+
+/// Whether the file starts as a DSF or DFF file does (the first four bytes, as in
+/// [`open_input_with`]). A shorter file is not one.
+fn is_dsd_file(path: &Path) -> std::io::Result<bool> {
+    let mut magic = Vec::with_capacity(4);
+    File::open(path)?.take(4).read_to_end(&mut magic)?;
+    Ok(matches!(magic.as_slice(), b"DSD " | b"FRM8"))
 }
 
 /// A new temporary file `.dsd2pcm-XXXXXX.tmp` in `target`'s directory (created exclusively

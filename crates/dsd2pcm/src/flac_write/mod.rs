@@ -331,7 +331,8 @@ impl<W: Write + Seek> FlacWriter<W> {
 
 /// Writes a FLAC file the way `convert_file` writes a WAV: `fill` writes into a temporary
 /// file in `output`'s directory, which is renamed to `output` after a clean `finish`, so a
-/// failure or a cancellation leaves no partial file and an existing output as it was. With
+/// failure or a cancellation leaves no partial file and an existing output as it was. An
+/// existing DSF or DFF file (by its first four bytes) is refused, never replaced. With
 /// `no_clobber` an existing output (any file type, a dangling link included) is refused
 /// with an `AlreadyExists` error, also when it appears while writing.
 pub fn create_flac_file<F>(
