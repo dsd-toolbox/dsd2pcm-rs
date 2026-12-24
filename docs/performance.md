@@ -280,6 +280,7 @@ same at every SIMD level, as for `fast`.
 to 24-bit WAV at each rate, encodes that WAV with both at levels 0, 5 and 8, and checks that
 both files hold the same audio MD5. It needs `flac` on the PATH, and `cmake` to build:
 
+<!-- docs-run: skip="a benchmark that needs an idle machine and a DSF file of your own; its result is a speed, not a pass or fail" -->
 ```sh
 cargo run --release --features flac-encode --example flac_encode -- FILE.dsf
 ```

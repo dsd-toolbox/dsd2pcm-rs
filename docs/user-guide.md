@@ -146,6 +146,7 @@ samples, with K at most `ceil(context_bytes / k) + 1` (`k` input bytes per outpu
 A build with the `flac-encode` feature (off by default; it builds libFLAC and needs `cmake`
 and a C compiler: `cargo install dsd2pcm-cli --features flac-encode`) writes 24-bit FLAC:
 
+<!-- docs-run: checkout=1 image=fedora-net group=flac-output timeout=3600 setup="dnf -y -q --setopt=install_weak_deps=False install gcc gcc-c++ make cmake git-core python3 && .github/scripts/rust-setup.sh 1.100.0 && ~/.cargo/bin/cargo install --locked --path crates/dsd2pcm-cli --features flac-encode --root ~/.local && python3 -I .github/scripts/make-test-dsf.py --music 2 2 '01 - Track.dsf'" expect="Hz -> 176400 Hz" -->
 ```sh
 dsd2pcm "01 - Track.dsf" "01 - Track.flac"                    # the name chooses FLAC
 dsd2pcm --format flac --compression 8 "01 - Track.dsf" out.flac # or say so
