@@ -9,6 +9,18 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+## 0.3.3 - 2026-12-24
+
+### Added
+
+- The released command-line tool and C library write FLAC, on every platform, and so does `cargo install dsd2pcm-cli`: name the output `.flac`, or use `--format flac` (`dsd2pcm_file_options.output_format` in C). The samples are those of the WAV file, bit for bit. Until now this needed a build of your own with the feature `flac-encode`, `cmake` and a C compiler.
+
+### Changed
+
+- FLAC is encoded by `rusty_flac` 0.7.1, in Rust alone, in place of libFLAC. The feature `flac-encode` needs no `cmake` and no C compiler any more, and Rust 1.85; it stays off by default in the library `dsd2pcm`, which supports Rust 1.83. The FLAC bytes differ from those of 0.3.1 and 0.3.2, the decoded samples do not. The same input gives the same FLAC bytes on every platform.
+- The default FLAC compression level is 8, not 5. Measured on six recordings: against the old default the files are 10 % smaller at 176.4 kHz and of the same size (within 0.5 %) at 88.2 and 352.8 kHz. At the same level the files are as small as libFLAC's at 88.2 kHz and, at level 5, at 176.4 kHz; at level 8 they are 4 % larger at 176.4 kHz and 13 % at 352.8 kHz, in a third to a half of the CPU time ([performance](docs/performance.md#flac-writer-against-the-flac-tool)).
+- The C library's crate `dsd2pcm-capi` needs Rust 1.85 to build. Its offline source archive writes FLAC as well.
+
 ## 0.3.2 - 2026-12-24
 
 ### Added

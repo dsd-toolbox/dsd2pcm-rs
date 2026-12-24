@@ -2,12 +2,29 @@
 
 # FLAC output: design note
 
-Written before the code and kept for its reasons. FLAC output is in the library, the C interface and
-the tool since 0.3.1, behind the feature `flac-encode`, which is off by default; the release archives are
-built without it ([user guide](user-guide.md#flac-output)). Tags taken from the DSD file and Ogg FLAC are not done.
+Written before the code and kept for its reasons; the choice in section 1 is history: from 0.3.3 on the encoder
+is `rusty_flac`, not libFLAC ([below](#the-encoder-since-033)). FLAC output is in the library, the C interface and the
+tool ([user guide](user-guide.md#flac-output)); tags taken from the DSD file and Ogg FLAC are not done.
 
 FLAC input exists (`flac` feature, `claxon`, [design.md](design.md#flac-input-flacrs-feature-flac)).
 This note is about writing FLAC: from the library, from `convert_file` and from the tool.
+
+## The encoder since 0.3.3
+
+**Decision of 2026-12-24: `rusty_flac` 0.7.1 (Apache-2.0), pinned exactly, in place of libFLAC.** It is Rust
+alone, so FLAC output needs no `cmake`, no C compiler and no `unsafe` of ours, and it is on in the release
+archives of every platform. libFLAC, as the tool `flac`, stays the judge in the tests.
+
+- **Correct:** `tests/flac_output.rs` compares the FLAC file with the WAV of the same conversion, bit for bit, for
+  every filter, cutoff, rate, channel count and level, down to one sample and none, and with clipping. claxon and
+  libFLAC decode it, and the MD5 in the header is computed again. The release builds run it on every platform, with `flac` required.
+- **The same bytes everywhere:** the encoder takes its mathematical functions from the crate `libm`; a test holds the hash.
+- **What it does not do, and we do:** it writes STREAMINFO only; the Vorbis comments and the block headers are ours.
+- **Size and speed against libFLAC** (six recordings, whole conversion): at level 5 the same size at 88.2 and
+  176.4 kHz and 5 % larger at 352.8 kHz; at level 8, 4 % larger at 176.4 kHz and 13 % at 352.8 kHz, in a third to a half of
+  the CPU time. Its level 8 costs hardly more than its level 5, so 8 is the default. Against libFLAC's
+  default, 5, that gives files 10 % smaller at 176.4 kHz and of the same size (within 0.5 %) at 88.2 and 352.8 kHz.
+- **Library:** the feature stays off by default there, because `rusty_flac` needs Rust 1.85 and the library supports 1.83.
 
 ## 1. Encoder
 
@@ -286,9 +303,9 @@ Not decided here; the order the note's text implies:
 
 ## Where it is tested
 
-The writer and the tool's FLAC option run in CI on x86-64 Linux (every pull request, with the C interface), macOS on Apple silicon and
-Windows x86-64 (GitHub, every push of `main`). Not tested: musl, aarch64 and 32-bit x86 Linux, and Intel macOS. The
-released files are built without the feature, so this matters only to a program that turns `flac-encode` on.
+On x86-64 Linux with every pull request; on macOS (Apple silicon) and Windows with every push of `main`; and natively
+on every platform of the release archives in the release build: Linux x86-64, 64-bit ARM and 32-bit x86 with
+glibc, x86-64 and 64-bit ARM with musl, macOS on Apple silicon and Intel, Windows with MSVC and with MinGW-w64.
 
 ## See also
 
