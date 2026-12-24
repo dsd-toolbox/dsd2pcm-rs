@@ -265,7 +265,10 @@ jobs:
           cp target/release/dsd2pcm target/release/libdsd2pcm.dylib target/release/libdsd2pcm.a "$RUNNER_TEMP/static-libs" unsigned/
           for f in unsigned/dsd2pcm unsigned/libdsd2pcm.dylib; do
             [[ "$(lipo -archs "$f")" == "$ARCH" ]] || { echo "::error::$f is $(lipo -archs "$f"), not $ARCH"; exit 1; }
-            vtool -show-build "$f" | grep -E 'platform|minos' || true
+            # The oldest macOS the file starts on, as the documents promise it.
+            minos=$(vtool -show-build "$f" | awk '$1 == "minos" {print $2}')
+            echo "$f: macOS $minos or later"
+            [[ "$minos" == "$MACOSX_DEPLOYMENT_TARGET" ]] || { echo "::error::$f needs macOS '$minos', not $MACOSX_DEPLOYMENT_TARGET"; exit 1; }
           done
           otool -L unsigned/dsd2pcm
           ls -l unsigned

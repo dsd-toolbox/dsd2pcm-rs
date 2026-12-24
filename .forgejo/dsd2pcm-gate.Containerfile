@@ -4,7 +4,7 @@
 #   podman build -t localhost/lab/ci-dsd2pcm:1 -f .forgejo/dsd2pcm-gate.Containerfile .forgejo
 FROM quay.io/fedora/fedora:44
 RUN dnf -y install --setopt=install_weak_deps=False \
-      rustup clang compiler-rt gcc gcc-c++ make cmake pkgconf-pkg-config openssl-devel \
+      rustup clang compiler-rt gcc gcc-c++ make pkgconf-pkg-config openssl-devel \
       valgrind binutils diffutils git nodejs python3 python3-pip python3-numpy python3-scipy pipx \
       libatomic.x86_64 glibc-devel.i686 libgcc.i686 libatomic.i686 file gawk curl findutils tar gzip xz which ca-certificates \
       procps-ng jq util-linux-core flac \
