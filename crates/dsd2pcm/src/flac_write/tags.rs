@@ -261,23 +261,30 @@ impl Comments {
         self.add(number, n.trim()) && self.add(total, t.trim())
     }
 
-    /// Adds the values of one frame; false as in [`Comments::add`].
+    /// Adds the values of one frame; false as in [`Comments::add`]. A frame has up to 256 values
+    /// and a description of any length, so what does not depend on the value is done once.
     fn frame(&mut self, f: &Frame, year: &Year) -> bool {
-        f.text.iter().all(|v| match f.id.as_str() {
+        let id = f.id.as_str();
+        let described = match id {
+            "TXXX" | "COMM" => free_name(f.description.as_deref().unwrap_or("")),
+            _ => String::new(),
+        };
+        let key = match id {
+            _ if !described.is_empty() => described.as_str(),
+            "COMM" => "COMMENT",
+            "USLT" => "LYRICS",
+            "TYER" => "DATE",
+            _ => name(id).unwrap_or(id),
+        };
+        f.text.iter().all(|v| match id {
             "TRCK" => self.number_of(v, "TRACKNUMBER", "TRACKTOTAL"),
             "TPOS" => self.number_of(v, "DISCNUMBER", "DISCTOTAL"),
-            "TCON" => genres(v, &mut |g| self.add("GENRE", g)),
-            "TYER" => self.add("DATE", year.full.as_deref().unwrap_or(v)),
+            "TCON" => genres(v, &mut |g| self.add(key, g)),
+            "TYER" => self.add(key, year.full.as_deref().unwrap_or(v)),
             "TDAT" if year.full.is_some() => true,
-            "USLT" => self.add("LYRICS", v),
             // About the source file, and no longer true: its length, size and kind.
             "TLEN" | "TSIZ" | "TFLT" | "TDLY" => true,
-            "TXXX" | "COMM" => {
-                let key = free_name(f.description.as_deref().unwrap_or(""));
-                let plain = if f.id == "COMM" { "COMMENT" } else { "TXXX" };
-                self.add(if key.is_empty() { plain } else { &key }, v)
-            }
-            id => self.add(name(id).unwrap_or(id), v),
+            _ => self.add(key, v),
         })
     }
 }
@@ -318,50 +325,121 @@ mod tests {
         t
     }
 
-    /// Tags of 16 MiB, the largest that the DSF reader loads, made to cost time: millions of
-    /// genres, the same and all different, and text frames full of values.
-    fn hostile() -> [(&'static str, Vec<u8>); 4] {
+    /// Tags of nearly 16 MiB, the largest that the DSF reader loads, each made to have something
+    /// long done again and again: for every value, every frame, every genre or every picture.
+    fn hostile() -> Vec<(&'static str, Vec<u8>)> {
         let size = 16_000_000;
+        let values = |n: usize| "x\0".repeat(n).into_bytes();
+        let long = |c: &str| c.repeat(size - 2_000).into_bytes();
         let distinct: Vec<u8> = (0..4095)
             .flat_map(|i| format!("v{i:04}\0").into_bytes())
             .collect();
+        // 256 values a frame, which is all that the reader takes from one.
         let fill = |n: usize| -> Vec<(&str, Vec<u8>)> {
-            // 256 values a frame, which is all that the reader takes from one.
-            (0..n)
-                .map(|i| ("TPE1", distinct[(i % 15) * 1536..][..1536].to_vec()))
-                .collect()
+            let part = |i: usize| distinct[(i % 15) * 1536..][..1536].to_vec();
+            (0..n).map(|i| ("TPE1", part(i))).collect()
         };
         let mut late = fill(16);
         late.push(("TCON", b"(1)".repeat(size / 3 - 10_000)));
-        [
-            ("the same genre", tag(&[("TCON", b"(1)".repeat(size / 3))])),
+        // Pictures that differ in their last byte only.
+        let pictures: Vec<_> = (0..64u8)
+            .map(|i| {
+                let mut p = b"image/png\0\x03\0".to_vec();
+                p.extend(vec![7; size / 64 - 100]);
+                p.push(i);
+                ("APIC", p)
+            })
+            .collect();
+        let icons: Vec<_> = (0..1000)
+            .map(|_| {
+                (
+                    "APIC",
+                    [&b"image/png\0\x01"[..], &vec![b'd'; 15_900], b"\0x"].concat(),
+                )
+            })
+            .collect();
+        let mut jpeg = b"image/jpeg\0\x03\0\xFF\xD8".to_vec();
+        jpeg.extend(b"\xFF\xFE\0\x02".repeat(size / 4 - 100));
+        vec![
+            ("one genre", tag(&[("TCON", b"(1)".repeat(size / 3))])),
             (
-                "many genres",
+                "five genres",
                 tag(&[("TCON", b"(1)(2)(3)(4)(5)".repeat(size / 15))]),
             ),
-            ("the same genre after 4,095 values", tag(&late)),
+            ("one genre after 3,840 values", tag(&late)),
             ("the same values", tag(&fill(4096))),
+            (
+                "a long blank description",
+                tag(&[("TXXX", [long(" "), b"\0".to_vec(), values(255)].concat())]),
+            ),
+            (
+                "a long description",
+                tag(&[("TXXX", [long("d"), b"\0".to_vec(), values(255)].concat())]),
+            ),
+            (
+                "a long description of a comment",
+                tag(&[(
+                    "COMM",
+                    [b"eng".to_vec(), long(" "), b"\0x".to_vec()].concat(),
+                )]),
+            ),
+            ("open parentheses", tag(&[("TCON", long("("))])),
+            (
+                "a long number",
+                tag(&[("TCON", [&b"("[..], &long("0"), b"1)"].concat())]),
+            ),
+            (
+                "blank genres",
+                tag(&[("TCON", [long(" "), b"\0".to_vec(), values(255)].concat())]),
+            ),
+            ("line ends", tag(&[("TIT2", long("\n"))])),
+            ("slashes", tag(&[("TRCK", long("/"))])),
+            (
+                "blank years",
+                tag(&[
+                    ("TYER", [long(" "), b"\0".to_vec(), values(255)].concat()),
+                    ("TDAT", b"1708".to_vec()),
+                ]),
+            ),
+            ("pictures alike", tag(&pictures)),
+            ("1,000 icons", tag(&icons)),
+            ("a JPEG of empty segments", tag(&[("APIC", jpeg)])),
+            (
+                "a million frames",
+                tag(&vec![("PRIV", Vec::new()); size / 11]),
+            ),
         ]
     }
 
-    /// The work before the first sample is bounded, whatever the tag holds. Before the bound
-    /// two of these took ten seconds.
+    /// The work before the first sample is in proportion to the size of the tag, whatever it
+    /// holds. The measure is one plain pass over the same tag, so that a loaded machine slows
+    /// both. Faults planted for it, and found: a repeated value looked up in the whole list, and a
+    /// description prepared again for every value.
     #[test]
     #[cfg_attr(miri, ignore = "tags of 16 MiB")]
     fn hostile_tags_cost_little() {
         for (what, t) in hostile() {
             let at = std::time::Instant::now();
+            let frames = id3::read_frames_and_lyrics(&t).len() + id3::read_pictures(&t).len();
+            let pass = at.elapsed().as_secs_f64();
             let c = comments(&t);
+            let at = std::time::Instant::now();
+            let (tags, pictures) = tags_from_id3(&t, false);
+            let o = super::super::FlacOptions {
+                tags,
+                pictures,
+                ..Default::default()
+            };
+            let out = std::io::Cursor::new(Vec::new());
+            super::super::FlacWriter::with_options(out, super::super::FlacBits::B24, 2, 88_200, &o)
+                .unwrap();
             let took = at.elapsed().as_secs_f64();
-            eprintln!(
-                "{what}: {} comments of {} values in {took:.3} s",
-                c.list.len(),
-                c.looked
-            );
+            eprintln!("{what}: {frames} frames, one pass {pass:.3} s, all {took:.3} s");
             assert!(c.looked <= MAX_LOOKED + 1, "{what}: {}", c.looked);
+            assert!(pass < 10.0, "{what}: one pass takes {pass:.3} s");
             assert!(
-                c.list.len() <= MAX_TAGS && c.list.len() == c.seen.len(),
-                "{what}"
+                took < 25.0 * pass + 0.5,
+                "{what}: {took:.3} s, one pass is {pass:.3} s"
             );
         }
     }
