@@ -24,7 +24,7 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-rc*"]  # not a release candidate tag (v0.1.0-rc1, v0.1.0-rc.1)
   workflow_dispatch:
     inputs:
       part:
