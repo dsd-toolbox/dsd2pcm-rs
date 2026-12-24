@@ -53,7 +53,8 @@ lib decimator::tests::dsd128_plans_are_exact 5.5
 lib decimator::tests::dsd128_plans_are_exact_wide 8.5
 lib decimator::tests::dsd256_plans_are_exact 15
 lib decimator::tests::dsd256_plans_are_exact_wide 27
-lib decimator::tests::high_rate_plans_match_reference 21
+lib decimator::tests::dsd128_plans_match_reference 8
+lib decimator::tests::dsd256_plans_match_reference 13
 lib file::tests::ranges_equal_sequential_reads 4
 lib filters::pysacd::tests::scale_matches_pow 1.2
 containers dsd128_input_converts_to_88200_with_the_precise_filter_only 16

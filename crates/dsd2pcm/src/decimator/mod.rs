@@ -1546,8 +1546,8 @@ mod tests {
 
     /// The plans for DSD128 and DSD256 input (the precise filter, every cutoff) give the samples of their definition ([`reference`]) at every level: S1
     /// centred on byte `mult i`, its window and stride, and the stages after it, in integers.
-    #[test]
-    fn high_rate_plans_match_reference() {
+    /// (One test for each multiple: under Miri they take about 11 and 18 minutes, and two tests can run in two jobs.)
+    fn high_rate_plans_match_reference(mult: usize) {
         let mut seed = 0x9E37_79B9_7F4A_7C15u64;
         // Under Miri this took over 120 minutes on one core (the job's limit is 60): a short
         // input, the generic level and two plans, one for each multiple and cutoff.
@@ -1578,35 +1578,43 @@ mod tests {
             &levels[..]
         };
         for &level in levels {
-            for mult in [2, 4] {
-                for (rate, cutoff) in ALL {
-                    // Under Miri: x2 at 88.2 kHz standard, x4 at 352.8 kHz low.
-                    if cfg!(miri)
-                        && !matches!(
-                            (mult, rate, cutoff),
-                            (2, PcmRate::Hz88200, Cutoff::Standard)
-                                | (4, PcmRate::Hz352800, Cutoff::Low)
-                        )
-                    {
-                        continue;
-                    }
-                    let plan = with_simd_level(level, || {
-                        Plan::with_design_in(rate, cutoff, Design::Precise, mult)
-                    })
-                    .unwrap()
-                    .unwrap();
-                    let kind = S1Kind::of_in(Design::Precise, cutoff, mult).unwrap();
-                    let k = plan.bytes_per_output();
-                    // From before the input to past its end.
-                    let (o0, n) = ((-400 / k) & !1, (((len as i64 + 400) / k) as usize) & !1);
-                    let mut sc = Scratch::default();
-                    plan.pass_run(&src, 0, o0, n, &mut sc);
-                    let want = reference(&plan, kind.half(), &src, plan.ops.len(), o0, n);
-                    let got: Vec<i128> = sc.a[..n].iter().map(|&v| v as i128).collect();
-                    assert!(got == want, "{level:?} x{mult} {rate:?} {cutoff:?}");
+            for (rate, cutoff) in ALL {
+                // Under Miri: x2 at 88.2 kHz standard, x4 at 352.8 kHz low.
+                if cfg!(miri)
+                    && !matches!(
+                        (mult, rate, cutoff),
+                        (2, PcmRate::Hz88200, Cutoff::Standard)
+                            | (4, PcmRate::Hz352800, Cutoff::Low)
+                    )
+                {
+                    continue;
                 }
+                let plan = with_simd_level(level, || {
+                    Plan::with_design_in(rate, cutoff, Design::Precise, mult)
+                })
+                .unwrap()
+                .unwrap();
+                let kind = S1Kind::of_in(Design::Precise, cutoff, mult).unwrap();
+                let k = plan.bytes_per_output();
+                // From before the input to past its end.
+                let (o0, n) = ((-400 / k) & !1, (((len as i64 + 400) / k) as usize) & !1);
+                let mut sc = Scratch::default();
+                plan.pass_run(&src, 0, o0, n, &mut sc);
+                let want = reference(&plan, kind.half(), &src, plan.ops.len(), o0, n);
+                let got: Vec<i128> = sc.a[..n].iter().map(|&v| v as i128).collect();
+                assert!(got == want, "{level:?} x{mult} {rate:?} {cutoff:?}");
             }
         }
+    }
+
+    #[test]
+    fn dsd128_plans_match_reference() {
+        high_rate_plans_match_reference(2);
+    }
+
+    #[test]
+    fn dsd256_plans_match_reference() {
+        high_rate_plans_match_reference(4);
     }
 
     /// The plans for DSD128 and DSD256 input are proven exact, as the others: S1's sums stay
