@@ -46,7 +46,6 @@ part is all a listener needs. Every option is listed in [options](options.md).
 
    Options go after the two names, for example `"${f%.dsf}.flac" --rate 88200`.
 
-<!-- TODO-RELEASE: FLAC output in the downloads and in a plain cargo install is new in 0.3.3; the 0.3.1 and 0.3.2 downloads refuse a .flac name -->
 
 What to know:
 
@@ -163,7 +162,6 @@ it is set to full scale, and counted. The tool then prints a warning like this o
 ```text
 dsd2pcm: warning: the recording is louder than full scale at this gain, and 7892 samples were clipped; convert it again with a lower gain, for example --gain -3
 ```
-<!-- TODO-RELEASE: the warning is new in 0.3.2; 0.3.1 only prints the count -->
 
 If the tool warns, convert again with `--gain -3`. If it still warns, use `--gain -6`. Use
 one gain for all tracks of an album, so that the tracks keep their loudness against each

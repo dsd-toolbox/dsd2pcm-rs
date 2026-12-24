@@ -117,7 +117,6 @@ In a second measurement of the same month (whole files, 2 channels, one thread, 
 cutoff, on the build that added `precise`), `fast` took 0.44 to 0.67 times the processor time
 of `precise`, about 0.55 times in the middle. 0.3.2 made DSD64 conversion faster on 32-bit x86; the
 [changelog](../CHANGELOG.md) has the figures.
-<!-- TODO-RELEASE: the 32-bit x86 sentence refers to the 0.3.2 changelog section, which is Unreleased until the release -->
 
 To measure your own machine, convert a file: the tool prints the multiple of playing speed.
 

@@ -54,8 +54,6 @@ badge above says 1.83: that is for the library alone.) The other Linux files are
 For a FLAC file, name the output `01 - Track.flac`. To convert a whole folder, see
 [convert your music](docs/user-guide.md#convert-your-music).
 
-<!-- TODO-RELEASE: FLAC output in the downloads and in a plain cargo install is new in 0.3.3 -->
-
 ## Documentation
 
 - [User guide](docs/user-guide.md): install, convert a file or a folder, choose the rate and the filter, gain, problems
