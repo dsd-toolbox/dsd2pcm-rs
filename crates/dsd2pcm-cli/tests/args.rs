@@ -104,6 +104,148 @@ fn usage_errors_exit_2() {
     }
 }
 
+/// A usage error is the reason and where the help is, not the whole help.
+#[test]
+fn a_usage_error_is_short() {
+    let (_t, d) = dir("short");
+    for args in [&[][..], &["in.dsf"], &["in.dsf", "out.wav", "--rate", "x"]] {
+        let o = run(&d, &os(args));
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+        let e = stderr(&o);
+        assert_eq!(e.lines().count(), 2, "{args:?}: {e}");
+        assert!(e.ends_with("See dsd2pcm --help for all options.\n"), "{e}");
+    }
+}
+
+/// `dsd2pcm *.dsf`: the message says that one input goes to one output and shows a loop.
+#[test]
+fn several_inputs_are_explained() {
+    let (_t, d) = dir("several");
+    let o = run(&d, &os(&["a.dsf", "b.dsf", "c.dsf"]));
+    assert_eq!(o.status.code(), Some(2));
+    let e = stderr(&o);
+    assert!(e.contains("3 file names given"), "{e}");
+    assert!(e.contains("one input and one output"), "{e}");
+    assert!(
+        e.contains(if cfg!(windows) {
+            "ForEach-Object"
+        } else {
+            "for f in *.dsf"
+        }),
+        "{e}"
+    );
+}
+
+/// The loop that the message shows converts every file of a folder, also names with spaces
+/// and names that start with '-'.
+#[cfg(unix)]
+#[test]
+fn the_loop_in_the_message_works() {
+    let (_t, d) = dir("loop");
+    for n in ["a b.dsf", "-c.dsf", "e.dsf"] {
+        small_dsf(&d.join(n));
+    }
+    let e = stderr(&run(&d, &os(&["1", "2", "3"])));
+    let line = e.lines().find(|l| l.contains("for f in")).unwrap().trim();
+    let bin = Path::new(env!("CARGO_BIN_EXE_dsd2pcm")).parent().unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(bin.to_path_buf())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    );
+    let o = Command::new("sh")
+        .args(["-c", line])
+        .current_dir(&d)
+        .env("PATH", path.unwrap())
+        .output();
+    let o = o.unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    for n in ["a b.wav", "-c.wav", "e.wav"] {
+        assert!(d.join(n).is_file(), "{n}");
+    }
+}
+
+/// The ending of the output's name picks the format; an ending the tool does not write is
+/// refused unless --format says what to write.
+#[test]
+fn unknown_endings_are_refused() {
+    let (_t, d) = dir("endings");
+    small_dsf(&d.join("a.dsf"));
+    for name in ["a.mp3", "a.dsf2", "a.wav.bak", "a."] {
+        let o = run(&d, &os(&["a.dsf", name]));
+        assert_eq!(o.status.code(), Some(2), "{name}: {}", stderr(&o));
+        let e = stderr(&o);
+        assert!(
+            e.contains(&format!("{name:?}")) && e.contains(".wav"),
+            "{e}"
+        );
+        assert!(!d.join(name).exists(), "{name}");
+    }
+    for (args, name) in [
+        (&["a.dsf", "a.wav"][..], "a.wav"),
+        (&["a.dsf", "b.WAVE"], "b.WAVE"),
+        (&["a.dsf", "plain"], "plain"),
+        (&["--format", "wav", "a.dsf", "a.mp3"], "a.mp3"),
+    ] {
+        let o = run(&d, &os(args));
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", stderr(&o));
+        assert_eq!(&std::fs::read(d.join(name)).unwrap()[..4], b"RIFF");
+    }
+}
+
+/// Every message about a file names it.
+#[test]
+fn file_errors_name_the_file() {
+    let (_t, d) = dir("names");
+    small_dsf(&d.join("a.dsf"));
+    std::fs::write(d.join("bad.dsf"), b"not DSD at all").unwrap();
+    for (args, want) in [
+        (
+            &["missing.dsf", "o.wav"][..],
+            &["cannot open", "missing.dsf"][..],
+        ),
+        (&["bad.dsf", "o.wav"], &["bad.dsf"]),
+        (
+            &["a.dsf", "no-such-folder/o.wav"],
+            &["a.dsf", "no-such-folder"],
+        ),
+        (&["-n", "a.dsf", "a.dsf.wav"], &["a.dsf.wav", "exists"]),
+    ] {
+        std::fs::write(d.join("a.dsf.wav"), b"x").unwrap();
+        let o = run(&d, &os(args));
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", stderr(&o));
+        for w in want {
+            assert!(stderr(&o).contains(w), "{args:?}: {}", stderr(&o));
+        }
+    }
+}
+
+/// Control characters in a file name reach the terminal escaped in every message that names it.
+#[cfg(unix)]
+#[test]
+fn control_characters_in_names_are_escaped() {
+    let (_t, d) = dir("control");
+    let evil = "x\u{1b}[2J\u{7}\r";
+    small_dsf(&d.join("a.dsf"));
+    std::fs::write(d.join(format!("{evil}bad.dsf")), b"not DSD").unwrap();
+    std::fs::write(d.join(format!("{evil}old.wav")), b"x").unwrap();
+    for (inp, out, extra) in [
+        (format!("{evil}missing.dsf"), "o.wav".into(), None),
+        (format!("{evil}bad.dsf"), "o.wav".into(), None),
+        ("a.dsf".into(), format!("{evil}/o.wav"), None),
+        ("a.dsf".into(), format!("{evil}old.wav"), Some("-n")),
+        ("a.dsf".into(), format!("{evil}.mp3"), None),
+        ("a.dsf".into(), format!("a.{evil}"), None),
+    ] {
+        let mut a = os(&[inp.as_str(), out.as_str()]);
+        a.extend(extra.map(OsString::from));
+        let o = run(&d, &a);
+        assert!(matches!(o.status.code(), Some(1 | 2)), "{a:?}");
+        let e = stderr(&o);
+        assert!(e.contains("\\u{1b}[2J"), "the name is missing: {e:?}");
+        assert!(e.chars().all(|c| c == '\n' || !c.is_control()), "{e:?}");
+    }
+}
+
 /// File names that are not UTF-8 (Linux file names are bytes) convert; option values that
 /// are not UTF-8 give a usage error, never a panic (exit status 101).
 #[cfg(unix)]
