@@ -332,7 +332,7 @@ pub fn convert_file(input: &Path, output: &Path, opts: &PcmOptions) -> Result<Re
 /// of the file it replaces, and renamed over `output` only when the conversion succeeds; the
 /// directory is then synced too (Unix, best effort). On any error, including
 /// [`Error::Cancelled`], the temporary file is removed and an existing `output` is left as
-/// it was. A symbolic link at `output` is replaced by the new file, not followed, unless it points to a DSF or DFF file, which is refused. The owner,
+/// it was. A symbolic link at `output` is replaced by the new file, not followed, unless it points to a DSF or DFF file, which is refused. A link to a file that cannot be read is replaced as any link, and only the link goes, never the file it pointed to. The owner,
 /// ACLs and extended attributes of a replaced file are not kept.
 pub fn convert_file_with(
     input: &Path,
@@ -647,7 +647,7 @@ fn refuse_recording_at(target: &Path) -> Result<()> {
             Err(e) => {
                 return Err(Error::Io(std::io::Error::new(
                     e.kind(),
-                    format!("the output appeared during the conversion and cannot be read to see whether it is a DSD file; refusing to replace it: {e}"),
+                    format!("the output cannot be read, so it is not replaced (it might be a DSD file): {e}"),
                 )))
             }
         }

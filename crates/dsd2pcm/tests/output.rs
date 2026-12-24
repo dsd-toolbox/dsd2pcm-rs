@@ -491,6 +491,17 @@ fn an_unreadable_file_appearing_during_the_conversion_is_not_replaced() {
     let d = dir("appears-unreadable");
     let (inp, out) = (d.join("in.dsf"), d.join("out.wav"));
     std::fs::write(&inp, dsf(200_000, 2_822_400)).unwrap();
+    // As root (or with a capability that reads anything) a file with mode 0200 reads anyway: the
+    // case cannot be made, so say it before converting and leave.
+    let probe_file = d.join("probe");
+    std::fs::write(&probe_file, b"x").unwrap();
+    std::fs::set_permissions(&probe_file, std::fs::Permissions::from_mode(0o200)).unwrap();
+    let unreadable = std::fs::File::open(&probe_file).is_err();
+    std::fs::remove_file(&probe_file).unwrap();
+    if !unreadable {
+        std::fs::remove_dir_all(&d).unwrap();
+        return;
+    }
     let o = out.clone();
     let mut probe = Probe::hooked(move |n, _| {
         if n == 1 {
