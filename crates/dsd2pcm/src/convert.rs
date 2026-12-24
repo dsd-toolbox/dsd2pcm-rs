@@ -124,7 +124,8 @@ impl Threads {
 /// Settings for the output file of [`convert_file_to`]. Start from
 /// [`OutputOptions::default`] (replace an existing output, as [`convert_file`] does) and set
 /// fields; new fields may be added in minor versions, with defaults that keep the old
-/// behaviour.
+/// behaviour, with one exception: since 0.3.4 a FLAC file carries the tags of the input unless
+/// [`OutputOptions::no_tags`] is set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OutputOptions {
