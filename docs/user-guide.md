@@ -168,7 +168,9 @@ other.
 
 ## FLAC output
 
-A FLAC file holds the samples of the WAV file, 24-bit, and has no tags. `--compression 0` to
+A FLAC file holds the samples of the WAV file, 24-bit. It has no title, artist or cover; a
+file with more than two channels has one tag, `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, the channel
+layout. `--compression 0` to
 `8` changes the size and the time, not the audio; the default, 8, gives the smallest file.
 `--format flac` chooses FLAC whatever the name of the output.
 
