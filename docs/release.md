@@ -7,6 +7,9 @@ commit on `main`. Pushing the tag runs `.github/workflows/release.yml`, which bu
 publishes to crates.io and creates the GitHub release. Everything else on this page is done by
 the maintainer, who holds the tag, crates.io and repository-admin rights.
 
+A release candidate tag (`vX.Y.Z-rc1` or `vX.Y.Z-rc.1`) does not start that workflow. If it ever
+did, the first job would stop it, because the tag is not `v` plus the workspace version.
+
 ## What a release publishes
 
 crates.io, in this order (each crate after the one it depends on):
