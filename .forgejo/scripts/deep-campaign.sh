@@ -4,7 +4,7 @@
 #
 #   deep-campaign.sh fuzz [SECONDS]   every cargo-fuzz target (fuzz/), in parallel, SECONDS each (default 7200);
 #                                     -rss_limit_mb per process = min(4096, 80 % of the job's memory limit / processes)
-#   deep-campaign.sh --self-test      checks the memory sizes, the shard split and the summary; builds nothing
+#   deep-campaign.sh --self-test      checks the memory sizes, the shard split, the summary and whose plan a suite uses; builds nothing
 #   deep-campaign.sh miri             the tests of .github/scripts/miri-core.sh, with its flags, one test per Miri run (nightly)
 #   deep-campaign.sh asan             cargo test --lib with AddressSanitizer (nightly)
 #   deep-campaign.sh lsan             cargo test --lib with LeakSanitizer (nightly)
@@ -13,7 +13,8 @@
 #   deep-campaign.sh mutants          cargo mutants: mutation score (a trend, never red on missed mutants)
 #   deep-campaign.sh tsan             cargo test (lib + integration) with ThreadSanitizer and -Zbuild-std
 #   deep-campaign.sh plan SUITE [N]   lists the suite's units once per run, for at most N shards (default 8, at most 16):
-#                                     DEEP_PLAN (default deep-plan/) gets units.txt, shards.json and valgrind's test binaries
+#                                     DEEP_PLAN (default deep-plan/) gets units.txt, suite (whose plan it is), shards.json and
+#                                     valgrind's test binaries. A suite makes its own plan when there is none or another suite's
 #   deep-campaign.sh summary SUITE DIR SHARDS RESULT
 #                                     puts the shards' results under DIR together. SHARDS is shards.json's text, RESULT the
 #                                     state of the shard jobs. Exit 0 only when every shard and every planned unit passed
@@ -102,6 +103,28 @@ CASES
   want "summary: no shards is red" "$(try_summary '' skipped)" red
   echo "SKIP miri shard=2/2 host=h duration=1s" > "$t/in/b/miri-2.result"
   want "summary: a skipped shard is red" "$(try_summary '["1/2","2/2"]' success)" red
+  # Whole suites, one after the other in one checkout, with a stand-in for cargo: --lib has one test, --tests adds another,
+  # and a run passes the tests it is given by name.
+  mkdir -p "$t/bin" "$t/repo"; self=$(realpath "$0")
+  cat > "$t/bin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+args=" $* "; tests=(x::lib); [[ "$args" != *" --tests "* ]] || tests+=(x::integration)
+[[ "$args" != *" --list "* ]] || echo "$args" >> "$CARGO_LISTS"
+[[ "$args" != *" --ignored "* ]] || exit 0
+for n in "${tests[@]}"; do
+  if [[ "$args" = *" --list "* ]]; then echo "$n: test"; elif [[ "$args" = *" $n "* ]]; then echo "test $n ... ok"; fi
+done
+CARGO
+  chmod +x "$t/bin/cargo"
+  try_suite() {
+    ( cd "$t/repo" && : > "$t/lists" && env -u DEEP_DIR -u DEEP_OUT -u DEEP_PLAN -u DEEP_SHARD PATH="$t/bin:$PATH" CARGO_LISTS="$t/lists" \
+        bash "$self" "$1" 2>/dev/null | sed -E 's/^([A-Z]+) .* (ok=[0-9]+) .* (of [0-9]+ units).*/\1 \2 \3/'; echo "lists=$(wc -l < "$t/lists")" ) | paste -sd' '
+  }
+  want "plan: asan makes its own" "$(try_suite asan)" "PASS ok=1 of 1 units lists=2"
+  want "plan: tsan does not use the plan of asan" "$(try_suite tsan)" "PASS ok=2 of 2 units lists=2"
+  want "plan: tsan uses its own plan again" "$(try_suite tsan)" "PASS ok=2 of 2 units lists=0"
+  rm "$t/repo/deep-plan/suite"; echo "lib+tests	x::lib" > "$t/repo/deep-plan/units.txt"
+  want "plan: one without a suite's name is not used" "$(try_suite tsan)" "PASS ok=2 of 2 units lists=2"
   rm -rf "$t"
   exit "$rc"
 fi
@@ -167,8 +190,9 @@ list_units() {
   esac
 }
 # make_plan SUITE: units.txt (and valgrind's binaries) into PLAN. Called by `plan`, or by a suite that runs without one.
+# The suite's name is written last, so a plan that was cut short is nobody's.
 make_plan() {
-  mkdir -p "$PLAN"
+  mkdir -p "$PLAN"; rm -f "$PLAN/suite"
   if [ "$1" = valgrind ]; then
     build_bins > "$PLAN/valgrind-bins.txt" && [ -s "$PLAN/valgrind-bins.txt" ] || broken "the test binaries were not built (see log)"
     ! grep -qE '^(/|\.\./)' "$PLAN/valgrind-bins.txt" || broken "a test binary is outside the workspace"
@@ -176,11 +200,14 @@ make_plan() {
   fi
   list_units "$1" > "$PLAN/units.txt" || broken "could not list the tests of $1 (see log)"
   [ -s "$PLAN/units.txt" ] || broken "the list of the tests of $1 is empty"
+  echo "$1" > "$PLAN/suite" || broken "cannot write the plan of $1"
   log "plan: $(wc -l < "$PLAN/units.txt") units of $1"
 }
+# planned: PLAN holds a finished plan of this suite. Another suite's list may lack some of this one's tests (#560).
+planned() { [ -s "$PLAN/units.txt" ] && [ "$(cat "$PLAN/suite" 2>/dev/null)" = "$SUITE" ]; }
 # own_units: this shard's units into OUT/TAG-units.sel.
 own_units() {
-  [ -s "$PLAN/units.txt" ] || make_plan "$SUITE"
+  planned || make_plan "$SUITE"
   SEL="$OUT/$TAG-units.sel"; TSV="$OUT/$TAG-units.tsv"; : > "$TSV"
   pick "$SI" "$SN" < "$PLAN/units.txt" > "$SEL"
   [ -s "$SEL" ] || broken "shard $SHARD has no units"
@@ -326,7 +353,7 @@ case "$SUITE" in
   valgrind)
     command -v valgrind >/dev/null || broken "valgrind missing"
     # The plan's binaries, built once for all shards. Without a plan own_units has just built them here.
-    if [ -s "$PLAN/units.txt" ]; then
+    if planned; then
       tar -xzf "$PLAN/valgrind-bins.tar.gz" || broken "cannot unpack the plan's test binaries"
     fi
     own_units; run_units "${DEEP_TIMEOUT:-10800}" valgrind_unit; finish_units
