@@ -27,10 +27,7 @@ runs:
     - name: The 32-bit C libraries, to run the i686 tests
       if: env.TARGET == 'i686-unknown-linux-gnu'
       shell: bash
-      run: |
-        . "$RUNNER_TEMP/release.env"
-        sudo apt-get update -q
-        sudo apt-get install -y -q --no-install-recommends gcc-multilib
+      run: .github/scripts/apt-install.sh gcc-multilib
     - name: The reference flac tool, for the FLAC output tests
       shell: bash
       run: .github/scripts/install-flac.sh
