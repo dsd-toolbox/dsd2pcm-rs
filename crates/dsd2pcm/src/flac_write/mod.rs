@@ -9,7 +9,7 @@
 //! [`crate::flac::FlacReader`] reads it. The vendor string names the encoder and its version,
 //! fixed by the exact pin; no padding block is written. The encoder runs on one thread and takes
 //! its mathematical functions from the crate `libm`, so the same input and settings give the same
-//! bytes on every platform within a release ([design note](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/main/docs/flac-output-design.md)).
+//! bytes on every platform within a release ([user guide](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/main/docs/user-guide.md#flac-output)).
 //!
 //! [`create_flac_file`] writes a file the way `convert_file` writes a WAV: into a temporary
 //! file in the target's directory, renamed into place on success, and with
