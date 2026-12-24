@@ -138,10 +138,11 @@ takes two to three times the processor time for a whole conversion. Against the 
 | Every night, on GitHub's machines | The tests on Linux x86_64 and aarch64, macOS and Windows. Miri and ThreadSanitizer. Fuzzing (ClusterFuzzLite). CodeQL |
 | Every week | A longer fuzzing run |
 | Every release candidate | The checks under [Checked for every release](#checked-for-every-release). The tests also run on an ARM board; a failure there is reported and does not stop the release |
-| Every release | Each release file is built on its own system and the tests run there: Linux x86_64, aarch64 and 32-bit x86 with glibc, x86_64 and aarch64 with musl, macOS on Apple silicon and Intel, Windows (Server 2025) with MSVC and with MinGW-w64. The macOS files are checked for signature and notarisation on a fresh machine |
+| Every release | Each release file is built on its own system and the tests run there: Linux x86_64, aarch64 and 32-bit x86 with glibc, x86_64 and aarch64 with musl, macOS on Apple silicon and Intel, Windows (Server 2025) with MSVC and with MinGW-w64. The macOS files are checked for signature and notarisation on a fresh machine, and the build fails when a macOS file needs a system newer than macOS 11.0 |
 
-Not tested by any job: Windows 10 and Windows 11 desktop systems, macOS versions older than
-those of the build machines, and real recordings (the test signals are synthetic; tests on real files are run by hand).
+Not tested by any job: Windows 10 and Windows 11 desktop systems, macOS versions before 15,
+and real recordings (the test signals are synthetic; tests on real files are run by hand).
+Fuzzing and Miri run on x86-64 Linux only.
 
 ## How it works
 

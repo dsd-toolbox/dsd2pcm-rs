@@ -91,13 +91,13 @@ system, runs the tests there, and publishes.
 ## Measure the quality
 
 The comparison of two builds uses [audioproof](https://github.com/dsd-toolbox/audioproof) and
-the suite file `suites/dsd2pcm.toml`. Build audioproof from its tag `v0.2.0`. Install the two
+the suite file `suites/dsd2pcm.toml`. Build audioproof from its tag `v0.2.1`. Install the two
 builds of dsd2pcm where the suite expects them: your build in `target/quality/new` and the
 previous release in `target/quality/old`. Then run the suite:
 
 <!-- docs-run: skip="builds audioproof and two builds of dsd2pcm and measures them; the release candidate job runs the same commands" -->
 ```sh
-cargo install --locked --git https://github.com/dsd-toolbox/audioproof --tag v0.2.0 audioproof
+cargo install --locked --git https://github.com/dsd-toolbox/audioproof --tag v0.2.1 audioproof
 cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
 cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag v0.3.1 --root target/quality/old dsd2pcm-cli
 audioproof run suites/dsd2pcm.toml --only reference_floor,levels,noise,alias_tones -o target/quality/report
