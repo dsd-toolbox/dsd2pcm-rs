@@ -121,7 +121,7 @@ requirement on every host that builds with the feature on.**
 | i686 glibc | `gcc -m32` on the x86_64 runner | probe in step 2: cmake must be given `-m32`/the cross toolchain; the `cmake` crate passes `CFLAGS` from `cc`, which does so for `i686-unknown-linux-gnu` |
 | aarch64 glibc 2.17 | `cargo-zigbuild` | probe in step 2: the largest risk, cmake with `zig cc` as the compiler |
 | x86_64, aarch64 musl | zig's musl, static | probe in step 2: same risk; libFLAC needs no libc beyond the basics |
-| aarch64 macOS (x86_64 macOS too) | `macos-15` | blocked on the macOS runner (aclater/devsys#550); `cmake` is on the GitHub-hosted image |
+| aarch64 macOS (x86_64 macOS too) | `macos-15` | blocked on the macOS runner; `cmake` is on the GitHub-hosted image |
 | x86_64 Windows MSVC | `windows-2025` | probe in step 2 (the crate's `build.rs` has a branch for msvc); also GNU (MSYS2 MINGW64) |
 
 Step 2 starts with a throwaway job (a `probe` crate that depends on `libflac-sys` and encodes
