@@ -148,7 +148,11 @@ the full list).
    a crates.io token valid for 30 minutes and revoked when the job ends. No crates.io token
    is stored in the repository.
 5. **GitHub release** (tag only, after the crates): checksums, attestation, release, without
-   the Linux aarch64 files.
+   the Linux aarch64 files. The workflow's own notes end with the block "Tested before release",
+   which `.github/scripts/tested-before-release.sh` counts from the job records of the released
+   commit. A figure that cannot be read is left out, and the release never fails for it. What the
+   block names as not covered is `NOT_COVERED` in `release.yml`: change it with the
+   [test plan](release-test-plan.md).
 6. **Linux aarch64** (tag only): `same output (linux aarch64)` checks the four archives (their
    checksums, exactly these files, and the same output from the test file as the x86_64 tool)
    and `GitHub release (linux aarch64)` adds them to the release once step 5 has made it, with
@@ -160,8 +164,8 @@ A manual run (Actions, release, "Run workflow") is a dry run: steps 1 to 3, noth
 
 Permissions: every workflow reads only (`contents: read`). Only `sign and notarise
 (macos)` sees the six `MACOS_*` secrets, and only in its signing step. The crates job adds
-`id-token: write` (for crates.io). The release job adds `contents: write` (the release),
-`id-token: write` and `attestations: write` (the attestation). Every action is pinned by
+`id-token: write` (for crates.io). The release job adds `actions: read` (the job records),
+`contents: write` (the release), `id-token: write` and `attestations: write` (the attestation). Every action is pinned by
 commit SHA; checkouts keep no credentials.
 
 ## One-time setup on GitHub (maintainer)

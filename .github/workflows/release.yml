@@ -887,6 +887,7 @@ jobs:
     needs: [preflight, check, crates]
     runs-on: ubuntu-24.04
     permissions:
+      actions: read        # the job records and logs behind "Tested before release"
       contents: write      # create the release and upload its assets
       id-token: write      # sign the provenance attestation (Sigstore, the workflow's OIDC token)
       attestations: write  # store the attestation with the repository
@@ -932,8 +933,20 @@ jobs:
       - name: Publish the release
         env:
           GITHUB_SHA: ${{ github.sha }}
+          # What no job tests (docs/release-test-plan.md); keep it in step with the plan.
+          NOT_COVERED: >-
+            the conversion of real disc rips and the walk by hand through every documented command
+            (items 6 and 9 of the test plan: no job runs them); fuzzing and Miri on anything but
+            x86-64 Linux; Windows 10 and 11 (the tests run on Windows Server 2025); macOS before 15.
         run: |
           .github/scripts/release-notes.sh main > release-notes.md
+          # "Tested before release", counted from the job records. The release never fails for it
+          # and waits 15 minutes at most: without the script or its figures the notes have no block. `release-arm`
+          # replaces only the text between its markers, so the block stays.
+          timeout 900 bash .github/scripts/tested-before-release.sh \
+            --plan "https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/release-test-plan.md" \
+            --not-covered "$NOT_COVERED" > tested.md || true
+          if [[ -s tested.md ]]; then { echo; cat tested.md; } >> release-notes.md; fi
           pre=()
           [[ "$VERSION" == *-* ]] && pre=(--prerelease)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" \
