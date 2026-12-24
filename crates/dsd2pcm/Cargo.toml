@@ -16,15 +16,16 @@ categories = ["multimedia::audio", "multimedia::encoding"]
 default = ["flac"]
 # FLAC input (claxon, pure Rust).
 flac = ["dep:claxon"]
-# FLAC output (libFLAC through libflac-sys: needs cmake and a C compiler to build).
-flac-encode = ["dep:libflac-sys"]
+# FLAC output (rusty_flac: Rust alone, needs Rust 1.85).
+flac-encode = ["dep:rusty_flac"]
 
 [lints]
 workspace = true
 
 [dependencies]
 claxon = { version = "=0.4.3", optional = true }
-libflac-sys = { version = "=0.3.4", default-features = false, features = ["build-flac", "build-ogg"], optional = true }
+# `libm`: the same mathematical functions, so the same output bytes, on every platform.
+rusty_flac = { version = "=0.7.1", features = ["libm"], optional = true }
 prodash.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
@@ -33,3 +34,6 @@ thiserror.workspace = true
 prodash.workspace = true
 scarletbook-pcm = "=0.7.0"
 sha2 = "0.10"
+# the judges of FLAC output (tests/flac_output.rs)
+claxon = "=0.4.3"
+md-5 = "0.10"

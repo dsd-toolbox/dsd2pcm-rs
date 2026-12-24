@@ -247,14 +247,12 @@ run_tests() {
 }
 
 # The pre-merge subset. One library build: the ID3 parser, the decimator dispatch and the FLAC writer's
-# argument checks (the wrapper only; libFLAC is C and Miri cannot run it).
+# argument checks.
 # The full parts, including the C interface, run on GitHub and in the release candidate gate.
 if [[ $part == short ]]; then
     # One filter belongs to cargo. Further filters go to the test harness, after `--`.
-    # The FLAC writer's Rust wrapper too (feature flac-encode): only the test that stops
-    # before libFLAC, which Miri cannot run (it is C code). The other writer tests, and the
-    # fuzz target and the soak, call libFLAC and run outside Miri.
-    timed short cargo miri test --locked -p dsd2pcm --lib --features flac-encode -- id3:: decimator::dispatch:: flac_write::tests::wrapper_refuses_bad_settings_before_libflac
+    # Of the FLAC writer (feature flac-encode) the settings check and two short streams.
+    timed short cargo miri test --locked -p dsd2pcm --lib --features flac-encode -- id3:: decimator::dispatch:: flac_write::tests::bad_settings_are_refused flac_write::tests::a_short_stream
     exit 0
 fi
 

@@ -8,8 +8,8 @@
 # timing scarletbook-pcm first in odd rounds and dsd2pcm first in even ones. Each run checks
 # that both crates give the same bytes and fails the job if not. Logs go to LOGDIR.
 # With BENCH_FLAC=1 in the environment each round also runs examples/flac_encode.rs (the FLAC
-# writer against the `flac` tool): build the examples with `--features flac-encode` (needs
-# cmake) and have `flac` on the PATH.
+# writer against the `flac` tool): build the examples with `--features flac-encode` and
+# have `flac` on the PATH.
 # The test files are in a work directory under target/, removed at the end: the directories
 # around LOGDIR are uploaded as an artifact. runner.txt keeps the files' checksums.
 set -euo pipefail

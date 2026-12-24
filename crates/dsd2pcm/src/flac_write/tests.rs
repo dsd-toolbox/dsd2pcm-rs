@@ -132,8 +132,8 @@ fn bytes_are_deterministic() {
     let a = encode(FlacBits::B24, 2, 88_200, &s, &o);
     let b = encode(FlacBits::B24, 2, 88_200, &s, &o);
     assert_eq!(a, b);
-    // libFLAC's own vendor string; no padding block follows the comments.
-    assert!(a.windows(14).any(|w| w == b"reference libF"));
+    // The encoder's own vendor string; no padding block follows the comments.
+    assert!(a.windows(16).any(|w| w == b"rusty_flac 0.7.1"));
     assert!(a.windows(5).any(|w| w == b"TITLE"));
     // Verify mode changes nothing in the output.
     let v = FlacOptions {
@@ -192,7 +192,7 @@ fn bad_arguments_are_errors_and_write_nothing() {
         kind(new(FlacBits::B24, 2, 700_000).unwrap_err()),
         ArgumentKind::Rate
     );
-    // Above 65535 Hz the subset takes multiples of 10 only; libFLAC refuses the rest.
+    // Above 65535 Hz the subset takes multiples of 10 only; the writer refuses the rest.
     assert_eq!(
         kind(new(FlacBits::B24, 2, 65_537).unwrap_err()),
         ArgumentKind::Rate
@@ -399,11 +399,9 @@ fn reference_flac_tool_accepts_the_file() {
     }
 }
 
-/// The wrapper's own checks, which run before libFLAC is called: no test in the Miri set
-/// may reach the C library (Miri cannot run it), and this one does not. The checks of
-/// settings come first in `with_options`, so every refusal here is made in Rust alone.
+/// Settings the writer refuses. In the short Miri set, so small and without files.
 #[test]
-fn wrapper_refuses_bad_settings_before_libflac() {
+fn bad_settings_are_refused() {
     let try_new = |bits, ch, rate, o: &FlacOptions| {
         FlacWriter::with_options(Cursor::new(Vec::new()), bits, ch, rate, o).err()
     };
@@ -449,4 +447,39 @@ fn wrapper_refuses_bad_settings_before_libflac() {
         ..d
     };
     assert!(try_new(FlacBits::B24, 2, 44_100, &big).is_some());
+}
+
+/// Two short streams, one with verify mode: small enough for the short Miri set.
+#[test]
+fn a_short_stream() {
+    for (ch, verify) in [(1u16, true), (2, false)] {
+        let s = samples(24, usize::from(ch), 40);
+        let o = FlacOptions {
+            verify,
+            ..FlacOptions::default()
+        };
+        assert_eq!(decode(&encode(FlacBits::B24, ch, 88_200, &s, &o)).0, s);
+    }
+}
+
+/// A stream that starts in the middle of its output: the header is patched where it is.
+#[test]
+fn the_output_need_not_start_at_zero() {
+    let s = samples(24, 2, 5_000);
+    let mut out = Cursor::new(vec![7u8; 100]);
+    out.set_position(100);
+    let mut w = FlacWriter::new(out, FlacBits::B24, 2, 88_200).unwrap();
+    w.write_i32(&s).unwrap();
+    w.finish().unwrap();
+    let all = w.into_inner().into_inner();
+    assert_eq!(all[..100], [7u8; 100]);
+    let alone = encode(FlacBits::B24, 2, 88_200, &s, &FlacOptions::default());
+    assert_eq!(all[100..], alone);
+}
+
+/// Verify mode finds a frame that is not the one of its samples.
+#[test]
+fn verify_mode_finds_a_planted_fault() {
+    let s = samples(24, 2, 9_000);
+    assert!(enc::planted_fault_is_found(&s));
 }

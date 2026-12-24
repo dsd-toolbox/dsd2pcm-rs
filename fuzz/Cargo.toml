@@ -11,7 +11,7 @@ cargo-fuzz = true
 [dependencies]
 arbitrary = { version = "1", features = ["derive"] }
 libfuzzer-sys = "0.4"
-# flac-encode: the flac_write target needs the FLAC writer (libFLAC, built with cmake).
+# flac-encode: the flac_write target needs the FLAC writer.
 dsd2pcm = { path = "../crates/dsd2pcm", features = ["flac-encode"] }
 
 # Not part of the main workspace: build with `cargo fuzz` from this directory.
