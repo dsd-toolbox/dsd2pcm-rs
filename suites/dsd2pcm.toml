@@ -12,9 +12,9 @@
 #   dsd-measure run suites/dsd2pcm.toml --only reference_floor,levels,noise,alias_tones -o target/quality/report
 # The null tests and the rest are in docs/release-test-plan.md, item 11.
 # --single-thread keeps the run light; the output bytes are the same with any thread count.
-# dsd2pcm prints no version, so each device declares one (`version`); dsd-measure records
-# it with the SHA-256 of the executable. The declared version is a label in the report: it
-# selects nothing and no figure depends on it. What is measured is the build in new/ or old/.
+# The devices carry no `version`: that key is a command whose first output line dsd-measure records, and the
+# old builds have none that all of them answer. dsd-measure records the SHA-256 of each executable; what is
+# measured is the build in new/ or old/.
 #
 # Coverage: every filter at every output rate it supports.
 #   precise  the default from 0.2.0 (`default` is another name for it): cutoff 40 at
@@ -63,42 +63,36 @@ name = "new fast 40 88200"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter fast --cutoff 40 --rate 88200 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old fast 40 88200"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter default --cutoff 40 --rate 88200 --single-thread"
-version = "0.1.2"
 
 [[device]]
 name = "new fast 40 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter fast --cutoff 40 --rate 176400 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old fast 40 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter default --cutoff 40 --rate 176400 --single-thread"
-version = "0.1.2"
 
 [[device]]
 name = "new fast 40 352800"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter fast --cutoff 40 --rate 352800 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old fast 40 352800"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter default --cutoff 40 --rate 352800 --single-thread"
-version = "0.1.2"
 
 # ---- fast filter (0.1.x: default), cutoff wide ---------------------------------------
 
@@ -107,28 +101,24 @@ name = "new fast wide 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter fast --cutoff wide --rate 176400 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old fast wide 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter default --cutoff wide --rate 176400 --single-thread"
-version = "0.1.2"
 
 [[device]]
 name = "new fast wide 352800"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter fast --cutoff wide --rate 352800 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old fast wide 352800"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter default --cutoff wide --rate 352800 --single-thread"
-version = "0.1.2"
 
 # ---- pysacd-compatible filter (fixed response) -----------------------------------------
 
@@ -137,28 +127,24 @@ name = "new pysacd 88200"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter pysacd --rate 88200 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old pysacd 88200"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter pysacd --rate 88200 --single-thread"
-version = "0.1.2"
 
 [[device]]
 name = "new pysacd 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter pysacd --rate 176400 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old pysacd 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter pysacd --rate 176400 --single-thread"
-version = "0.1.2"
 
 # ---- precise filter (the default from 0.2.0) ------------------------------------------
 # The old build is 0.2.0 or later, so it has the filter too: old against new is the check of
@@ -169,67 +155,57 @@ name = "new precise 40 88200"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 88200 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old precise 40 88200"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 88200 --single-thread"
-version = "0.2.1"
 
 [[device]]
 name = "new precise 40 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 176400 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old precise 40 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 176400 --single-thread"
-version = "0.2.1"
 
 [[device]]
 name = "new precise 40 352800"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 352800 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old precise 40 352800"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff 40 --rate 352800 --single-thread"
-version = "0.2.1"
 
 [[device]]
 name = "new precise wide 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cutoff wide --rate 176400 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old precise wide 176400"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff wide --rate 176400 --single-thread"
-version = "0.2.1"
 
 [[device]]
 name = "new precise wide 352800"
 adapter = "cli"
 class = "A"
 command = "target/quality/new/bin/dsd2pcm {input} {output} --filter precise --cutoff wide --rate 352800 --single-thread"
-version = "0.2.0"
 
 [[device]]
 name = "old precise wide 352800"
 adapter = "cli"
 class = "A"
 command = "target/quality/old/bin/dsd2pcm {input} {output} --filter precise --cutoff wide --rate 352800 --single-thread"
-version = "0.2.1"
