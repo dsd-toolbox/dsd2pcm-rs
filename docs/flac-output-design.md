@@ -2,8 +2,10 @@
 
 # FLAC output: design note
 
-Status: design for step 1 of FLAC output ([plan](plan.md), "Next"). No code yet. Steps 2 and
-later implement what is decided here; each point that a later step has to prove says so.
+Status: written before the code and kept for its reasons. FLAC output is in the library, the C interface
+and the tool since 0.3.1, behind the feature `flac-encode` (off by default; the release archives are
+built without it): [user guide](user-guide.md#flac-output). Not done: tags taken from the DSD file, and Ogg FLAC.
+"Step" below means the steps at the end of this note.
 
 FLAC input exists (`flac` feature, `claxon`, [design.md](design.md#flac-input-flacrs-feature-flac)).
 This note is about writing FLAC: from the library, from `convert_file` and from the tool.
