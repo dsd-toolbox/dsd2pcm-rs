@@ -8,7 +8,7 @@ and judged, and the messages name `owner/repo:` and the file.
 Rule (docs/pipeline-products.md, "GitHub Actions budget"): a job that runs on a macOS runner and is started by a
 push of a branch must have `concurrency` with `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}` on the workflow or on
 the job, so a newer push replaces the run still going on every branch but main. (A literal `true` still passes this rule; the third
-rule warns about it when main starts the workflow.) A workflow that does not trigger on push is not judged. A push whose only filter
+rule refuses it when main starts the workflow.) A workflow that does not trigger on push is not judged. A push whose only filter
 is `tags` is the release-tag path (macOS is meant to run there) and is not judged: cancel-in-progress on a release
 would drop the publish. A job whose `if` excludes `push` is not judged. Other runners are not judged: Windows,
 coverage, CodeQL, fuzz, sharded Miri and ARM stay off the push path by the written rule, and this check is the
@@ -24,9 +24,8 @@ ref of a pull-request run is never main.
 
 Third rule (devsys#2917): a push of the default branch is never cancelled, because a release candidate needs the checks of its own
 commit after main has moved on. A workflow (or job) that such a push starts may have no `cancel-in-progress`, `false`, or one of the
-two expressions above. Anything else is reported as WARN and does not change the exit code: this program judges every workflow file
-of a product on each of its pull requests, so a refusal before the products are repaired would stop all of them. When they are,
-`REFUSE_MAIN_CANCEL = True` makes it a failure.
+two expressions above. Anything else fails. It was a WARN until dsd-measure and dsd-upsample-rs were repaired; with
+`REFUSE_MAIN_CANCEL = False` it is one again.
 `on` is read both as the string key and as the boolean key YAML 1.1 gives it.
 """
 import fnmatch
@@ -119,7 +118,7 @@ def cancels(node):
     return v is True or (isinstance(v, str) and bool(KEEP_MAIN.fullmatch(v.strip())))
 
 
-REFUSE_MAIN_CANCEL = False  # devsys#2917: True once no product cancels a push run of main
+REFUSE_MAIN_CANCEL = True  # devsys#2917: False prints a WARN instead
 
 
 def pushed_default(on):
