@@ -13,6 +13,8 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 **For programs that use the C library or `convert_file_to`:** a FLAC file made from a DSF file with tags now has them too, also when the program was built against an older header. The bytes of such a file differ from those of 0.3.3, the audio does not. `no_tags` switches it off.
 
+The macOS files of a release now come after the others, usually within hours: the release page says so until they are there. `cargo install` and `cargo add` are not affected.
+
 Unchanged: every converted sample, the bytes of WAV files, the bytes of FLAC files from a source without tags, the exit statuses, and the ABI version of the C library (1).
 
 ### Added

@@ -32,7 +32,7 @@ done
 # replace: markers and the pending text go, the arm block comes, the rest is unchanged.
 "$script" replace "$tmp/arm" < "$tmp/main" > "$tmp/replaced"
 if grep -q 'aarch64-pending' "$tmp/replaced"; then fail "replace: marker left"; fi
-if grep -q 'follow in this release' "$tmp/replaced"; then fail "replace: pending text left"; fi
+if grep -q 'Linux aarch64 files .* follow in this release' "$tmp/replaced"; then fail "replace: pending text left"; fi
 grep -q 'dsd2pcm-1.2.3-aarch64-linux-musl.tar.gz' "$tmp/replaced" || fail "replace: arm block missing"
 grep -q '^Built from abc123\.$' "$tmp/replaced" || fail "replace: tail lost"
 grep -q 'Windows 10 or later' "$tmp/replaced" || fail "replace: head lost"
