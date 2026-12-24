@@ -240,6 +240,7 @@ pub enum FlacBits { B16, B24 }   // non_exhaustive
 Commands for step 2's tests and its docs (the tool names are the reference decoder `flac`
 and `sox`, both in the build environment):
 
+<!-- docs-run: skip="a template: input.dsf is your own file, and the byte count 1048576 stands for the size of its decoded audio; the FLAC tests in crates/dsd2pcm/tests do the same comparison" -->
 ```sh
 # the same run, both formats
 dsd2pcm input.dsf out.wav
@@ -281,6 +282,12 @@ Not decided here; the order the note's text implies:
 3. `convert_file` and the tool (`-f flac`), user guide and `docs/options.md`, changelog.
 4. Fuzzing the writer's arguments (tags, mask, sizes), ASan job for the FFI boundary.
 5. Tags from the DSD file; the C interface; Ogg FLAC if asked for.
+
+## Where it is tested
+
+The writer and the tool's FLAC option run in CI on x86-64 Linux (every pull request, with the C interface), macOS on Apple silicon and
+Windows x86-64 (GitHub, every push of `main`). Not tested: musl, aarch64 and 32-bit x86 Linux, and Intel macOS. The
+released files are built without the feature, so this matters only to a program that turns `flac-encode` on.
 
 ## See also
 

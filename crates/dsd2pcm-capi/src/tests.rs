@@ -701,19 +701,6 @@ fn frames_convert_rejects_bad_arguments() {
     );
     assert_eq!(call(&good, 0, o, out_len, f, 1), DSD2PCM_E_INVALID_ARGUMENT);
     assert_eq!(call(&good, 7, o, out_len, f, 2), DSD2PCM_E_INVALID_ARGUMENT);
-    // Misaligned int32 output.
-    let i32_len = 2 * 2352 * 2 * 4;
-    let mut buf = vec![0u32; i32_len / 4 + 1];
-    let mis = buf.as_mut_ptr().cast::<u8>().wrapping_add(1);
-    assert_eq!(
-        call(&good, 1, mis, i32_len, f, 2),
-        DSD2PCM_E_INVALID_ARGUMENT
-    );
-    assert!(last_error().contains("aligned"));
-    assert_eq!(
-        call(&good, 1, buf.as_mut_ptr().cast(), i32_len, f, 2),
-        DSD2PCM_OK
-    );
     // Bad run lengths and pointers.
     let bad = [
         dsd2pcm_run {
@@ -796,6 +783,31 @@ fn frames_convert_rejects_bad_arguments() {
     );
     assert!(out[..out_len].iter().all(|&b| b == 0xAB));
     assert_eq!(fc, [9, 9]);
+    // SAFETY: live handle.
+    unsafe { dsd2pcm_frames_free(h) };
+}
+
+/// Misaligned int32 output is refused, the same call with aligned output converts (a test of its
+/// own: under Miri each conversion takes minutes).
+#[test]
+fn frames_convert_rejects_misaligned_i32_output() {
+    let h = new_handle(&frames_cfg(176_400, 2));
+    let fb = 2 * FPC;
+    let a = area(2, 4, 3);
+    let good = contiguous(Some(&a[..fb]), &a[fb..3 * fb], Some(&a[3 * fb..]));
+    let mut fc = [0u64; 2];
+    let f = fc.as_mut_ptr();
+    let i32_len = 2 * 2352 * 2 * 4;
+    let mut buf = vec![0u32; i32_len / 4 + 1];
+    let call = |o: *mut u8| {
+        // SAFETY: every pointer is valid for its length, or the call is refused before it is
+        // used.
+        unsafe { dsd2pcm_frames_convert(h, &good, 1, o.cast(), i32_len, f, 2, null_mut()) }
+    };
+    let mis = buf.as_mut_ptr().cast::<u8>().wrapping_add(1);
+    assert_eq!(call(mis), DSD2PCM_E_INVALID_ARGUMENT);
+    assert!(last_error().contains("aligned"));
+    assert_eq!(call(buf.as_mut_ptr().cast()), DSD2PCM_OK);
     // SAFETY: live handle.
     unsafe { dsd2pcm_frames_free(h) };
 }

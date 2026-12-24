@@ -227,7 +227,7 @@ impl S1Kind {
 
     /// Its tables in `layout`, built once.
     fn lut(self, layout: S1Layout) -> &'static Lut {
-        static LUTS: [[OnceLock<Lut>; 2]; 8] = [const { [const { OnceLock::new() }; 2] }; 8];
+        static LUTS: [[OnceLock<Lut>; 3]; 8] = [const { [const { OnceLock::new() }; 3] }; 8];
         LUTS[self as usize][layout as usize].get_or_init(|| lut(self.half(), layout))
     }
 }
@@ -591,7 +591,7 @@ impl Plan {
             return Err(Error::unsupported(UnsupportedKind::SampleRate, why));
         };
         let isa = Isa::current();
-        let lut = S1Src::new(kind, dispatch::s1_layout(isa));
+        let lut = S1Src::new(kind, dispatch::s1_layout(isa, mult));
         let mut ops = match design {
             Design::Fast => fast_ops(rate, cutoff),
             Design::Precise => precise_ops(rate, cutoff, kind.q()),
@@ -1244,15 +1244,21 @@ mod tests {
 
     /// `Plan::size` sizes the buffers for the longest pass of each kind: no shorter pass
     /// needs more, at any length (every even one up to a pass), plan and level.
-    /// (One test for each design, as they take minutes each under Miri.)
-    fn longest_pass_bounds_every_buffer(design: Design) {
+    /// (One test for each design and cutoff, to spread over the Miri shards; every cutoff has
+    /// the high output rates, whose long passes take most of the time. Miri checks every 31st
+    /// of these lengths and the ones next to both limits; native runs check them all.)
+    fn longest_pass_bounds_every_buffer(design: Design, only: Cutoff) {
         for level in SimdLevel::available() {
-            for (rate, cutoff) in ALL {
+            for (rate, cutoff) in ALL.into_iter().filter(|p| p.1 == only) {
                 let p = with_simd_level(level, || Plan::with_design(rate, cutoff, design))
                     .unwrap()
                     .unwrap();
                 let (o, l) = p.sizes();
+                let edge = |n: usize| p.pass - n < 8 || n.abs_diff(p.lanes_min) < 8;
                 for n in (2..=p.pass).step_by(2) {
+                    if cfg!(miri) && n % 62 != 0 && !edge(n) {
+                        continue;
+                    }
                     let x = p.lens(n);
                     let m = if p.lanes.is_some() && n >= p.lanes_min {
                         l
@@ -1269,13 +1275,33 @@ mod tests {
     }
 
     #[test]
-    fn longest_pass_bounds_every_buffer_fast() {
-        longest_pass_bounds_every_buffer(Design::Fast);
+    fn longest_pass_bounds_every_buffer_fast_low() {
+        longest_pass_bounds_every_buffer(Design::Fast, Cutoff::Low);
     }
 
     #[test]
-    fn longest_pass_bounds_every_buffer_precise() {
-        longest_pass_bounds_every_buffer(Design::Precise);
+    fn longest_pass_bounds_every_buffer_fast_standard() {
+        longest_pass_bounds_every_buffer(Design::Fast, Cutoff::Standard);
+    }
+
+    #[test]
+    fn longest_pass_bounds_every_buffer_fast_wide() {
+        longest_pass_bounds_every_buffer(Design::Fast, Cutoff::Wide);
+    }
+
+    #[test]
+    fn longest_pass_bounds_every_buffer_precise_low() {
+        longest_pass_bounds_every_buffer(Design::Precise, Cutoff::Low);
+    }
+
+    #[test]
+    fn longest_pass_bounds_every_buffer_precise_standard() {
+        longest_pass_bounds_every_buffer(Design::Precise, Cutoff::Standard);
+    }
+
+    #[test]
+    fn longest_pass_bounds_every_buffer_precise_wide() {
+        longest_pass_bounds_every_buffer(Design::Precise, Cutoff::Wide);
     }
 
     /// The exactness proof holds for every stage of every plan, derived from the tables the
@@ -1291,10 +1317,10 @@ mod tests {
             let half = S1Kind::of(design, cutoff).half();
             let s1 = exact::s1_bound(half);
             assert!(s1 < i32::MAX as u128, "S1 bound {s1}");
-            // The tables themselves stay within the bound, in both layouts.
-            for layout in [S1Layout::Wide, S1Layout::Byte] {
+            // The tables themselves stay within the bound, in every layout.
+            for layout in [S1Layout::Wide, S1Layout::Byte, S1Layout::Rows] {
                 let worst: u128 = lut(half, layout)
-                    .table_slices()
+                    .table_values()
                     .iter()
                     .map(|t| {
                         t.iter()
@@ -1587,10 +1613,15 @@ mod tests {
     /// below 2^31, and every product and partial sum of every later stage below 2^53, at
     /// S1's tap scale of 2^30; so every stage is fused and the output cannot depend on the
     /// summation order.
-    /// (One test for each multiple, and the refusals apart: under Miri each takes minutes, and
-    /// separate tests spread over the shards.)
-    fn high_rate_plans_are_exact(mult: usize) {
-        for (rate, cutoff) in ALL {
+    /// Only the precise filter takes input above DSD64: every other design is refused.
+    /// (One test for each S1 table: under Miri nearly all the time goes into building it,
+    /// once in each process, so a split by output rate would build both tables twice.)
+    fn high_rate_plans_are_exact(mult: usize, wide: bool) {
+        for (rate, cutoff) in ALL.into_iter().filter(|p| (p.1 == Cutoff::Wide) == wide) {
+            for design in DESIGNS.into_iter().filter(|&d| d != Design::Precise) {
+                let plan = Plan::with_design_in(rate, cutoff, design, mult);
+                assert!(plan.is_err(), "x{mult} {design:?} {rate:?} {cutoff:?}");
+            }
             let plan = Plan::with_design_in(rate, cutoff, Design::Precise, mult).unwrap();
             let half = S1Kind::of_in(Design::Precise, cutoff, mult).unwrap().half();
             let s1 = exact::s1_bound(half);
@@ -1612,34 +1643,22 @@ mod tests {
 
     #[test]
     fn dsd128_plans_are_exact() {
-        high_rate_plans_are_exact(2);
+        high_rate_plans_are_exact(2, false);
+    }
+
+    #[test]
+    fn dsd128_plans_are_exact_wide() {
+        high_rate_plans_are_exact(2, true);
     }
 
     #[test]
     fn dsd256_plans_are_exact() {
-        high_rate_plans_are_exact(4);
-    }
-
-    /// Only the precise filter takes input above DSD64.
-    fn high_rate_plans_refuse_the_rest(mult: usize) {
-        for (rate, cutoff) in ALL {
-            for design in DESIGNS {
-                let ok = design == Design::Precise;
-                let plan = Plan::with_design_in(rate, cutoff, design, mult);
-                // (the wide filter at 88.2 kHz is refused for every input)
-                assert_eq!(plan.is_ok(), ok, "x{mult} {design:?} {rate:?} {cutoff:?}");
-            }
-        }
+        high_rate_plans_are_exact(4, false);
     }
 
     #[test]
-    fn dsd128_plans_refuse_the_rest() {
-        high_rate_plans_refuse_the_rest(2);
-    }
-
-    #[test]
-    fn dsd256_plans_refuse_the_rest() {
-        high_rate_plans_refuse_the_rest(4);
+    fn dsd256_plans_are_exact_wide() {
+        high_rate_plans_are_exact(4, true);
     }
 
     /// The precise plans written out from `docs/design.md`, independently of
@@ -1833,7 +1852,7 @@ mod tests {
                             f64::from(sum)
                         })
                         .collect();
-                    for layout in [S1Layout::Wide, S1Layout::Byte] {
+                    for layout in [S1Layout::Wide, S1Layout::Byte, S1Layout::Rows] {
                         let chunked = lut(half, layout);
                         for level in SimdLevel::available() {
                             let mut got = vec![0.0; n];

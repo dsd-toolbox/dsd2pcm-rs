@@ -3,9 +3,11 @@
     python3 -I .github/scripts/bench-summary.py LOGDIR TITLE
 
 LOGDIR holds bench-CH-ROUND.log (examples/bench.rs) and path-CH-ROUND.log
-(examples/sacdfs_path.rs, all modes) for CH in 2ch and 6ch. Per row: the median speed of
+(examples/sacdfs_path.rs, all modes) for CH in 2ch and 6ch, and, when the rounds ran with
+BENCH_FLAC=1, flac-CH-ROUND.log (examples/flac_encode.rs). Per row: the median speed of
 each crate over the rounds (x real time, one thread), the median of the per-round ratios
-dsd2pcm / scarletbook-pcm 0.7.0, and their lowest and highest. Standard library only.
+dsd2pcm / scarletbook-pcm 0.7.0 (for FLAC: dsd2pcm / the `flac` tool), and their lowest and
+highest. Standard library only.
 """
 
 import pathlib
@@ -21,11 +23,11 @@ def parse(path, kind):
         f = line.split()
         if not f or not f[0].isdigit():
             continue
-        if kind == "bench":  # rate cutoff sb ours-1 ours-threads
+        if kind in ("bench", "flac"):  # rate cutoff sb ours-1 ours-threads; rate level tool ours sizes
             key = (int(f[0]), f[1])
             sb, ours = float(f[2]), float(f[3])
-        else:  # rate cutoff mode... sb ours ratio; mode is "run N" or "area"
-            mode = "area" if f[2] == "area" else f"run {f[3]}"
+        else:  # rate cutoff mode... sb ours ratio; mode is "run N", "pool" or "area"
+            mode = f"run {f[3]}" if f[2] == "run" else f[2]
             key = (int(f[0]), f[1], mode)
             sb, ours = float(f[-3]), float(f[-2])
         rows[key] = (sb, ours)
@@ -89,6 +91,21 @@ def main():
     for key, by_ch in collect(logdir, "path").items():
         cells = [c for ch in CHANNELS for c in cell(by_ch.get(ch, []))]
         out.append(f"| {rate(key[0])} | {key[1]} | {key[2]} | " + " | ".join(cells) + " |")
+    flac = collect(logdir, "flac")
+    if flac:
+        out += [
+            "",
+            ("FLAC encoding of the 24-bit WAV, file to file (`examples/flac_encode.rs`; speed is "
+            "the `flac` tool / dsd2pcm, ratio = dsd2pcm / `flac` tool at the same level; every "
+            "round checked that both files hold the same audio MD5):"),
+            "",
+            "| Rate | Level | 2 ch speed | 2 ch ratio | 2 ch spread "
+            "| 6 ch speed | 6 ch ratio | 6 ch spread |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for key, by_ch in flac.items():
+            cells = [c for ch in CHANNELS for c in cell(by_ch.get(ch, []))]
+            out.append(f"| {rate(key[0])} | `{key[1]}` | " + " | ".join(cells) + " |")
     print("\n".join(out))
 
 

@@ -166,6 +166,34 @@ scarletbook-pcm on the P-core (0.96x to 1.00x across runs). With AVX2 and FMA, t
 picked on this CPU, i686 builds run at 1.25x to 1.87x on the P-core and 1.05x to 1.40x on
 the E-core.
 
+### Six channels, against the x86-64 build
+
+CPU seconds per second of DSD64 audio, six channels converted frame by frame on one core
+of an AMD Ryzen 9 5950X with nothing else running, median of four rounds. "Before" is
+0.3.1. The last two columns of each level are the time of the i686 build divided by the
+time of the x86-64 build at the same level.
+
+| Filter | Rate | Cutoff | `sse2` before | `sse2` | Ratio before | Ratio | `avx2fma` before | `avx2fma` | Ratio before | Ratio |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `fast` | 88.2 kHz | Standard | 0.0170 | 0.0154 | 1.49 | 1.35 | 0.0143 | 0.0099 | 1.77 | 1.24 |
+| `fast` | 176.4 kHz | Standard | 0.0202 | 0.0186 | 1.34 | 1.23 | 0.0196 | 0.0117 | 1.85 | 1.10 |
+| `fast` | 176.4 kHz | Wide | 0.0343 | 0.0321 | 1.47 | 1.38 | 0.0329 | 0.0184 | 2.01 | 1.14 |
+| `fast` | 352.8 kHz | Standard | 0.0247 | 0.0232 | 1.35 | 1.27 | 0.0221 | 0.0143 | 1.80 | 1.15 |
+| `precise` | 88.2 kHz | Standard | 0.0372 | 0.0347 | 1.31 | 1.23 | 0.0339 | 0.0210 | 1.87 | 1.16 |
+| `precise` | 176.4 kHz | Standard | 0.0400 | 0.0374 | 1.28 | 1.20 | 0.0386 | 0.0222 | 1.89 | 1.08 |
+| `precise` | 176.4 kHz | Wide | 0.0771 | 0.0723 | 1.30 | 1.22 | 0.0794 | 0.0395 | 2.06 | 1.03 |
+| `precise` | 352.8 kHz | Standard | 0.0492 | 0.0464 | 1.28 | 1.21 | 0.0462 | 0.0273 | 1.92 | 1.14 |
+
+The i686 build takes 6 % to 9 % less time at `sse2` and is 1.4 to 2.0 times as fast at
+`avx2fma`. Built with `target-cpu=atom` it takes 4 % to 11 % less time at `sse2`; that
+build also ran on the Ryzen, so this says nothing about the speed on a real Atom. The
+x86-64 build is unchanged within about 1 %, and all builds write the same bytes. What is left of
+the difference has two likely causes: 8 vector registers instead of 16, and 64-bit sums
+that take two instructions.
+
+The tables above this section and the section on x86-64 below were measured before this
+change.
+
 ## x86-64 without AVX2, one thread
 
 x86-64 builds (default target CPU, no `RUSTFLAGS`) with the SIMD level forced to `sse2`
@@ -244,6 +272,42 @@ The cost follows the taps per output: the first stage reads a 12-byte window (16
 `wide`) instead of 8 (12), and every later stage is two filters of about 80 dB each instead
 of one of 110 dB ([design](design.md#the-precise-filter-filterprecise)). The output is the
 same at every SIMD level, as for `fast`.
+
+## FLAC writer against the `flac` tool
+
+`examples/flac_encode.rs` times the library's FLAC writer (feature `flac-encode`) against the
+`flac` command-line tool at the same level, file to file, each on one thread: it converts a DSF
+to 24-bit WAV at each rate, encodes that WAV with both at levels 0, 5 and 8, and checks that
+both files hold the same audio MD5. It needs `flac` on the PATH, and `cmake` to build:
+
+<!-- docs-run: skip="a benchmark that needs an idle machine and a DSF file of your own; its result is a speed, not a pass or fail" -->
+```sh
+cargo run --release --features flac-encode --example flac_encode -- FILE.dsf
+```
+
+With `BENCH_FLAC=1` in the environment, `.github/scripts/bench-rounds.sh` runs it in every round
+and `bench-summary.py` adds a table. For that, build the examples with
+`--features flac-encode`. The GitHub workflow does not run it: its Linux image has no `flac`
+package.
+
+File sizes for 10 s of the generated test files (`make-test-dsf.py --music 10 2` and
+`--music 10 6`), `flac` 1.5.0, in bytes. The sizes are within 0.5 % of each other:
+
+| Rate | Level | 2 ch, `flac` | 2 ch, dsd2pcm | 6 ch, `flac` | 6 ch, dsd2pcm |
+|---|---|---:|---:|---:|---:|
+| 88.2 kHz | 0 | 4018762 | 4018718 | 12109639 | 12109639 |
+| 88.2 kHz | 5 | 3493777 | 3493733 | 10354851 | 10354851 |
+| 88.2 kHz | 8 | 3395201 | 3395157 | 10094168 | 10094168 |
+| 176.4 kHz | 0 | 6839283 | 6839239 | 20646773 | 20646773 |
+| 176.4 kHz | 5 | 5244910 | 5244750 | 15828773 | 15828092 |
+| 176.4 kHz | 8 | 4859625 | 4859089 | 14434118 | 14446767 |
+| 352.8 kHz | 0 | 10476194 | 10476150 | 31930005 | 31930005 |
+| 352.8 kHz | 5 | 7811646 | 7850519 | 24194883 | 24195700 |
+| 352.8 kHz | 8 | 6019239 | 6009851 | 18839495 | 18870876 |
+
+Speed has only been measured on a busy machine (Ryzen 9 5950X, load average about 50, two
+rounds): the median ratios of the 18 cells ran from 0.82x to 1.54x of the tool's speed, and
+single rounds from 0.52x to 2.12x. That shows no large gap between the two, and no more than that.
 
 ## Known gaps
 

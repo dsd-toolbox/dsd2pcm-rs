@@ -73,8 +73,12 @@ replays it. Every fixed finding also gets a regression test in `crates/dsd2pcm/t
 
 ## Coverage
 
+From the repository root. The command needs the settings in `fuzz/.cargo/config.toml`, which cargo
+reads only inside the `fuzz` directory:
+
 <!-- docs-run: checkout=1 -->
 ```sh
+cd fuzz
 rustup component add llvm-tools-preview --toolchain nightly
 cargo +nightly fuzz coverage dsf_read
 ```
