@@ -54,9 +54,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}  # PRs read main's cache, only main writes it
           prefix-key: v0-rust-ubi10-msrv
-      # The command-line tool declares rust-version 1.85 (clap), so it is built by the 1.85 step below.
-      - run: cargo check --workspace --exclude dsd2pcm-cli --locked
-      - run: cargo build --workspace --exclude dsd2pcm-cli --locked --release
+      # The command-line tool (clap) and the C library (FLAC output) declare rust-version 1.85: the 1.85 step below builds them.
+      - run: cargo check -p dsd2pcm --locked
+      - run: cargo build -p dsd2pcm --locked --release
       # In a container, without unshare -rn: offline by --offline and an empty CARGO_HOME. The
       # ci.yml job capi-src also takes the network away.
       - name: The C library's source archive builds offline (.github/scripts/check-capi-src.sh)
@@ -96,7 +96,7 @@ jobs:
         shell: bash
     steps:
       - name: Packages
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc gcc-c++ make cmake && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc && dnf clean all
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -125,15 +125,20 @@ jobs:
             *all*) flags=(--all-features) ;;
             *) echo "::error::unknown feature job"; exit 1 ;;
           esac
-          # The command-line tool declares rust-version 1.85 (clap), so the minimum Rust leaves it out.
-          [[ "$FEATURE_JOB" == msrv-* ]] && flags+=(--exclude dsd2pcm-cli)
+          # The minimum Rust is the library's. The command-line tool, the C library and the library's feature
+          # flac-encode need Rust 1.85, which the msrv job builds.
+          pkgs=(--workspace)
+          case "$FEATURE_JOB" in
+            msrv-all) pkgs=(-p dsd2pcm); flags=(--features flac) ;;
+            msrv-*) pkgs=(-p dsd2pcm) ;;
+          esac
           case "$FEATURE_WHAT" in
             check)
-              cargo check --workspace --locked "${flags[@]}"
-              cargo build --workspace --locked --release "${flags[@]}"
+              cargo check "${pkgs[@]}" --locked "${flags[@]}"
+              cargo build "${pkgs[@]}" --locked --release "${flags[@]}"
               ;;
             test)
-              cargo test --workspace --lib --bins --locked "${flags[@]}"
+              cargo test "${pkgs[@]}" --lib --bins --locked "${flags[@]}"
               ;;
             *) echo "::error::unknown feature command"; exit 1 ;;
           esac

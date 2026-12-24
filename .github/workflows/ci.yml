@@ -263,9 +263,18 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests at every SIMD level
         run: .github/scripts/test-simd-levels.sh
-      # libFLAC is built here with the runner's own cmake and compiler (feature flac-encode, off in the released files).
-      - name: FLAC output, the writer and the tool (feature flac-encode)
-        run: cargo test --locked -p dsd2pcm -p dsd2pcm-cli --features dsd2pcm/flac-encode,dsd2pcm-cli/flac-encode --lib --bins --test args flac
+      - name: The reference flac tool
+        run: |
+          out=$(.github/scripts/install-flac.sh)
+          echo "$out"
+          if [[ "$RUNNER_OS" == Windows ]]; then tail -n 1 <<< "$out" >> "$GITHUB_PATH"; fi
+      - name: FLAC output against WAV output, judged by libFLAC
+        env:
+          DSD2PCM_NEED_FLAC: "1"
+        run: |
+          cargo test --release --locked -p dsd2pcm --features flac-encode --lib flac_write
+          cargo test --release --locked -p dsd2pcm --features flac-encode --test flac_output
+          cargo test --release --locked -p dsd2pcm-cli --test args
 
   # The C library (crates/dsd2pcm-capi): the committed header matches cbindgen, compiles as
   # C99 and C11, and C programs link against the static library and run

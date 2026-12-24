@@ -4,7 +4,8 @@ description = "C interface to dsd2pcm: DSD to PCM conversion"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
+# FLAC output (rusty_flac) needs Rust 1.85; the library crate stays at the workspace's rust-version.
+rust-version = "1.85"
 # Not published: the C library ships as release archives (docs/c-api.md).
 publish = false
 build = "build.rs"
@@ -25,8 +26,8 @@ dsd2pcm.workspace = true
 [features]
 # Off by default: the C interface converts DSD input only, and without it the library
 # contains no third-party code (only Rust's standard library).
-default = []
+default = ["flac-encode"]
 flac = ["dsd2pcm/flac"]
-# FLAC output (`DSD2PCM_OUTPUT_FLAC`): libFLAC, built from source (needs cmake and a C
-# compiler). Off by default; without it the option returns `DSD2PCM_E_NOT_BUILT`.
+# FLAC output (`DSD2PCM_OUTPUT_FLAC`; rusty_flac, Rust alone). Without it the option returns
+# `DSD2PCM_E_NOT_BUILT`.
 flac-encode = ["dsd2pcm/flac-encode"]

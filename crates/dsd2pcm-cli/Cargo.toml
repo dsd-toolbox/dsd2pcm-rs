@@ -33,7 +33,7 @@ signal-hook.workspace = true
 tempfile.workspace = true
 
 [features]
-default = ["flac"]
+default = ["flac", "flac-encode"]
 flac = ["dsd2pcm/flac"]
-# FLAC output (libFLAC; needs cmake and a C compiler to build). Off by default.
+# FLAC output (rusty_flac, Rust alone).
 flac-encode = ["dsd2pcm/flac-encode"]
