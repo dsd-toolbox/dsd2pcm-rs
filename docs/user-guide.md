@@ -12,7 +12,9 @@ part is all a listener needs. Every option is listed in [options](options.md).
    file for your system and unpack it. The steps are under
    [Windows](#first-conversion-on-windows), [macOS](#first-conversion-on-macos) and
    [Install](#install). With Rust 1.85 or later, `cargo install dsd2pcm-cli` does the same.
-2. **Convert one file.** The name of the output chooses the format: `.flac` or `.wav`.
+2. **Convert one file.** Go to the folder with your files first (`cd "My Music/Album One"`, with
+   your own folder). The name of the output chooses the format: `.flac` gives FLAC, every other
+   name gives WAV, so type the ending with care.
 
    <!-- docs-run: checkout=1 image=fedora-net group=flac-output timeout=3600 setup="dnf -y -q --setopt=install_weak_deps=False install gcc git-core python3 && .github/scripts/rust-setup.sh 1.100.0 && ~/.cargo/bin/cargo install --locked --path crates/dsd2pcm-cli --root ~/.local && python3 -I .github/scripts/make-test-dsf.py --music 2 2 '01 - Track.dsf'" expect="Hz -> 176400 Hz" -->
    ```sh
@@ -25,8 +27,9 @@ part is all a listener needs. Every option is listed in [options](options.md).
    2822400 Hz -> 176400 Hz, 4.01 s of audio in 0.06 s (62.4x real time), clipped samples: 0 [0, 0]
    ```
 
-3. **Convert a whole folder.** The tool converts one file for each run, so a small loop runs
-   it for every DSF file of the folder you are in. On Linux and macOS:
+3. **Convert a whole folder.** The tool converts one file at a time. This loop runs it for
+   every DSF file in the current folder; the new files appear beside the old ones, and an
+   existing output file is overwritten. On Linux and macOS:
 
    <!-- docs-run: skip="needs a folder of DSF files; run by hand with the 0.3.3 build on a folder with spaces in the names" -->
    <!-- docs-lint: ignore placeholder -- the loop variable stands for each file name in turn; nothing to type in its place -->
@@ -110,7 +113,7 @@ dsd2pcm "01 - Track.dsf" "01 - Track.wav"
 
 The line gives the input and output rates, the length of the audio, the time taken, and the
 number of clipped samples: the total, then one number for each channel. An existing output
-file is replaced only when the conversion succeeds; with `-n` it is never replaced.
+file is overwritten, and only when the conversion succeeds. Add `-n` to stop that.
 
 ## Rate, cutoff and filter
 
