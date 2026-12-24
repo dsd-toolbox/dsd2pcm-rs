@@ -185,8 +185,14 @@ fn metaflac(file: &Path) -> Option<Meta> {
         );
         o.stdout
     };
-    let tags = run(&["--no-utf8-convert", "--export-tags-to=-"]);
-    let tags = String::from_utf8(tags).unwrap();
+    // Into files, not to standard output, which Windows may change on the way.
+    let export = |what: &str, args: &[&str]| {
+        let f = file.with_extension(what);
+        let to = format!("--export-{what}-to={}", f.display());
+        run(&[args, &[to.as_str()]].concat());
+        std::fs::read(&f).unwrap()
+    };
+    let tags = String::from_utf8(export("tags", &["--no-utf8-convert"])).unwrap();
     let list = run(&["--list", "--no-utf8-convert", "--block-type=PICTURE"]);
     let list = String::from_utf8_lossy(&list).into_owned();
     let mut pictures = Vec::new();
@@ -215,7 +221,7 @@ fn metaflac(file: &Path) -> Option<Meta> {
                 .unwrap()
         };
         let n = format!("--block-number={}", block.lines().next().unwrap().trim());
-        let data = run(&[&n, "--export-picture-to=-"]);
+        let data = export("picture", &[n.as_str()]);
         pictures.push((
             // "type: 6 (PICTURE)" is the block's, "type: 3 (Cover (front))" the picture's.
             number_last("type:"),

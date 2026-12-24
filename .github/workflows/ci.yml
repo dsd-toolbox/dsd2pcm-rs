@@ -273,7 +273,7 @@ jobs:
           DSD2PCM_NEED_FLAC: "1"
         run: |
           cargo test --release --locked -p dsd2pcm --features flac-encode --lib flac_write
-          cargo test --release --locked -p dsd2pcm --features flac-encode --test flac_output
+          cargo test --release --locked -p dsd2pcm --features flac-encode --test flac_output --test flac_tags
           cargo test --release --locked -p dsd2pcm-cli --test args
 
   # The C library (crates/dsd2pcm-capi): the committed header matches cbindgen, compiles as
