@@ -313,7 +313,7 @@ fn salvage() {
     assert!(d.join("two.wav").is_file());
 }
 
-/// The help offers FLAC output only in a build that can write it (the release archives cannot).
+/// The help offers FLAC output only in a build that can write it.
 #[test]
 fn the_help_offers_what_the_build_can_do() {
     let (_t, d) = dir("help");
@@ -326,7 +326,11 @@ fn the_help_offers_what_the_build_can_do() {
     assert_eq!(help.contains("--format wav|flac"), flac, "{help}");
     assert_eq!(help.contains("--compression"), flac, "{help}");
     assert_eq!(help.contains("PCM WAV or FLAC"), flac, "{help}");
-    assert_eq!(help.contains("--features flac-encode"), !flac, "{help}");
+    assert_eq!(
+        help.contains("the only one this build writes. A"),
+        !flac,
+        "{help}"
+    );
 }
 
 #[cfg(not(feature = "flac-encode"))]

@@ -2,12 +2,51 @@
 
 # FLAC output: design note
 
-Written before the code and kept for its reasons. FLAC output is in the library, the C interface and
-the tool since 0.3.1, behind the feature `flac-encode`, which is off by default; the release archives are
-built without it ([user guide](user-guide.md#flac-output)). Tags taken from the DSD file and Ogg FLAC are not done.
+Written before the code and kept for its reasons; the choice in section 1 is history: from 0.3.3 on the encoder
+is `rusty_flac`, not libFLAC ([below](#the-encoder-since-033)). FLAC output is in the library, the C interface and the
+tool ([user guide](user-guide.md#flac-output)); tags taken from the DSD file and Ogg FLAC are not done.
 
 FLAC input exists (`flac` feature, `claxon`, [design.md](design.md#flac-input-flacrs-feature-flac)).
 This note is about writing FLAC: from the library, from `convert_file` and from the tool.
+
+## The encoder since 0.3.3
+
+**Decision of 2026-12-24: `rusty_flac` 0.7.1 (Apache-2.0), pinned exactly, in place of libFLAC.** It is Rust
+alone, so FLAC output needs no `cmake`, no C compiler and no `unsafe` of ours, and it is on in the release
+archives of every platform. libFLAC, as the tool `flac`, stays the judge in the tests.
+
+- **Correct:** `tests/flac_output.rs` compares the FLAC file with the WAV of the same conversion, bit for bit, for
+  every filter, cutoff, rate, channel count and level, down to one sample and none, and with clipping. claxon and
+  libFLAC decode it, and the MD5 in the header is computed again. The release builds run it on every platform, with `flac` required.
+- **The same bytes everywhere:** the encoder takes its mathematical functions from the crate `libm`; a test holds the hash.
+- **What it does not do, and we do:** it writes STREAMINFO only; the Vorbis comments and the block headers are ours.
+- **Size and speed against libFLAC** (six recordings, whole conversion): at level 5 the same size at 88.2 and
+  176.4 kHz and 5 % larger at 352.8 kHz; at level 8, 4 % larger at 176.4 kHz and 13 % at 352.8 kHz, in a third to a half of
+  the CPU time. Its level 8 costs hardly more than its level 5, so 8 is the default. Against libFLAC's
+  default, 5, that gives files 10 % smaller at 176.4 kHz and of the same size (within 0.5 %) at 88.2 and 352.8 kHz.
+- **Library:** the feature stays off by default there, because `rusty_flac` needs Rust 1.85 and the library supports 1.83.
+
+### Vetting: `rusty_flac` 0.7.1 (STANDARDS rule 11)
+
+Read on 24 Dec 2026: crates.io through `crate-vet`; its tracker read was refused (rate limit), so the trackers were read with `gh api` by hand.
+
+| | `rusty_flac` 0.7.1 | `libflac-sys` 0.3.4 (until now) | `flacenc` 0.5.1 |
+|---|---|---|---|
+| Licence | Apache-2.0 | BSD-3-Clause | Apache-2.0 |
+| Downloads, all / 90 days | 21,163 / 20,842 | 133,064 / 75,975 | 1,225,163 / 543,143 |
+| Reverse dependencies | 5 | 9 | 73 |
+| Releases, all / 12 months; newest | 17 / 17; 1 day old | 9 / 0; 445 days old | 8 / 0; 371 days old |
+| Issues: all / closed / open | 5 / 4 / 1 | 6 / 6 / 0 | 28 / 19 / 9 |
+| Needs at build time | Rust 1.85 | `cmake` and a C compiler for each target | Rust |
+
+- **Tracker health:** a small sample, and three of the five issues are ours or the maintainer's own. All four closed ones were fixed, in 12 days at most. The oldest open one is two days old (46, the smaller findings of our audit), answered by the maintainer with a state for every point. No open bug that makes the encoder write wrong audio is known to us. Open there: more tests with files of other encoders, and conditions of some `unsafe` kernels that only debug builds check.
+- **Activity:** first published on 13 Aug 2026; last real fix 0.7.1 on 23 Dec 2026. One owner on crates.io; nearly all commits come from two accounts.
+- **Fit:** it streams block by block, so memory stays flat; it takes 24-bit samples and every rate we write; it writes no tags, which we do.
+- **Why not `flacenc`:** no streaming interface (issue 91, open since 2023), and open bugs that concern us: output of several GB for some blocks (256) and an unseekable file (242).
+- **Why not stay with `libflac-sys`:** it is the more proven encoder, and at level 8 the files of `rusty_flac` are up to 13 % larger than its files. But it needs `cmake` and a C compiler for each target and brings C code and `unsafe` calls of ours; that is why no released build wrote FLAC so far.
+- **Why a release one day old:** the 14 days in `dependabot.yml` guard against a bad update nobody has looked at. Here the whole difference to the audited 0.6.0 was read, the version is pinned exactly with its checksum in the lock file, and 0.7.1 holds repairs we want (a range check on every sample, the sample rate in every frame header). Waiting would mean shipping an older version without them.
+- **If the maintainer stops:** the pin keeps working, and copies of the repository and of the crate file are kept. The encoder sits behind `FlacWriter` in one file (`enc.rs`), so `libflac-sys` can come back without a change for users.
+- **`libm` 0.2.16** (MIT): the mathematics of the Rust project itself (`rust-lang/compiler-builtins`), used for the same bytes on every platform.
 
 ## 1. Encoder
 
@@ -100,8 +139,9 @@ Step 2 runs the probes first.
 
 ### Other costs of libFLAC
 
-- The C interface (`dsd2pcm-capi`) stays free of third-party code: its default features
-  stay empty and it never turns FLAC output on. `check-capi-no-claxon.sh` gets a sibling
+- The C interface (`dsd2pcm-capi`) stays free of third-party code (up to 0.3.2; since 0.3.3
+  it holds `rusty_flac` and `libm`): its default features stay empty and it never turns FLAC
+  output on. `check-capi-no-claxon.sh` gets a sibling
   that lists libFLAC symbols (`FLAC__`) in the same way, in step 2.
 - cargo-deny: `all-features = true`, so the BSD licence and the crate's tree (`libc`,
   `cmake`, `cc`) are checked at once; `bans.multiple-versions` must be re-checked for `cc`
@@ -286,9 +326,9 @@ Not decided here; the order the note's text implies:
 
 ## Where it is tested
 
-The writer and the tool's FLAC option run in CI on x86-64 Linux (every pull request, with the C interface), macOS on Apple silicon and
-Windows x86-64 (GitHub, every push of `main`). Not tested: musl, aarch64 and 32-bit x86 Linux, and Intel macOS. The
-released files are built without the feature, so this matters only to a program that turns `flac-encode` on.
+On x86-64 Linux with every pull request; on macOS (Apple silicon) and Windows with every push of `main`; and natively
+on every platform of the release archives in the release build: Linux x86-64, 64-bit ARM and 32-bit x86 with
+glibc, x86-64 and 64-bit ARM with musl, macOS on Apple silicon and Intel, Windows with MSVC and with MinGW-w64.
 
 ## See also
 

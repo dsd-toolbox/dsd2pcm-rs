@@ -1,4 +1,4 @@
-//! `dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav` (and `OUT.flac` in a build with the feature `flac-encode`)
+//! `dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav|OUT.flac` (WAV only in a build without the feature `flac-encode`)
 
 use dsd2pcm::{
     convert_file_to, Cutoff, Filter, OutputFormat, OutputOptions, PcmOptions, PcmRate, Threads,
@@ -15,7 +15,7 @@ use std::time::Instant;
 #[allow(unsafe_code)]
 mod windows;
 
-// The help text names only what this build can do: a build without `flac-encode`, as the release archives are, writes WAV only.
+// The help text names only what this build can do: a build without `flac-encode` writes WAV only.
 macro_rules! usage_1 {
     () => {
         "usage: dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff "
@@ -73,7 +73,7 @@ options: [--format wav|flac] [--bits 24] [--compression 0-8] ",
     "--format wav|flac: the output file format (default: flac if OUT ends in .flac in any
 case, else wav).
 --bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
---compression 0-8: FLAC compression level (default 5, as the flac tool); FLAC only.
+--compression 0-8: FLAC compression level (default 8, the smallest files); FLAC only.
 ",
     usage_4!()
 );
@@ -87,8 +87,8 @@ options: [--format wav] [--bits 24] ",
     "WAV",
     usage_3!(),
     "--format wav: the output file format, the only one this build writes. A name ending in
-.flac is refused. For FLAC output build the tool with its feature flac-encode:
-cargo install dsd2pcm-cli --features flac-encode (needs cmake and a C compiler).
+.flac is refused. For FLAC output build the tool with its feature flac-encode, which
+is on by default.
 --bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
 ",
     usage_4!()

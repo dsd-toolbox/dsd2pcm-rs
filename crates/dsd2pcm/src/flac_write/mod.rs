@@ -1,29 +1,29 @@
-//! FLAC writer (feature `flac-encode`, off by default), encoding with libFLAC.
+//! FLAC writer (feature `flac-encode`, off by default in the library), encoding with `rusty_flac`,
+//! in Rust alone.
 //!
 //! [`FlacWriter`] is the sibling of [`crate::wav::WavWriter`]: it takes interleaved
 //! samples, 16 or 24 bits, one to eight channels, and writes a native FLAC stream with
 //! STREAMINFO (total samples and MD5) patched in by [`FlacWriter::finish`], which is why
 //! the output must be `Write + Seek`. The channel mask goes in the Vorbis comment
 //! `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, as the reference `flac` tool writes it and
-//! [`crate::flac::FlacReader`] reads it. libFLAC writes its own vendor string (its
-//! version, fixed by the exact `libflac-sys` pin), no padding block is written and libFLAC
-//! runs on one thread, so the same input and settings give the same bytes within a release ([design note](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/main/docs/flac-output-design.md)).
+//! [`crate::flac::FlacReader`] reads it. The vendor string names the encoder and its version,
+//! fixed by the exact pin; no padding block is written. The encoder runs on one thread and takes
+//! its mathematical functions from the crate `libm`, so the same input and settings give the same
+//! bytes on every platform within a release ([design note](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/main/docs/flac-output-design.md)).
 //!
 //! [`create_flac_file`] writes a file the way `convert_file` writes a WAV: into a temporary
 //! file in the target's directory, renamed into place on success, and with
 //! `no_clobber` refusing an existing output atomically.
-//!
-//! All `unsafe` is in `ffi.rs`.
 
-mod ffi;
+mod enc;
 
 use crate::error::{unsupported, ArgumentKind, Error, Result, UnsupportedKind};
-use ffi::{Config, Encoder, Failure};
+use enc::{Config, Encoder, Failure};
 use std::fs::File;
 use std::io::{BufWriter, Seek, Write};
 use std::path::Path;
 
-/// Frames given to libFLAC in one call.
+/// Frames given to the encoder in one call.
 const CHUNK_FRAMES: usize = 1 << 14;
 /// STREAMINFO holds at most 2^36 - 1 samples per channel.
 const MAX_FRAMES: u64 = (1 << 36) - 1;
@@ -57,21 +57,23 @@ impl FlacBits {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FlacOptions {
-    /// libFLAC compression level, 0 to 8 (default 5, as `flac`).
+    /// Compression level, 0 to 8 (default 8). The encoder has three
+    /// steps: 0 to 2, 3 to 5 and 6 to 8 each give the same file. The highest costs little more time.
     pub compression: u8,
     /// Channel mask (`WAVE_FORMAT_EXTENSIBLE` bits, one per channel), or 0 for none.
     /// `None` is [`crate::wav::channel_mask`] of the channel count.
     pub mask: Option<u32>,
     /// Vorbis comments `(key, value)`, in order. Keys are printable ASCII without `=`.
     pub tags: Vec<(String, String)>,
-    /// libFLAC's verify mode (decodes what it encodes and compares); slower.
+    /// Decodes every frame before it is written and compares it with the samples given; slower. A
+    /// difference is an error.
     pub verify: bool,
 }
 
 impl Default for FlacOptions {
     fn default() -> Self {
         FlacOptions {
-            compression: 5,
+            compression: 8,
             mask: None,
             tags: Vec::new(),
             verify: false,
@@ -106,9 +108,10 @@ impl<W: Write + Seek> std::fmt::Debug for FlacWriter<W> {
 fn failure(f: Failure) -> Error {
     match f {
         Failure::Io(e) => Error::Io(e),
-        Failure::Encoder(s) => Error::Io(std::io::Error::other(format!(
-            "FLAC encoder failed (state {s})"
-        ))),
+        Failure::Encoder(e) => Error::Io(std::io::Error::other(format!("FLAC encoder: {e}"))),
+        Failure::Verify => Error::Io(std::io::Error::other(
+            "FLAC encoder: a frame does not decode to its samples (verify mode)",
+        )),
     }
 }
 
@@ -146,8 +149,8 @@ impl<W: Write + Seek> FlacWriter<W> {
                 "FLAC writer: 1..8 channels",
             ));
         }
-        // FLAC stores the rate in 20 bits. The subset (which libFLAC enforces) allows up to
-        // 655350 Hz, and above 65535 Hz only a multiple of 10 (found by the flac_write fuzz target).
+        // FLAC stores the rate in 20 bits. The subset, which every decoder reads, allows up to
+        // 655350 Hz, and above 65535 Hz only a multiple of 10.
         if rate == 0 || rate > 655_350 || (rate > 65_535 && rate % 10 != 0) {
             return Err(Error::invalid(
                 ArgumentKind::Rate,
@@ -193,7 +196,7 @@ impl<W: Write + Seek> FlacWriter<W> {
             verify: options.verify,
             comments: &lines,
         };
-        let enc = Encoder::new(w, &cfg).map_err(|(_, f)| failure(f))?;
+        let enc = Encoder::new(w, &cfg).map_err(failure)?;
         Ok(FlacWriter {
             enc,
             channels,
@@ -227,8 +230,7 @@ impl<W: Write + Seek> FlacWriter<W> {
         }
         self.check_room((samples.len() / ch) as u64)?;
         for chunk in samples.chunks(CHUNK_FRAMES * ch) {
-            let frames = (chunk.len() / ch) as u32;
-            self.enc.process(chunk, frames).map_err(failure)?;
+            self.enc.process(chunk).map_err(failure)?;
         }
         self.frames += (samples.len() / ch) as u64;
         Ok(())
@@ -260,8 +262,7 @@ impl<W: Write + Seek> FlacWriter<W> {
                 // Sign-extend the 24-bit value.
                 i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8
             }));
-            let n = (scratch.len() / ch) as u32;
-            if let Err(f) = self.enc.process(&scratch, n) {
+            if let Err(f) = self.enc.process(&scratch) {
                 res = Err(failure(f));
                 break;
             }
@@ -350,5 +351,5 @@ where
     }
 }
 
-#[cfg(all(test, not(miri), feature = "flac"))]
+#[cfg(all(test, feature = "flac"))]
 mod tests;

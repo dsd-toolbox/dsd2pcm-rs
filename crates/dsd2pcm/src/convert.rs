@@ -137,7 +137,7 @@ pub struct OutputOptions {
     pub no_clobber: bool,
     /// The file format of the output (default: WAV).
     pub format: OutputFormat,
-    /// libFLAC compression level, 0 to 8, for [`OutputFormat::Flac`]; `None` is the default, 5.
+    /// FLAC compression level, 0 to 8, for [`OutputFormat::Flac`]; `None` is the default, 8.
     /// A level above 8 is refused with [`Error::InvalidArgument`] before anything is written.
     pub flac_compression: Option<u8>,
 }
@@ -149,7 +149,7 @@ pub enum OutputFormat {
     /// 24-bit WAV (RF64 above 4 GiB).
     #[default]
     Wav,
-    /// 24-bit FLAC, written with libFLAC at its default compression level and with the
+    /// 24-bit FLAC, written at the highest compression level and with the
     /// channel mask. Needs the `flac-encode` feature: without it [`convert_file_to`] fails
     /// with [`Error::Unsupported`] before anything is written.
     Flac,
@@ -388,7 +388,7 @@ pub fn convert_file_to(
                 .unwrap_or_else(|| crate::wav::channel_mask(info.channels));
             let options = FlacOptions {
                 mask: Some(mask),
-                compression: out_opts.flac_compression.unwrap_or(5),
+                compression: out_opts.flac_compression.unwrap_or(8),
                 ..FlacOptions::default()
             };
             let mut report = None;

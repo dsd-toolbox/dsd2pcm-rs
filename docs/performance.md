@@ -278,7 +278,7 @@ same at every SIMD level, as for `fast`.
 `examples/flac_encode.rs` times the library's FLAC writer (feature `flac-encode`) against the
 `flac` command-line tool at the same level, file to file, each on one thread: it converts a DSF
 to 24-bit WAV at each rate, encodes that WAV with both at levels 0, 5 and 8, and checks that
-both files hold the same audio MD5. It needs `flac` on the PATH, and `cmake` to build:
+both files hold the same audio MD5. It needs `flac` on the PATH:
 
 <!-- docs-run: skip="a benchmark that needs an idle machine and a DSF file of your own; its result is a speed, not a pass or fail" -->
 ```sh
@@ -291,23 +291,28 @@ and `bench-summary.py` adds a table. For that, build the examples with
 package.
 
 File sizes for 10 s of the generated test files (`make-test-dsf.py --music 10 2` and
-`--music 10 6`), `flac` 1.5.0, in bytes. The sizes are within 0.5 % of each other:
+`--music 10 6`), `flac` 1.5.0, in bytes:
 
 | Rate | Level | 2 ch, `flac` | 2 ch, dsd2pcm | 6 ch, `flac` | 6 ch, dsd2pcm |
 |---|---|---:|---:|---:|---:|
-| 88.2 kHz | 0 | 4018762 | 4018718 | 12109639 | 12109639 |
-| 88.2 kHz | 5 | 3493777 | 3493733 | 10354851 | 10354851 |
-| 88.2 kHz | 8 | 3395201 | 3395157 | 10094168 | 10094168 |
-| 176.4 kHz | 0 | 6839283 | 6839239 | 20646773 | 20646773 |
-| 176.4 kHz | 5 | 5244910 | 5244750 | 15828773 | 15828092 |
-| 176.4 kHz | 8 | 4859625 | 4859089 | 14434118 | 14446767 |
-| 352.8 kHz | 0 | 10476194 | 10476150 | 31930005 | 31930005 |
-| 352.8 kHz | 5 | 7811646 | 7850519 | 24194883 | 24195700 |
-| 352.8 kHz | 8 | 6019239 | 6009851 | 18839495 | 18870876 |
+| 88.2 kHz | 0 | 4018762 | 3758704 | 12109639 | 11057218 |
+| 88.2 kHz | 5 | 3493777 | 3493670 | 10354851 | 10354032 |
+| 88.2 kHz | 8 | 3395201 | 3395368 | 10094168 | 10095776 |
+| 176.4 kHz | 0 | 6839283 | 6628227 | 20646773 | 19453558 |
+| 176.4 kHz | 5 | 5244910 | 5223771 | 15828773 | 15778228 |
+| 176.4 kHz | 8 | 4859625 | 5030310 | 14434118 | 14886751 |
+| 352.8 kHz | 0 | 10476194 | 10283519 | 31930005 | 29840344 |
+| 352.8 kHz | 5 | 7811646 | 7817302 | 24194883 | 23334420 |
+| 352.8 kHz | 8 | 6019239 | 7255977 | 18839495 | 21784930 |
 
-Speed has only been measured on a busy machine (Ryzen 9 5950X, load average about 50, two
-rounds): the median ratios of the 18 cells ran from 0.82x to 1.54x of the tool's speed, and
-single rounds from 0.52x to 2.12x. That shows no large gap between the two, and no more than that.
+Generated tones are easier than music. On six recordings, whole files, the sizes against `flac` at the same level were:
+equal (within 0.1 %) at level 5 for 88.2 and 176.4 kHz and 5 % larger for 352.8 kHz; at level 8, 4 % larger for
+176.4 kHz and 13 % for 352.8 kHz. `flac -8` tries more ways to code each block, and takes two to three times the CPU
+time for a whole conversion. dsd2pcm's default is 8: against `flac`'s default, 5, its files were 10 % smaller at
+176.4 kHz and within 0.5 % at the other two rates.
+
+Speed has only been measured on a busy machine (AMD Ryzen AI Max+ 395, load average about 50), so read it as rough: at level 0
+dsd2pcm ran at 0.8 to 0.95 of the tool's speed, at level 5 at 1.0 to 1.9 times and at level 8 at 2.2 to 10 times.
 
 ## Known gaps
 

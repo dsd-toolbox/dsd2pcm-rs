@@ -16,11 +16,11 @@ them on, and fails offline without a registry index, so the manifests lose them.
 - the workspace has the two crates only, with the same [workspace.package], the dsd2pcm
   entry of [workspace.dependencies] (default features off), the entries of the VENDORED
   crates (dsd2pcm inherits them with `workspace = true`) and the same [profile] tables;
-- dsd2pcm keeps the dependencies named in VENDORED and loses its dev-dependencies (the
-  archive has no tests), the optional claxon and libflac-sys and the `flac` and
-  `flac-encode` features that turn them on (the C library is built without them:
-  docs/c-api.md), and declares cfg(feature = "flac") and cfg(feature = "flac-encode") as known, so the sources compile without a warning;
-- dsd2pcm-capi loses its `flac` and `flac-encode` features, which only forward dsd2pcm's.
+- dsd2pcm keeps the dependencies named in VENDORED (rusty_flac among them, for the feature
+  `flac-encode`: FLAC output, on by default in the C library) and loses its dev-dependencies (the
+  archive has no tests), the optional claxon and the feature `flac` that turns it on (FLAC input: the C
+  library is built without it), and declares cfg(feature = "flac") as known, so the sources compile without a warning;
+- dsd2pcm-capi loses its `flac` feature, which only forwards dsd2pcm's.
 
 Every other key is kept as it is. Anything this script does not know (a new dependency, a
 new top-level table, a feature that needs `flac`) stops it, so a change to the manifests is
@@ -38,10 +38,12 @@ CRATES = ("dsd2pcm", "dsd2pcm-capi")
 # Keys a crate manifest may have; anything else stops the script.
 CRATE_KEYS = {"package", "lib", "features", "dependencies", "dev-dependencies", "lints"}
 # Registry crates the archive carries in vendor/ (a new one is looked at before it ships).
-VENDORED = {"prodash", "tempfile", "thiserror"}
-# Features that switch on a codec: not in the archive (the C library is built without them).
-STRIPPED = ("flac", "flac-encode")
-FLAC_CFG = {"level": "warn", "check-cfg": ['cfg(feature, values("flac", "flac-encode"))']}
+VENDORED = {"prodash", "rusty_flac", "tempfile", "thiserror"}
+# Features of dsd2pcm that may turn on a vendored crate.
+VENDORED_FEATURES = {"flac-encode": ["dep:rusty_flac"]}
+# Features that are not in the archive (the C library is built without them).
+STRIPPED = ("flac",)
+FLAC_CFG = {"level": "warn", "check-cfg": ['cfg(feature, values("flac"))']}
 
 
 class Refused(Exception):
@@ -91,7 +93,7 @@ def strip_flac(name, m):
     for f, v in feats.items():
         if f in STRIPPED or f == "default":
             continue
-        need(not any(x in STRIPPED or x.split("/")[-1] in STRIPPED or x in ("dep:claxon", "dep:libflac-sys") for x in v), f"{name}: feature {f} needs flac")
+        need(not any(x in STRIPPED or x.split("/")[-1] in STRIPPED or x == "dep:claxon" for x in v), f"{name}: feature {f} needs flac")
     for f in STRIPPED:
         feats.pop(f, None)
     if "default" in feats:
@@ -105,9 +107,8 @@ def crate(name, m, ws_deps=()):
     strip_flac(name, m)
     deps = m.get("dependencies", {})
     if name == "dsd2pcm":
-        for codec in ("claxon", "libflac-sys"):
-            spec = deps.pop(codec, None)
-            need(spec is None or (isinstance(spec, dict) and spec.get("optional") is True), f"dsd2pcm: {codec} is not optional")
+        spec = deps.pop("claxon", None)
+        need(spec is None or (isinstance(spec, dict) and spec.get("optional") is True), "dsd2pcm: claxon is not optional")
         need(set(deps) <= VENDORED, f"dsd2pcm: dependencies the archive cannot build offline: {sorted(set(deps) - VENDORED)}")
         for d, spec in deps.items():
             need(isinstance(spec, str) or (isinstance(spec, dict) and not {"path", "git", "registry"} & set(spec)), f"dsd2pcm: dependency {d} is not from the crates.io registry")
@@ -120,7 +121,8 @@ def crate(name, m, ws_deps=()):
         need(m.get("lints") in (None, {"workspace": True}), f"{name}: lints other than `workspace = true`")
         need(deps == {"dsd2pcm": {"workspace": True}}, f"{name}: dependencies other than the workspace's dsd2pcm: {sorted(deps)}")
     for f, v in m.get("features", {}).items():
-        need(all(not x.startswith("dep:") for x in v), f"{name}: feature {f} turns on a dependency")
+        known = name == "dsd2pcm" and v == VENDORED_FEATURES.get(f)
+        need(known or all(not x.startswith("dep:") for x in v), f"{name}: feature {f} turns on a dependency")
     return m
 
 

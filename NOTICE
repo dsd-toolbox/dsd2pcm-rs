@@ -23,9 +23,36 @@ This product includes code ported from or copied from:
 The pysacd filter's first stage uses the byte lookup-table technique of Sebastian
 Gesemann's dsd2pcm (2009, BSD-3-Clause); no code is taken from it.
 
-Builds with the feature `flac-encode` link libFLAC (Copyright (C) 2000-2009 Josh Coalson,
-2011-2025 Xiph.Org Foundation, BSD-3-Clause) and libogg (Copyright (c) 2002 Xiph.Org Foundation,
-BSD-3-Clause), through the `libflac-sys` crate; their licence texts are in the crate's source
-and must accompany binaries that include them.
+Builds with the feature `flac-encode`, as the released command-line tool and C library are,
+include the crate rusty_flac (https://github.com/Remade-With-Rust/rusty_flac, Apache-2.0;
+the licence text is in LICENSE-APACHE), Copyright 2026 Mata Network, which encodes the FLAC output, and the crate libm
+(https://github.com/rust-lang/compiler-builtins), which rusty_flac uses for its mathematics.
+libm is under the MIT licence:
+
+    Copyright (c) 2018 Jorge Aparicio
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+libm is derived from musl libc (https://www.musl-libc.org/, MIT), Copyright © 2005-2020
+Rich Felker, et al., whose mathematics is in large part Copyright © 1993,2004 Sun
+Microsystems, © 2003-2011 David Schultz, © 2003-2009 Steven G. Kargl, © 2003-2009 Bruce D.
+Evans, © 2008 Stephen L. Moshier or © 2017-2018 Arm Limited, and from the CORE-MATH project
+(https://core-math.gitlabpages.inria.fr/, MIT).
 
 PROVENANCE.md has the file-by-file details.

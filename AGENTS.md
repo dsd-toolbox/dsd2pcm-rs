@@ -23,7 +23,7 @@
   `[lints]` deny `unsafe_code`, `unsafe_op_in_unsafe_fn` and `clippy::undocumented_unsafe_blocks`,
   and the CI lint job enforces them; `fuzz/` has the same table). Today: `decimator/dispatch.rs`
   (calls into `#[target_feature]` builds), the C interface's `crates/dsd2pcm-capi/src/ffi.rs`
-  and its tests, `crates/dsd2pcm/src/flac_write/ffi.rs` (libFLAC calls, feature `flac-encode`), the CLI's `windows.rs` (one console call), and the test allocators in
+  and its tests, the CLI's `windows.rs` (one console call), and the test allocators in
   `crates/dsd2pcm/tests` and `fuzz/`. Each block has a `// SAFETY:` note. A new `allow` needs review.
 - **C interface.** Regenerate `crates/dsd2pcm-capi/include/dsd2pcm.h` with cbindgen after
   any change to the exported items; `crates/dsd2pcm-capi/check.sh` checks it and runs the C

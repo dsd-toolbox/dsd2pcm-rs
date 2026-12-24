@@ -236,7 +236,11 @@ jobs:
           sw_vers
           [[ "$(uname -m)" == "$ARCH" ]] || { echo "::error::runner is $(uname -m), expected $ARCH"; exit 1; }
           echo "RUSTFLAGS=$MATRIX_RUSTFLAGS --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/dsd2pcm" >> "$GITHUB_ENV"
+      - name: The reference flac tool, for the FLAC output tests
+        run: .github/scripts/install-flac.sh
       - name: Build and test
+        env:
+          DSD2PCM_NEED_FLAC: "1"
         run: |
           cargo build --release --locked -p dsd2pcm-cli
           cargo test --release --locked --workspace
@@ -529,7 +533,11 @@ jobs:
           rustup toolchain install "$RUST_STABLE" --profile minimal
           rustup default "$RUST_STABLE"
           echo "RUSTFLAGS=-C target-cpu=x86-64 -C target-feature=+crt-static" >> "$GITHUB_ENV"
+      - name: The reference flac tool, for the FLAC output tests
+        run: .github/scripts/install-flac.sh | tail -n 1 >> "$GITHUB_PATH"
       - name: Build and test
+        env:
+          DSD2PCM_NEED_FLAC: "1"
         run: |
           cargo build --release --locked -p dsd2pcm-cli
           cargo test --release --locked --workspace
@@ -635,6 +643,7 @@ jobs:
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-binutils
             mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-flac
       - name: Rust
         run: |
           rustup toolchain install "$RUST_STABLE-$TARGET" --profile minimal --force-non-host
@@ -644,6 +653,8 @@ jobs:
           uname -s
           echo "RUSTFLAGS=-C target-cpu=x86-64" >> "$GITHUB_ENV"
       - name: Build and test
+        env:
+          DSD2PCM_NEED_FLAC: "1"
         run: |
           cargo build --release --locked -p dsd2pcm-cli
           cargo test --release --locked --workspace

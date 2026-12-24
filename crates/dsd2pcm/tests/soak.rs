@@ -635,8 +635,7 @@ fn iteration(
 
     // The FLAC writer (feature `flac-encode`): random PCM of a random size through
     // `FlacWriter` and back through `FlacReader`; every tenth iteration through
-    // `create_flac_file` on disk. libFLAC allocates with C `malloc`, which the live-heap
-    // count does not see: the resident-set check judges it.
+    // `create_flac_file` on disk.
     #[cfg(all(feature = "flac", feature = "flac-encode"))]
     flac_write_round(i, rng, tmp);
 

@@ -31,7 +31,12 @@ runs:
         . "$RUNNER_TEMP/release.env"
         sudo apt-get update -q
         sudo apt-get install -y -q --no-install-recommends gcc-multilib
+    - name: The reference flac tool, for the FLAC output tests
+      shell: bash
+      run: .github/scripts/install-flac.sh
     - name: Build and test, linked against glibc 2.17 (or musl)
+      env:
+        DSD2PCM_NEED_FLAC: "1"
       shell: bash
       run: |
         . "$RUNNER_TEMP/release.env"

@@ -120,9 +120,9 @@ jobs:
         run: cargo fmt --all --check
       - if: needs.changes.outputs.code != 'false'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Clippy with FLAC output (libFLAC, needs cmake)
+      - name: Clippy without FLAC output (the library's default)
         if: needs.changes.outputs.code != 'false'
-        run: cargo clippy -p dsd2pcm -p dsd2pcm-capi -p dsd2pcm-cli --features dsd2pcm/flac-encode,dsd2pcm-capi/flac-encode,dsd2pcm-cli/flac-encode --all-targets --locked -- -D warnings
+        run: cargo clippy -p dsd2pcm -p dsd2pcm-capi -p dsd2pcm-cli --no-default-features --features dsd2pcm/flac --all-targets --locked -- -D warnings
       - name: Docs, every warning an error
         if: needs.changes.outputs.code != 'false'
         env: {RUSTDOCFLAGS: "-D warnings"}
@@ -289,11 +289,11 @@ jobs:
           [[ "$msrv" =~ ^1\.[0-9]+(\.[0-9]+)?$ ]] || { echo "no rust-version in Cargo.toml"; exit 1; }
           echo "MSRV: $msrv"; echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
           rustup toolchain list | grep -q "^$msrv" || rustup toolchain install "$msrv" --profile minimal
-      # The command-line tool declares rust-version 1.85 (clap): the 1.85 step below builds it.
+      # The command-line tool (clap) and the C library (FLAC output) declare rust-version 1.85: the 1.85 step below builds them.
       - if: needs.changes.outputs.code != 'false'
-        run: cargo check --workspace --exclude dsd2pcm-cli --locked
+        run: cargo check -p dsd2pcm --locked
       - if: needs.changes.outputs.code != 'false'
-        run: cargo build --workspace --exclude dsd2pcm-cli --locked --release
+        run: cargo build -p dsd2pcm --locked --release
       - name: The command-line tool and the tests build with Rust 1.85
         if: needs.changes.outputs.code != 'false'
         run: |
