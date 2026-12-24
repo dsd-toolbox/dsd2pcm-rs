@@ -1,0 +1,56 @@
+# The tests on macOS (Apple silicon), a workflow of their own since 0.3.4: GitHub is often short
+# of these machines, and neither a merge nor a release waits for them. Nightly on main and on the
+# release tag. The release's own macOS jobs are in release.yml.
+name: macos
+
+on:
+  push:
+    tags: ["v*", "!v*-rc*"]
+  schedule:
+    - cron: "47 5 * * *"  # nightly, 05:47 UTC (odd minute, staggered)
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_STABLE: 1.100.0
+  CARGO_PROFILE_DEV_OPT_LEVEL: "2"  # as in ci.yml: optimised, with debug assertions and overflow checks
+
+jobs:
+  macos:
+    name: tests (aarch64-macos)
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST_STABLE" --profile minimal
+          rustup default "$RUST_STABLE"
+          rustc -vV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3 # zizmor: ignore[cache-poisoning] -- check-only workflow, saves only on main
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tests at every SIMD level
+        run: .github/scripts/test-simd-levels.sh
+      - name: The reference flac tool
+        run: |
+          .github/scripts/install-flac.sh
+      - name: FLAC output against WAV output, judged by libFLAC
+        env:
+          DSD2PCM_NEED_FLAC: "1"
+        run: |
+          cargo test --release --locked -p dsd2pcm --features flac-encode --lib flac_write
+          cargo test --release --locked -p dsd2pcm --features flac-encode --test flac_output --test flac_tags
+          cargo test --release --locked -p dsd2pcm-cli --test args

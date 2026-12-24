@@ -2,7 +2,7 @@
 
 # Releasing
 
-A release is one annotated tag, `v` plus the workspace version (for example `v0.3.3`), on a
+A release is one annotated tag, `v` plus the workspace version (for example `v0.3.4`), on a
 commit on `main`. Pushing the tag runs `.github/workflows/release.yml`, which builds, tests,
 publishes to crates.io and creates the GitHub release. Everything else on this page is done by
 the maintainer, who holds the tag, crates.io and repository-admin rights.
@@ -41,25 +41,25 @@ The assets in all:
 
 | Asset | Platform |
 |---|---|
-| `dsd2pcm-0.3.3-src.tar.gz` | (from 0.2.0) The source: the tagged commit's whole tree (workspace, `fuzz/`, `docs/`) |
-| `dsd2pcm-0.3.3-x86_64-linux.tar.gz` | Linux x86_64, glibc 2.17 or later |
-| `dsd2pcm-0.3.3-aarch64-linux.tar.gz` | Linux aarch64, glibc 2.17 or later |
-| `dsd2pcm-0.3.3-i686-linux.tar.gz` | Linux 32-bit x86 (Pentium 4 and later), glibc 2.17 or later |
-| `dsd2pcm-0.3.3-x86_64-linux-musl.tar.gz` | (from 0.2.0) Linux x86_64, statically linked (musl): any Linux |
-| `dsd2pcm-0.3.3-aarch64-linux-musl.tar.gz` | (from 0.2.0) Linux aarch64, statically linked (musl): any Linux |
-| `dsd2pcm-0.3.3-aarch64-macos.tar.gz` | macOS 11 or later, Apple silicon; signed (Developer ID) and notarised |
-| `dsd2pcm-0.3.3-x86_64-macos.tar.gz` | (from 0.2.0) macOS 11 or later, Intel; signed (Developer ID) and notarised |
-| `dsd2pcm-0.3.3-x86_64-windows.zip` | Windows 10 and later, x86_64; C runtime linked in; not code-signed |
-| `libdsd2pcm-0.3.3-x86_64-linux.tar.gz` | C library, Linux x86_64, glibc 2.17 or later; static library marked for the CET shadow stack |
-| `libdsd2pcm-0.3.3-aarch64-linux.tar.gz` | C library, Linux aarch64, glibc 2.17 or later |
-| `libdsd2pcm-0.3.3-i686-linux.tar.gz` | C library, Linux 32-bit x86, glibc 2.17 or later |
-| `libdsd2pcm-0.3.3-x86_64-linux-musl.tar.gz` | (from 0.2.0) C library, Linux x86_64, musl 1.2.3 or later (Alpine 3.17 or later); static library marked for the CET shadow stack |
-| `libdsd2pcm-0.3.3-aarch64-linux-musl.tar.gz` | (from 0.2.0) C library, Linux aarch64, musl 1.2.3 or later |
-| `libdsd2pcm-0.3.3-aarch64-macos.tar.gz` | C library, macOS 11 or later, Apple silicon; `libdsd2pcm.1.dylib` signed and notarised |
-| `libdsd2pcm-0.3.3-x86_64-macos.tar.gz` | (from 0.2.0) C library, macOS 11 or later, Intel; `libdsd2pcm.1.dylib` signed and notarised |
-| `libdsd2pcm-0.3.3-x86_64-windows.zip` | C library, Windows 10 and later, x86_64, for MSVC |
-| `libdsd2pcm-0.3.3-x86_64-windows-gnu.zip` | (from 0.2.0) C library, Windows 10 and later, x86_64, for MinGW-w64 gcc (msvcrt) |
-| `libdsd2pcm-0.3.3-src.tar.gz` | (from 0.2.0) The C library's source: `dsd2pcm` and `dsd2pcm-capi` as a workspace of their own, for an offline build ([c-api.md](c-api.md#offline-source-build)) |
+| `dsd2pcm-0.3.4-src.tar.gz` | (from 0.2.0) The source: the tagged commit's whole tree (workspace, `fuzz/`, `docs/`) |
+| `dsd2pcm-0.3.4-x86_64-linux.tar.gz` | Linux x86_64, glibc 2.17 or later |
+| `dsd2pcm-0.3.4-aarch64-linux.tar.gz` | Linux aarch64, glibc 2.17 or later |
+| `dsd2pcm-0.3.4-i686-linux.tar.gz` | Linux 32-bit x86 (Pentium 4 and later), glibc 2.17 or later |
+| `dsd2pcm-0.3.4-x86_64-linux-musl.tar.gz` | (from 0.2.0) Linux x86_64, statically linked (musl): any Linux |
+| `dsd2pcm-0.3.4-aarch64-linux-musl.tar.gz` | (from 0.2.0) Linux aarch64, statically linked (musl): any Linux |
+| `dsd2pcm-0.3.4-aarch64-macos.tar.gz` | macOS 11 or later, Apple silicon; signed (Developer ID) and notarised |
+| `dsd2pcm-0.3.4-x86_64-macos.tar.gz` | (from 0.2.0) macOS 11 or later, Intel; signed (Developer ID) and notarised |
+| `dsd2pcm-0.3.4-x86_64-windows.zip` | Windows 10 and later, x86_64; C runtime linked in; not code-signed |
+| `libdsd2pcm-0.3.4-x86_64-linux.tar.gz` | C library, Linux x86_64, glibc 2.17 or later; static library marked for the CET shadow stack |
+| `libdsd2pcm-0.3.4-aarch64-linux.tar.gz` | C library, Linux aarch64, glibc 2.17 or later |
+| `libdsd2pcm-0.3.4-i686-linux.tar.gz` | C library, Linux 32-bit x86, glibc 2.17 or later |
+| `libdsd2pcm-0.3.4-x86_64-linux-musl.tar.gz` | (from 0.2.0) C library, Linux x86_64, musl 1.2.3 or later (Alpine 3.17 or later); static library marked for the CET shadow stack |
+| `libdsd2pcm-0.3.4-aarch64-linux-musl.tar.gz` | (from 0.2.0) C library, Linux aarch64, musl 1.2.3 or later |
+| `libdsd2pcm-0.3.4-aarch64-macos.tar.gz` | C library, macOS 11 or later, Apple silicon; `libdsd2pcm.1.dylib` signed and notarised |
+| `libdsd2pcm-0.3.4-x86_64-macos.tar.gz` | (from 0.2.0) C library, macOS 11 or later, Intel; `libdsd2pcm.1.dylib` signed and notarised |
+| `libdsd2pcm-0.3.4-x86_64-windows.zip` | C library, Windows 10 and later, x86_64, for MSVC |
+| `libdsd2pcm-0.3.4-x86_64-windows-gnu.zip` | (from 0.2.0) C library, Windows 10 and later, x86_64, for MinGW-w64 gcc (msvcrt) |
+| `libdsd2pcm-0.3.4-src.tar.gz` | (from 0.2.0) The C library's source: `dsd2pcm` and `dsd2pcm-capi` as a workspace of their own, for an offline build ([c-api.md](c-api.md#offline-source-build)) |
 
 A `dsd2pcm-` archive holds `dsd2pcm` (or `dsd2pcm.exe`), `README.md`, `LICENSE-MIT`,
 `LICENSE-APACHE` and `NOTICE`. A `libdsd2pcm-` archive holds `include/dsd2pcm.h`, the shared library
@@ -75,25 +75,25 @@ it is built without the `flac` feature, and
 MSVC one for claxon symbols with `nm` (in `check-capi-archive.sh`, after its own tests on
 Linux and macOS). The command-line tool
 has eight platforms and the C library nine: the MinGW-w64 build is the C library only (the MSVC
-`dsd2pcm.exe` serves Windows). `dsd2pcm-0.3.3-src.tar.gz` is
-`git archive --format=tar --prefix=dsd2pcm-0.3.3/ v0.3.3 | gzip -n -9`: the files carry the
+`dsd2pcm.exe` serves Windows). `dsd2pcm-0.3.4-src.tar.gz` is
+`git archive --format=tar --prefix=dsd2pcm-0.3.4/ v0.3.4 | gzip -n -9`: the files carry the
 commit's time, so the same command on the tag gives the same tar (and, with GNU gzip, the
 same bytes); the workflow checks that the C library builds from it (`cargo build --release
---locked -p dsd2pcm-capi` in the unpacked folder). `libdsd2pcm-0.3.3-src.tar.gz` is made by
+--locked -p dsd2pcm-capi` in the unpacked folder). `libdsd2pcm-0.3.4-src.tar.gz` is made by
 `.github/scripts/make-capi-src.sh` from the tag (the same commit gives the same bytes), and
 `.github/scripts/check-capi-src.sh` checks it: made twice with the same bytes, the expected
 files, a `Cargo.lock` of the two crates only, `cargo build --offline --locked --release -p
 dsd2pcm-capi` with an empty `CARGO_HOME` and no network, and `examples/minimal.c` run
 against the result. Every archive has a `.sha256` file and a
 build provenance attestation (`.intoto.jsonl`, also stored with GitHub). `SHA256SUMS` lists every archive:
-58 files in all (19 archives, 19 `.sha256`, 19 `.intoto.jsonl`, `SHA256SUMS`): 46 of them in
-the first step (15 archives) and 12 more in the second (4 archives, with `SHA256SUMS` replaced by
-the full list).
+58 files in all (19 archives, 19 `.sha256`, 19 `.intoto.jsonl`, `SHA256SUMS`): 34 of them in
+the first step (11 archives), 12 more with the Linux aarch64 files and 12 with the macOS files (4 archives
+each, with `SHA256SUMS` replaced by the full list).
 
 ## How the workflow runs
 
 1. **version and tag**: every crate has the workspace version (in `Cargo.toml` and
-   `Cargo.lock`), crates that use `dsd2pcm` pin it exactly (`=0.3.3`, through
+   `Cargo.lock`), crates that use `dsd2pcm` pin it exactly (`=0.3.4`, through
    `dsd2pcm.workspace = true`), the tag is `v` plus that version, it is an annotated tag on
    the run's commit, and that commit is on `main` (`git merge-base --is-ancestor` against a
    fresh fetch of `main`). Then `cargo publish --dry-run` packages and verifies every crate.
@@ -137,30 +137,40 @@ the full list).
    the smoke tests. Bare Mach-O files cannot be stapled: macOS looks the ticket up online.
    A tag without the signing secrets fails here, before anything is published; a dry run
    signs without a certificate (ad hoc) and does not notarise.
-3. **same output everywhere**: the fifteen archives of the first step (with the two source
-   archives, job `source archive`) are there and match their `.sha256`, and all seven binaries
+3. **same output everywhere**: the eleven archives of the first step (with the two source
+   archives, job `source archive`) are there and match their `.sha256`, and all five binaries
    made byte-identical output from the test file. The `binary (aarch64-linux)` and
-   `binary (aarch64-linux-musl)` jobs run beside it and nothing here waits for them; see
-   step 6.
+   `binary (aarch64-linux-musl)` jobs and the macOS jobs run beside it and nothing here waits for them; see
+   steps 6 and 7.
 4. **publish to crates.io** (tag only): in the GitHub environment `release`, so it starts by
    itself 10 minutes after the checks are green. Nobody approves it: to stop a release,
    cancel the run before then. Trusted publishing: the job's OIDC token is exchanged for
    a crates.io token valid for 30 minutes and revoked when the job ends. No crates.io token
    is stored in the repository.
 5. **GitHub release** (tag only, after the crates): checksums, attestation, release, without
-   the Linux aarch64 files.
+   the Linux aarch64 and the macOS files. The workflow's own notes end with the block "Tested before release",
+   which `.github/scripts/tested-before-release.sh` counts from the job records of the released
+   commit, in a job of its own that can only read. A figure that cannot be read is left out, and the release never fails for it. What the
+   block names as not covered is `NOT_COVERED` in `release.yml`: change it with the
+   [test plan](release-test-plan.md).
 6. **Linux aarch64** (tag only): `same output (linux aarch64)` checks the four archives (their
    checksums, exactly these files, and the same output from the test file as the x86_64 tool)
    and `GitHub release (linux aarch64)` adds them to the release once step 5 has made it, with
    their own attestations, their lines in `SHA256SUMS` and the notes' line "the Linux aarch64
    files follow" replaced by their names. If they do not pass, `issue for late aarch64 files`
    opens one issue (label `release follow-up`, when the repository has it) that stays open until they are out.
+7. **macOS** (tag only, a step of its own since 0.3.4, because GitHub is often short of Apple silicon
+   machines): the same for the four macOS archives, in `same output (macos)`, `GitHub release (macos)`
+   and `issue for late macOS files` (`.github/scripts/late-files.sh`). A job that GitHub gave up for lack of a machine
+   is repeated with "Re-run failed jobs"; the files are then added by themselves.
 
-A manual run (Actions, release, "Run workflow") is a dry run: steps 1 to 3, nothing published.
+A manual run (Actions, release, "Run workflow") is a dry run: steps 1 to 3 without macOS, nothing published. With `part`: `macos` it runs the
+macOS jobs alone.
 
 Permissions: every workflow reads only (`contents: read`). Only `sign and notarise
 (macos)` sees the six `MACOS_*` secrets, and only in its signing step. The crates job adds
-`id-token: write` (for crates.io). The release job adds `contents: write` (the release),
+`id-token: write` (for crates.io). The job `figures for the notes` adds
+`actions: read` (the job records) and cannot write. The release job adds `contents: write` (the release),
 `id-token: write` and `attestations: write` (the attestation). Every action is pinned by
 commit SHA; checkouts keep no credentials.
 
@@ -244,9 +254,9 @@ steps 1 to 5 for that crate alone.
 
 1. On `main`, through a pull request: set `version` under `[workspace.package]` and the
    `version` of `dsd2pcm` under `[workspace.dependencies]` in `Cargo.toml` to the new
-   version (`"0.3.3"` and `"=0.3.3"` for 0.3.3), run `cargo update --workspace` and
+   version (`"0.3.4"` and `"=0.3.4"` for 0.3.4), run `cargo update --workspace` and
    `cargo update --manifest-path fuzz/Cargo.toml -p dsd2pcm`, turn `## Unreleased` in
-   CHANGELOG.md into the version and date (`## 0.3.3 - 2026-12-24` for 0.3.3), and update the version in README and docs (the
+   CHANGELOG.md into the version and date (`## 0.3.4 - 2026-12-24` for 0.3.4), and update the version in README and docs (the
    `versions` check of `docs.yml` lists every place). CI must be green on that commit; the
    Quick start check skips with a notice until the tag is released.
 2. Optional: a dry run of the release workflow on `main` (Actions, release, Run workflow).
@@ -256,8 +266,8 @@ steps 1 to 5 for that crate alone.
    <!-- docs-run: skip="maintainer step: needs push rights and creates the release tag" -->
    ```sh
    git fetch origin
-   git tag -a v0.3.3 -m "dsd2pcm 0.3.3" origin/main
-   git push origin v0.3.3
+   git tag -a v0.3.4 -m "dsd2pcm 0.3.4" origin/main
+   git push origin v0.3.4
    ```
 
    Check first that `git log -1 origin/main` is the approved commit.
@@ -271,13 +281,13 @@ steps 1 to 5 for that crate alone.
 
    <!-- docs-run: skip="maintainer step: needs a GitHub login for gh" -->
    ```sh
-   gh release download v0.3.3 -R dsd-toolbox/dsd2pcm-rs -p dsd2pcm-0.3.3-x86_64-linux.tar.gz
-   gh attestation verify dsd2pcm-0.3.3-x86_64-linux.tar.gz -R dsd-toolbox/dsd2pcm-rs --signer-workflow dsd-toolbox/dsd2pcm-rs/.github/workflows/release.yml --source-ref refs/tags/v0.3.3 --deny-self-hosted-runners
+   gh release download v0.3.4 -R dsd-toolbox/dsd2pcm-rs -p dsd2pcm-0.3.4-x86_64-linux.tar.gz
+   gh attestation verify dsd2pcm-0.3.4-x86_64-linux.tar.gz -R dsd-toolbox/dsd2pcm-rs --signer-workflow dsd-toolbox/dsd2pcm-rs/.github/workflows/release.yml --source-ref refs/tags/v0.3.4 --deny-self-hosted-runners
    ```
 
    From 0.2.0 on, also run the source archives' commands in [c-api.md](c-api.md) (download,
-   `sha256sum -c`, `gh attestation verify`, unpack, build), for `dsd2pcm-0.3.3-src.tar.gz`
-   and for `libdsd2pcm-0.3.3-src.tar.gz` ([Offline source build](c-api.md#offline-source-build)),
+   `sha256sum -c`, `gh attestation verify`, unpack, build), for `dsd2pcm-0.3.4-src.tar.gz`
+   and for `libdsd2pcm-0.3.4-src.tar.gz` ([Offline source build](c-api.md#offline-source-build)),
    against the new tag.
 6. Release notes: the workflow writes the same notes for every release. Put the version's
    CHANGELOG section on top of them, from a clone of the release commit. A section that begins with
@@ -285,9 +295,9 @@ steps 1 to 5 for that crate alone.
 
    <!-- docs-run: skip="maintainer step: needs a GitHub login with write access to the release" -->
    ```sh
-   awk '/^## /{h=$0; f=($2=="0.3.3"); next} /^Not published; released as part of 0\.3\.3/{f=1; print h "\n"} f' CHANGELOG.md > notes.md
-   gh release view v0.3.3 -R dsd-toolbox/dsd2pcm-rs --json body -q .body >> notes.md
-   gh release edit v0.3.3 -R dsd-toolbox/dsd2pcm-rs --notes-file notes.md
+   awk '/^## /{h=$0; f=($2=="0.3.4"); next} /^Not published; released as part of 0\.3\.4/{f=1; print h "\n"} f' CHANGELOG.md > notes.md
+   gh release view v0.3.4 -R dsd-toolbox/dsd2pcm-rs --json body -q .body >> notes.md
+   gh release edit v0.3.4 -R dsd-toolbox/dsd2pcm-rs --notes-file notes.md
    ```
 
 7. Yank: when the release fixes security issues, yank the affected earlier versions of both
@@ -331,6 +341,9 @@ manual run is in the environment `release`: it starts after the 10-minute wait, 
 A dry run (Actions, release, on a branch) can show this: tick `arm_fail` and the aarch64 jobs
 fail on purpose while the rest completes; a second run with `part` `arm` then checks the aarch64
 files.
+
+The macOS files work the same way: `part`: `macos`, and the issue "Release vX.Y.Z: the macOS files are
+not yet published".
 
 GitHub's immutable releases would stop this: files cannot be added to a published release that
 is immutable, and the second step fails with a message saying so, before it changes anything.

@@ -157,6 +157,50 @@ fn flac_seeds() {
     }
 }
 
+/// An album's ID3v2.`v` tag: text in every encoding the version has, a genre number, a comment,
+/// lyrics, and a PNG and a JPEG picture with readable heads.
+fn id3_tag(v: u8) -> Vec<u8> {
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x02\x58\0\0\x01\x90\x08\x03\0\0\0crc!\0\0\0\x03PLTEabccrc!";
+    let jpeg = b"\xFF\xD8\xFF\xFE\0\x04ab\xFF\xC0\0\x11\x08\0\x20\0\x40\x03";
+    let utf16 = b"\x01\xFF\xFEA\0\0\0\xFE\xFF\0B";
+    let pic = |mime3: &[u8], mime: &[u8], kind: u8, data: &[u8]| {
+        let m = if v == 2 { mime3.to_vec() } else { [mime, b"\0"].concat() };
+        [b"\0", &m[..], &[kind], b"d\0", data].concat()
+    };
+    let frames: [(&[u8; 3], &[u8; 4], Vec<u8>); 13] = [
+        (b"TT2", b"TIT2", b"\0Title".to_vec()),
+        (b"TP1", b"TPE1", utf16.to_vec()),
+        (b"TAL", b"TALB", b"\x02\0A\0B".to_vec()),
+        (b"TRK", b"TRCK", b"\x003/12".to_vec()),
+        (b"TPA", b"TPOS", b"\x031/2".to_vec()),
+        (b"TYE", b"TYER", b"\x001959".to_vec()),
+        (b"TDA", b"TDAT", b"\x001708".to_vec()),
+        (b"TCO", b"TCON", b"\0(4)Eurodisco\0(51)(39)\x0017".to_vec()),
+        (b"TXX", b"TXXX", b"\0REPLAYGAIN_TRACK_GAIN\0-3 dB".to_vec()),
+        (b"COM", b"COMM", b"\0engd\0text".to_vec()),
+        (b"ULT", b"USLT", b"\0eng\0la".to_vec()),
+        (b"PIC", b"APIC", pic(b"PNG", b"image/png", 3, png)),
+        (b"PIC", b"APIC", pic(b"JPG", b"image/", 1, jpeg)),
+    ];
+    let mut body = Vec::new();
+    for (id22, id, data) in &frames {
+        // Sizes are under 128, so the plain and the synchsafe form are the same.
+        let n = data.len() as u8;
+        assert!(n < 128);
+        if v == 2 {
+            body.extend([id22[0], id22[1], id22[2], 0, 0, n]);
+        } else {
+            body.extend(*id);
+            body.extend([0, 0, 0, n, 0, 0]);
+        }
+        body.extend(data);
+    }
+    let n = body.len();
+    let mut t = vec![b'I', b'D', b'3', v, 0, 0, 0, 0, (n >> 7) as u8, n as u8 & 0x7F];
+    t.extend(body);
+    t
+}
+
 fn put(dir: &str, name: &str, bytes: &[u8]) {
     let d = Path::new("corpus").join(dir);
     fs::create_dir_all(&d).unwrap();
@@ -168,6 +212,9 @@ fn main() {
     ext.extend_from_slice(&[0xFF; 4]);
     ext.resize(10 + 32, 0);
     put("id3_read", "v23-ext-header-size-ffffffff", &ext);
+    for v in 2..=4 {
+        put("id3_read", &format!("album-v2{v}"), &id3_tag(v));
+    }
     put("dsf_read", "mono-dsd64", &dsf(1, 40, 2_822_400, 0, None));
     put(
         "dsf_read",

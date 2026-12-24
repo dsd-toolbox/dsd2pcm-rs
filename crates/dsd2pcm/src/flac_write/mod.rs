@@ -16,12 +16,16 @@
 //! `no_clobber` refusing an existing output atomically.
 
 mod enc;
+mod picture;
+mod tags;
 
 use crate::error::{unsupported, ArgumentKind, Error, Result, UnsupportedKind};
+use crate::id3::Picture;
 use enc::{Config, Encoder, Failure};
 use std::fs::File;
 use std::io::{BufWriter, Seek, Write};
 use std::path::Path;
+pub use tags::tags_from_id3;
 
 /// Frames given to the encoder in one call.
 const CHUNK_FRAMES: usize = 1 << 14;
@@ -31,6 +35,8 @@ const MAX_FRAMES: u64 = (1 << 36) - 1;
 const MAX_TAG_BYTES: usize = 1 << 20;
 /// Most Vorbis comments.
 const MAX_TAGS: usize = 4096;
+/// Most pictures.
+const MAX_PICTURES: usize = 64;
 const MASK_KEY: &str = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK";
 
 /// Sample size of a FLAC output.
@@ -65,6 +71,9 @@ pub struct FlacOptions {
     pub mask: Option<u32>,
     /// Vorbis comments `(key, value)`, in order. Keys are printable ASCII without `=`.
     pub tags: Vec<(String, String)>,
+    /// Pictures, in order, each at most 16 MiB; at most one each of the kinds 1 and 2 (the file
+    /// icons), as FLAC asks.
+    pub pictures: Vec<Picture>,
     /// Decodes every frame before it is written and compares it with the samples given; slower. A
     /// difference is an error.
     pub verify: bool,
@@ -76,6 +85,7 @@ impl Default for FlacOptions {
             compression: 8,
             mask: None,
             tags: Vec::new(),
+            pictures: Vec::new(),
             verify: false,
         }
     }
@@ -188,6 +198,15 @@ impl<W: Write + Seek> FlacWriter<W> {
             }
             lines.push(l);
         }
+        let icons = |k: u8| options.pictures.iter().filter(|p| p.kind == k).count();
+        if options.pictures.len() > MAX_PICTURES || icons(1) > 1 || icons(2) > 1 {
+            return Err(Error::invalid(
+                ArgumentKind::Tag,
+                "too many FLAC pictures, or a file icon twice",
+            ));
+        }
+        let pictures = options.pictures.iter().map(picture::block);
+        let pictures = pictures.collect::<Result<Vec<_>>>()?;
         let cfg = Config {
             bits: bits.bits(),
             channels: u32::from(channels),
@@ -195,6 +214,7 @@ impl<W: Write + Seek> FlacWriter<W> {
             compression: u32::from(options.compression),
             verify: options.verify,
             comments: &lines,
+            pictures: &pictures,
         };
         let enc = Encoder::new(w, &cfg).map_err(failure)?;
         Ok(FlacWriter {

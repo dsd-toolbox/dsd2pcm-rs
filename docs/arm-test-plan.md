@@ -8,7 +8,7 @@ runner (label `lab-arm64`, real hardware, no emulation). `.forgejo/workflows/nig
 schedule. The measured times per leg are in the table below (each leg writes `arm-time.log` as an artifact, and the status `candidate-gate / arm` gives the three times).
 
 Rules in force (since 2026-12-18): ARM is tested on real ARM hardware only (no qemu as a test signal; the
-qemu row of `docs/release-test-plan.md` is a local aid, not ARM proof). Only arm64 labels are ever on the judy
+qemu row of `docs/release-test-plan.md` is a local aid, not ARM proof). Only arm64 labels are ever on the ARM
 runners (`lab-arm64`, `lab-arm64-fuse`), and no non-ARM job is put on them. The legs of this product run in
 sequence on the one runner (`needs:`); there is no wide userland matrix as a gate leg. ARM CI (nightly, by hand and on `v*` tags) of the
 public repository runs on GitHub's `ubuntu-24.04-arm` runners. No valgrind, fuzzing, Miri or multi-hour soak on

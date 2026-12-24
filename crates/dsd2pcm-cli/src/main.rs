@@ -5,7 +5,7 @@ use dsd2pcm::{
 };
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -66,14 +66,16 @@ File names may be in any encoding the system allows."
 const USAGE: &str = concat!(
     usage_1!(),
     "OUT.wav|OUT.flac
-options: [--format wav|flac] [--bits 24] [--compression 0-8] ",
+options: [--format wav|flac] [--bits 24] [--compression 0-8] [--no-tags] ",
     usage_2!(),
     "WAV or FLAC",
     usage_3!(),
     "--format wav|flac: the output file format (default: flac if OUT ends in .flac in any
-case, else wav).
+case, else wav; the ending of another audio format, such as .mp3, needs this option).
 --bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
 --compression 0-8: FLAC compression level (default 8, the smallest files); FLAC only.
+--no-tags: leave out the title, artist, cover and other tags of the DSF file, which a FLAC
+file gets otherwise. A WAV file never has them, and tags of a DFF file are not read.
 ",
     usage_4!()
 );
@@ -148,6 +150,7 @@ fn command() -> clap::Command {
         ("single-thread", None),
         ("no-clobber", Some('n')),
         ("salvage", None),
+        ("no-tags", None),
         ("help", Some('h')),
         ("version", Some('V')),
     ] {
@@ -216,7 +219,9 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
         }
     };
     let mut opts = PcmOptions::new(PcmRate::Hz176400);
-    let out_opts = OutputOptions::default().with_no_clobber(m.get_flag("no-clobber"));
+    let out_opts = OutputOptions::default()
+        .with_no_clobber(m.get_flag("no-clobber"))
+        .with_no_tags(m.get_flag("no-tags"));
     opts.salvage = m.get_flag("salvage");
     if let Some(v) = value("rate")? {
         let hz: u32 = v.parse().map_err(|_| format!("bad rate {v:?}"))?;
@@ -269,17 +274,23 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
         .get_many::<OsString>("files")
         .map(|f| f.map(PathBuf::from).collect())
         .unwrap_or_default();
-    if pos.len() != 2 {
-        return Err("need IN and OUT".into());
+    match pos.len() {
+        2 => {}
+        n if n > 2 => return Err(too_many_files(n)),
+        _ => return Err(format!("need IN and OUT: {EXAMPLE}")),
     }
     let out = pos.pop().unwrap_or_default();
     let inp = pos.pop().unwrap_or_default();
-    let by_name = out
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("flac"));
+    let mut note = None;
     let format = match value("format")?.as_deref() {
-        None if by_name => OutputFormat::Flac,
-        None | Some("wav") => OutputFormat::Wav,
+        None => {
+            let f = format_by_name(&out)?;
+            if f == OutputFormat::Wav {
+                note = odd_ending(&out);
+            }
+            f
+        }
+        Some("wav") => OutputFormat::Wav,
         Some("flac") => OutputFormat::Flac,
         Some(v) => return Err(format!("format {v:?}: wav or flac")),
     };
@@ -308,7 +319,80 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
             .ok_or_else(|| format!("--compression {v:?}: a whole number from 0 to 8"))?;
         out_opts = out_opts.with_flac_compression(level);
     }
+    if let Some(note) = note {
+        eprintln!("dsd2pcm: {note}");
+    }
     Ok((inp, out, opts, out_opts))
+}
+
+const EXAMPLE: &str = "for example dsd2pcm song.dsf song.wav";
+
+/// The tool converts one file at a time: more than two names are usually a `*.dsf`.
+fn too_many_files(n: usize) -> String {
+    let each = if cfg!(windows) {
+        "Get-ChildItem *.dsf | ForEach-Object { dsd2pcm -- $_.Name ($_.BaseName + '.wav') }   (in PowerShell)"
+    } else {
+        "for f in *.dsf; do dsd2pcm -- \"$f\" \"${f%.dsf}.wav\"; done"
+    };
+    format!("{n} file names given, but one conversion takes one input and one output file. To convert a folder:\n  {each}")
+}
+
+/// Endings of audio formats that the tool does not write.
+const OTHER_AUDIO: [&str; 23] = [
+    "aac", "ac3", "aif", "aifc", "aiff", "alac", "ape", "caf", "dff", "dsf", "dts", "m4a", "m4b",
+    "mka", "mp3", "mp4", "oga", "ogg", "opus", "tak", "tta", "wma", "wv",
+];
+
+/// The format that the ending of the output's name asks for: FLAC for `.flac`, else WAV. The
+/// ending of another audio format is refused, so that no `.mp3` holds a WAV file.
+fn format_by_name(out: &Path) -> Result<OutputFormat, String> {
+    let is = |want: &str| {
+        out.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(want))
+    };
+    if is("flac") {
+        return Ok(OutputFormat::Flac);
+    }
+    if OTHER_AUDIO.iter().any(|e| is(e)) {
+        let (names, option) = if cfg!(feature = "flac-encode") {
+            (".wav or .flac", "--format wav or --format flac")
+        } else {
+            (".wav", "--format wav")
+        };
+        return Err(format!(
+            "the output name {out:?} is that of a format this tool does not write: use {names}, \
+             or say what to write with {option}"
+        ));
+    }
+    Ok(OutputFormat::Wav)
+}
+
+/// A note when a WAV file gets a name that does not say so, unless `--format` asked for it.
+fn odd_ending(out: &Path) -> Option<String> {
+    let ext = out.extension()?;
+    let wav = ["wav", "wave"].iter().any(|w| ext.eq_ignore_ascii_case(w));
+    (!wav).then(|| format!("note: {out:?} gets a WAV file; its ending does not say so"))
+}
+
+/// The message for a failed conversion, with the file it is about: the input when that cannot
+/// be opened or read as DSD, else both, because an I/O error does not say which one it was.
+fn failure(e: &dsd2pcm::Error, inp: &Path, out: &Path) -> String {
+    use dsd2pcm::Error;
+    match e {
+        Error::Io(_) => {
+            // Only a regular file is opened again: a pipe would wait for its writer.
+            let input = std::fs::metadata(inp).and_then(|m| match m.is_file() {
+                true => std::fs::File::open(inp).map(drop),
+                false => Ok(()),
+            });
+            match input {
+                Err(open) => format!("cannot open {inp:?}: {open}"),
+                Ok(()) => format!("{inp:?} to {out:?}: {e}"),
+            }
+        }
+        Error::Format(_) => format!("{inp:?}: {e}"),
+        _ => e.to_string(),
+    }
 }
 
 /// What to do about `clipped` samples at `gain_db`: 0 dB if the gain was raised, else 3 dB less.
@@ -341,7 +425,7 @@ fn main() -> ExitCode {
         }
         Err(e) => {
             eprintln!("dsd2pcm: {e}");
-            eprintln!("{USAGE}");
+            eprintln!("See dsd2pcm --help for all options.");
             return ExitCode::from(2);
         }
     };
@@ -383,7 +467,7 @@ fn main() -> ExitCode {
             ExitCode::from(exit_status(signal.load(Ordering::Relaxed)))
         }
         Err(e) => {
-            eprintln!("dsd2pcm: {e}");
+            eprintln!("dsd2pcm: {}", failure(&e, &inp, &out));
             ExitCode::FAILURE
         }
     }

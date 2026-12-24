@@ -20,7 +20,7 @@ flac() {
     export CARGO_TARGET_DIR=target-flac
     DSD2PCM_SOAK_ITERATIONS=1000 cargo test --locked -p dsd2pcm --features flac-encode --test soak -- --ignored --nocapture --test-threads=1 || return 1
     cargo test --locked -p dsd2pcm --features flac-encode --lib flac_write || return 1
-    DSD2PCM_NEED_FLAC=1 cargo test --locked -p dsd2pcm --features flac-encode --test flac_output || return 1
+    DSD2PCM_NEED_FLAC=1 cargo test --locked -p dsd2pcm --features flac-encode --test flac_output --test flac_tags || return 1
     cargo test --locked -p dsd2pcm-capi --no-default-features --lib output_format || return 1
     cargo test --locked -p dsd2pcm-cli --no-default-features --features flac --test args
 }

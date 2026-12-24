@@ -124,7 +124,8 @@ impl Threads {
 /// Settings for the output file of [`convert_file_to`]. Start from
 /// [`OutputOptions::default`] (replace an existing output, as [`convert_file`] does) and set
 /// fields; new fields may be added in minor versions, with defaults that keep the old
-/// behaviour.
+/// behaviour, with one exception: since 0.3.4 a FLAC file carries the tags of the input unless
+/// [`OutputOptions::no_tags`] is set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OutputOptions {
@@ -140,6 +141,10 @@ pub struct OutputOptions {
     /// FLAC compression level, 0 to 8, for [`OutputFormat::Flac`]; `None` is the default, 8.
     /// A level above 8 is refused with [`Error::InvalidArgument`] before anything is written.
     pub flac_compression: Option<u8>,
+    /// Leave the tags of the input out of a FLAC file. By default its text and pictures (an
+    /// ID3v2 tag in DSF; DSDIFF tags are not read) go into the FLAC file as Vorbis comments and
+    /// PICTURE blocks. A WAV file never has them.
+    pub no_tags: bool,
 }
 
 /// The file format [`convert_file_to`] writes.
@@ -165,6 +170,12 @@ impl OutputOptions {
     /// [`OutputOptions::flac_compression`] set to `level`.
     pub fn with_flac_compression(mut self, level: u8) -> OutputOptions {
         self.flac_compression = Some(level);
+        self
+    }
+
+    /// [`OutputOptions::no_tags`] set to `on`.
+    pub fn with_no_tags(mut self, on: bool) -> OutputOptions {
+        self.no_tags = on;
         self
     }
 
@@ -386,7 +397,15 @@ pub fn convert_file_to(
             let mask = r
                 .channel_mask()
                 .unwrap_or_else(|| crate::wav::channel_mask(info.channels));
+            let (tags, pictures) = match r.metadata() {
+                Some(tag) if !out_opts.no_tags => {
+                    crate::flac_write::tags_from_id3(tag, opts.gain_db != 0.0)
+                }
+                _ => Default::default(),
+            };
             let options = FlacOptions {
+                tags,
+                pictures,
                 mask: Some(mask),
                 compression: out_opts.flac_compression.unwrap_or(8),
                 ..FlacOptions::default()

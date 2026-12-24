@@ -33,6 +33,10 @@ jobs:
           # on every push says nothing new. Say it in the log and end green; with the secret set the step below runs as before.
           if [ -z "$TOKEN" ]; then echo "tag: repository secret BOT_TOKEN is not set; no tag is made (see docs/pipeline-products.md, Credential)"; exit 0; fi
           curl -fsS -H "Authorization: token $TOKEN" -o /tmp/pipeline.py "$API/repos/$REPO/raw/.forgejo/pipeline/pipeline.py?ref=$BRANCH"
+          # devsys#3206: the figures "what was tested", counted when the final tag is made; a product without the script, or a figure that cannot be read, never holds a release up
+          export LAB_FIGURES=/tmp/lab-figures.sh PROM
+          curl -fsS -H "Authorization: token $TOKEN" -o "$LAB_FIGURES" "$API/repos/$REPO/raw/.forgejo/pipeline/lab-figures.sh?ref=$BRANCH" || rm -f "$LAB_FIGURES"
+          PROM=$(echo "$API" | sed -E 's#^https?://([^/:]+).*#http://\1:30104#')   # the metrics server stands on the Git server's host
           # one decision per minute while the answer is "wait" (gate running, public checks running), until a wall-clock deadline of 285 minutes (the job limit is 300)
           deadline=$(( $(date +%s) + 285 * 60 ))
           while [ "$(date +%s)" -lt "$deadline" ]; do

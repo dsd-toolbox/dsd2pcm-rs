@@ -134,7 +134,7 @@ jobs:
       - name: Which changes need the long checks (selftest)
         run: .github/scripts/needs-long-checks-test.sh
       - name: Release notes script (selftest)
-        run: .github/scripts/release-notes-test.sh
+        run: .github/scripts/release-notes-test.sh && .github/scripts/tested-block-test.sh && .github/scripts/late-files-test.sh
       - name: Gate reuse script (selftest)
         run: python3 -I -B .forgejo/gate/reuse-result.py --self-test
       - name: Pipeline selftest

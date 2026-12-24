@@ -178,18 +178,24 @@ fuzz)
         pids+=("$!")
     done
     rc=0
+    inputs=0 counted=0
     for i in "${!targets[@]}"; do
         t=${targets[$i]}
         st=0
         wait "${pids[$i]}" || st=$?
         pids[i]=""  # reaped: its ID may be reused, so the trap must not signal it
         if [[ $st == 0 ]]; then
-            echo "$t: no failures in $seconds s, $(grep -m1 -o 'stat::number_of_executed_units: [0-9]*' "$root/target/rtp-fuzz-logs/$t.log")"
+            units=$(grep -m1 -o 'stat::number_of_executed_units: [0-9]*' "$root/target/rtp-fuzz-logs/$t.log" || true)
+            echo "$t: no failures in $seconds s, $units"
+            if [[ -n ${units##*: } ]]; then inputs=$((inputs + ${units##*: })) counted=$((counted + 1)); fi
         else
             echo "$t: FAILED (log target/rtp-fuzz-logs/$t.log, input in fuzz/artifacts/$t/)"
             rc=1
         fi
     done
+    # The fuzzers write to their own logs, not to the job's: the release page's figure
+    # (tested-before-release.sh) is read from this line. No line when a target gave no count.
+    if [[ $rc == 0 && $counted == "${#targets[@]}" ]]; then echo "release-figure: fuzz_inputs=$inputs"; fi
     verdict $rc
     ;;
 soak)

@@ -35,9 +35,10 @@ library; the library `dsd2pcm` remains at Rust 1.83.
 | `--filter` | `precise`, `fast`, `pysacd` | `precise` | `precise`: at least 150 dB of stopband for DSD64 input, every rate and cutoff (for DSD128 and DSD256 input, which only `precise` converts, the composite figures have not been measured); `default` is accepted for it. `fast`: scarletbook-pcm 0.7.0's filter, byte-identical with it, lower quality (about 110 dB of stopband) at about 0.55 times precise's CPU time ([performance](performance.md#precise-against-fast-by-rate-and-cutoff)); the default up to 0.1.2. `pysacd`: pysacd's filter and dithered quantiser computed in `f64`, 88.2 and 176.4 kHz only, standard cutoff only. |
 | `--single-thread` | | all cores | Convert on the calling thread only. Not with `--threads` (a usage error, exit status 2). |
 | `--threads` | 1 to 256 | all cores | Convert on at most N threads, the calling one included (`Threads::Count` in Rust, `threads` in C). `1` is `--single-thread`; 0, a count above 256 or anything else is a usage error, and so is giving `--threads` and `--single-thread` together. The output bytes are the same with any count. |
-| `--format` | `wav`, `flac` | by the name of `OUT`: `flac` if it ends in `.flac` (any case), else `wav` | The output file format. The release archives write both from 0.3.3 on. In a build without the feature `flac-encode`, `--format flac` and a `.flac` name are a usage error (exit status 2). `--format wav` writes a WAV whatever the name. |
+| `--format` | `wav`, `flac` | by the name of `OUT`: `flac` if it ends in `.flac` (any case), else `wav`. The ending of another audio format, such as `.mp3`, is refused (exit status 2) unless this option is given; any other ending gets a WAV file and a note on standard error | The output file format. The release archives write both from 0.3.3 on. In a build without the feature `flac-encode`, `--format flac` and a `.flac` name are a usage error (exit status 2). `--format wav` writes a WAV whatever the name. |
 | `--bits` | `24` | `24` | The sample size. 24 is the only one the converter writes; `--bits 16` is refused. |
 | `--compression` | 0 to 8 | `8` | FLAC compression level, on the scale of the `flac` tool. This encoder has three steps: 0 to 2, 3 to 5 and 6 to 8. The highest makes the smallest files and costs little time. At 352.8 kHz the files are up to 13 % larger than those of `flac -8`, which searches longer ([measured](performance.md#flac-writer-against-the-flac-tool)); at the other rates the difference is 4 % or less. Refused with a WAV output. The audio is the same at every level; only size and speed change. |
+| `--no-tags` | | off | FLAC output without the title, artist, cover and other tags of the DSF file ([below](#tags-in-flac-files)). |
 | `-n`, `--no-clobber` | | off | Refuse an existing `OUT` (exit status 1, the file left as it was), and never replace a file that appears at `OUT` during the conversion. |
 | `--salvage` | | off | Salvage mode: convert as much as possible of a damaged DSF or DFF file instead of refusing it. A file that ends before its declared audio is converted up to its last complete block (a DSF block group, a DFF turn of channel bytes); a stretch that cannot be read is replaced by silence of the same length, so timing is kept. Every gap (position, length, reason) is listed on standard error with a warning, and the exit status is 3. The headers must be intact, and the usual limits on size and memory apply. Without it damaged input is refused, as before. See [salvage mode](user-guide.md#salvage-mode). |
 | `--` | | | Ends the options: every later argument is a file name. |
@@ -47,7 +48,7 @@ library; the library `dsd2pcm` remains at Rust 1.83.
 `--version` prints two lines:
 
 ```text
-dsd2pcm 0.3.3
+dsd2pcm 0.3.4
 simd: avx2fma
 ```
 
@@ -59,13 +60,30 @@ The second line is the level the conversion kernels use on this machine: `generi
 |---|---|---|
 | `DSD2PCM_SIMD` | `generic`, `neon`, `sse2`, `avx2`, `avx2fma` | Caps the SIMD level picked at run time (`sse2` and above on x86 and x86_64 only, `neon` on aarch64 only). The output bytes are the same at every level. `dsd2pcm --version` shows the level that results. |
 
+## Tags in FLAC files
+
+A FLAC file gets the tags of the DSF file it is made from (its ID3v2 tag, versions 2.2 to 2.4). Not in it: the tags of a DFF file, which are not read, and tags over 16 MiB. A WAV file has no tags.
+
+| ID3v2 | FLAC |
+|---|---|
+| Title, artist, album, album artist, composer, conductor, genre, label, ISRC and other common text frames | `TITLE`, `ARTIST`, `ALBUM`, `ALBUMARTIST`, `COMPOSER`, `CONDUCTOR`, `GENRE`, `LABEL`, `ISRC` and so on; several values become several comments |
+| Track and disc, such as `3/12` | `TRACKNUMBER` and `TRACKTOTAL`, `DISCNUMBER` and `DISCTOTAL` |
+| Date | `DATE`; the year and the day of versions 2.2 and 2.3 as one date |
+| A genre number, such as `(8)` | its name |
+| User text (`TXXX`) and comments with a description | the description as the name, in capitals |
+| Comments, lyrics | `COMMENT`, `LYRICS` |
+| Any other text frame | the frame's ID as the name |
+| Pictures | PICTURE blocks with kind, description and size, the image unchanged; links are left out |
+
+Left out: length, size and type of the source file, and with `--gain` the ReplayGain values, because they would be wrong. A damaged tag costs only what cannot be read, never the conversion.
+
 ## Exit status
 
 | Status | Meaning |
 |---|---|
 | 0 | Converted, or `--help` or `--version`. |
 | 1 | The conversion failed or the options do not fit together; the message names the reason. |
-| 2 | Usage error: an unknown option, a missing value, an option value that is not UTF-8, or a missing file name. |
+| 2 | Usage error: an unknown option, a missing value, an option value that is not UTF-8, a missing file name, more than two file names, or an output name with the ending of an audio format the tool does not write. |
 | 3 | Converted in salvage mode, but the input was damaged: the output is written and the gaps are listed on standard error. |
 | 130 | Interrupted by SIGINT (Ctrl-C). |
 | 143 | Interrupted by SIGTERM. |

@@ -9,6 +9,28 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+## 0.3.4 - 2026-12-24
+
+**For programs that use the C library or `convert_file_to`:** a FLAC file made from a DSF file with tags now has them too, also when the program was built against an older header. The bytes of such a file differ from those of 0.3.3, the audio does not. `no_tags` switches it off.
+
+The macOS files of a release now come after the others, usually within hours: the release page says so until they are there. `cargo install` and `cargo add` are not affected.
+
+Unchanged: every converted sample, the bytes of WAV files, the bytes of FLAC files from a source without tags, the exit statuses, and the ABI version of the C library (1).
+
+### Added
+
+- A FLAC file made from a DSF file carries its title, artist, album, cover and other tags: the text of the ID3v2 tag as Vorbis comments under the usual names, the pictures as PICTURE blocks, byte for byte. The audio frames are the same with and without them. `--no-tags` leaves them out (`OutputOptions::no_tags` in Rust, `dsd2pcm_file_options.no_tags` in C, appended; the ABI version stays 1). WAV files still have no tags, and those of DFF files are not read. See [options](docs/options.md#tags-in-flac-files).
+- Library: `id3::read_pictures` and `id3::Picture`, `FlacOptions::pictures`, and `flac_write::tags_from_id3`.
+
+### Fixed
+
+- `id3::read_frames` gives the version 2.3 name for the text frames of an ID3v2.2 tag that it left untranslated before, such as `TSRC` for `TRC`.
+- The command-line tool no longer writes a WAV file under the name of another audio format. `dsd2pcm song.dsf song.mp3` did so without a word; now it is refused with exit status 2, before anything is written. This is a repair and no break: such a file never was what its name says. `--format wav` or `--format flac` still writes to any name, and other endings, such as `song.wav.part`, still get a WAV file, now with a note on standard error.
+
+### Changed
+
+- Messages of the command-line tool: an error about a file names the file; more than two file names, as from `dsd2pcm *.dsf`, get an explanation and a loop that converts the folder; a usage error is the reason and a pointer to `--help`, no longer the whole help. The exit statuses are unchanged.
+
 ## 0.3.3 - 2026-12-24
 
 ### Added

@@ -1,5 +1,5 @@
 # Speed against scarletbook-pcm 0.7.0 on GitHub-hosted runners, by hand only: Linux aarch64
-# (ubuntu-24.04-arm), macOS on Apple silicon (macos-15) and Linux x86_64 (ubuntu-24.04) as a
+# (ubuntu-24.04-arm), macOS on Apple silicon (macos-26) and Linux x86_64 (ubuntu-24.04) as a
 # sanity row. Each job builds the examples in release, writes a 2-channel and a 6-channel
 # test DSF (.github/scripts/make-test-dsf.py --music), runs examples/bench.rs and
 # examples/sacdfs_path.rs in rounds with the crate order alternating
@@ -79,7 +79,7 @@ jobs:
   # macOS on Apple silicon, on the runner's own rustup.
   macos:
     name: bench (aarch64-macos)
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 120  # 5 rounds took over an hour on ubuntu-24.04-arm
     defaults:
       run:

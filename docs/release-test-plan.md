@@ -327,7 +327,7 @@ Install the pinned measurement suite and build the two versions under `target/qu
 
 <!-- docs-run: skip="measures two builds for about 10 minutes; the quality job of the candidate gate runs the same commands" -->
 ```sh
-cargo install --locked --git https://github.com/dsd-toolbox/audioproof --rev 9a7e011334e3efca22c4ad223bcd0552970d01ff audioproof
+cargo install --locked --git https://github.com/dsd-toolbox/audioproof --rev fd42228816264bc35f65a458556aaa401154e29b audioproof
 audioproof --version
 cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
 # facts:release repo=dsd-toolbox/dsd2pcm-rs fmt="cargo install --locked --git https://github.com/{repo} --tag {tag} --root target/quality/old dsd2pcm-cli"
@@ -335,7 +335,7 @@ cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag v0.
 # /facts
 ```
 
-That commit is audioproof 0.2.0, the one the gate pins. Measure both, from the repository root:
+That commit is audioproof 0.2.1, the one the gate pins. Measure both, from the repository root:
 
 <!-- docs-run: skip="measures two builds for about 10 minutes; the quality job of the candidate gate runs the same commands" -->
 ```sh
