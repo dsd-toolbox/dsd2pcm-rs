@@ -7,6 +7,9 @@
 # examples/bench.rs and examples/sacdfs_path.rs (all modes) on each, ROUNDS times (default 5),
 # timing scarletbook-pcm first in odd rounds and dsd2pcm first in even ones. Each run checks
 # that both crates give the same bytes and fails the job if not. Logs go to LOGDIR.
+# With BENCH_FLAC=1 in the environment each round also runs examples/flac_encode.rs (the FLAC
+# writer against the `flac` tool): build the examples with `--features flac-encode` (needs
+# cmake) and have `flac` on the PATH.
 # The test files are in a work directory under target/, removed at the end: the directories
 # around LOGDIR are uploaded as an artifact. runner.txt keeps the files' checksums.
 set -euo pipefail
@@ -41,5 +44,8 @@ for r in $(seq 1 "$rounds"); do
         echo "== round $r, ${ch} ch, BENCH_OURS_FIRST=$BENCH_OURS_FIRST"
         "$ex/bench" "$work/test-${ch}ch.dsf" "$secs" | tee "$logdir/bench-${ch}ch-$r.log"
         "$ex/sacdfs_path" "$work/test-${ch}ch.dsf" "$secs" all | tee "$logdir/path-${ch}ch-$r.log"
+        if [ "${BENCH_FLAC:-0}" = 1 ]; then
+            TMPDIR=$work "$ex/flac_encode" "$work/test-${ch}ch.dsf" | tee "$logdir/flac-${ch}ch-$r.log"
+        fi
     done
 done

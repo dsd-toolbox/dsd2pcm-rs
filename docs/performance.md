@@ -273,6 +273,41 @@ The cost follows the taps per output: the first stage reads a 12-byte window (16
 of one of 110 dB ([design](design.md#the-precise-filter-filterprecise)). The output is the
 same at every SIMD level, as for `fast`.
 
+## FLAC writer against the `flac` tool
+
+`examples/flac_encode.rs` times the library's FLAC writer (feature `flac-encode`) against the
+`flac` command-line tool at the same level, file to file, each on one thread: it converts a DSF
+to 24-bit WAV at each rate, encodes that WAV with both at levels 0, 5 and 8, and checks that
+both files hold the same audio MD5. It needs `flac` on the PATH, and `cmake` to build:
+
+```sh
+cargo run --release --features flac-encode --example flac_encode -- FILE.dsf
+```
+
+With `BENCH_FLAC=1` in the environment, `.github/scripts/bench-rounds.sh` runs it in every round
+and `bench-summary.py` adds a table. For that, build the examples with
+`--features flac-encode`. The GitHub workflow does not run it: its Linux image has no `flac`
+package.
+
+File sizes for 10 s of the generated test files (`make-test-dsf.py --music 10 2` and
+`--music 10 6`), `flac` 1.5.0, in bytes. The sizes are within 0.5 % of each other:
+
+| Rate | Level | 2 ch, `flac` | 2 ch, dsd2pcm | 6 ch, `flac` | 6 ch, dsd2pcm |
+|---|---|---:|---:|---:|---:|
+| 88.2 kHz | 0 | 4018762 | 4018718 | 12109639 | 12109639 |
+| 88.2 kHz | 5 | 3493777 | 3493733 | 10354851 | 10354851 |
+| 88.2 kHz | 8 | 3395201 | 3395157 | 10094168 | 10094168 |
+| 176.4 kHz | 0 | 6839283 | 6839239 | 20646773 | 20646773 |
+| 176.4 kHz | 5 | 5244910 | 5244750 | 15828773 | 15828092 |
+| 176.4 kHz | 8 | 4859625 | 4859089 | 14434118 | 14446767 |
+| 352.8 kHz | 0 | 10476194 | 10476150 | 31930005 | 31930005 |
+| 352.8 kHz | 5 | 7811646 | 7850519 | 24194883 | 24195700 |
+| 352.8 kHz | 8 | 6019239 | 6009851 | 18839495 | 18870876 |
+
+Speed has only been measured on a busy machine (Ryzen 9 5950X, load average about 50, two
+rounds): the median ratios of the 18 cells ran from 0.82x to 1.54x of the tool's speed, and
+single rounds from 0.52x to 2.12x. That shows no large gap between the two, and no more than that.
+
 ## Known gaps
 
 - Whole-file conversion of the 2-channel file at 176.4 kHz `wide` on the P-core reads 0.99x.
