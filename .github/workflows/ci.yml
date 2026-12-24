@@ -237,14 +237,13 @@ jobs:
   # macOS arm64 and Windows x86_64, on the runners' own rustup.
   test-other:
     name: tests (${{ matrix.name }})
-    # Every push of main (a merge), so a Windows or macOS break shows on the commit that caused it; also nightly, dispatch and tags.
+    # Every push of main (a merge), so a Windows break shows on the commit that caused it (macOS: macos.yml); also nightly, dispatch and tags.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {name: aarch64-macos, runner: macos-26}
           - {name: x86_64-windows, runner: windows-2025}
     defaults:
       run:
