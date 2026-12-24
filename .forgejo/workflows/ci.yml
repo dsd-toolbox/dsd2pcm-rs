@@ -271,9 +271,10 @@ jobs:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
-    runs-on: lab-fast
+    # Not on lab-fast: the five builds have reached its 10-minute limit.
+    runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
