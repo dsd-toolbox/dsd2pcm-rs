@@ -33,6 +33,8 @@ Unchanged: every converted sample, the bytes of WAV files, the bytes of FLAC fil
 
 ## 0.3.3 - 2026-12-24
 
+Not published; released as part of 0.3.4.
+
 ### Added
 
 - The released command-line tool and C library write FLAC, on every platform, and so does `cargo install dsd2pcm-cli`: name the output `.flac`, or use `--format flac` (`dsd2pcm_file_options.output_format` in C). The samples are those of the WAV file, bit for bit. Until now this needed a build of your own with the feature `flac-encode`, `cmake` and a C compiler.
