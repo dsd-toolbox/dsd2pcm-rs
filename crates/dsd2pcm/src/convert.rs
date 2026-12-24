@@ -606,13 +606,13 @@ fn input_mult(rate: u32) -> Result<usize> {
         m @ (1 | 2 | 4) if rate % decimator::DSD64_RATE == 0 => Ok(m as usize),
         _ => Err(Error::unsupported(
             UnsupportedKind::SampleRate,
-            format!("PCM output from {rate} Hz DSD (44.1 kHz-family DSD64, DSD128 and DSD256 only; 48 kHz-family DSD is not converted yet)"),
+            format!("PCM output from {rate} Hz DSD (44.1 kHz-family DSD64, DSD128 and DSD256 only; DSD512, DSD1024 and 48 kHz-family DSD are refused)"),
         )),
     }
 }
 
 /// [`check_options`] for an input `mult` times DSD64's rate: above DSD64 only the precise
-/// filter converts so far.
+/// filter converts.
 fn check_options_in(opts: &PcmOptions, mult: usize) -> Result<()> {
     if mult > 1 && opts.filter == Filter::Pysacd {
         return Err(Error::unsupported(

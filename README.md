@@ -10,7 +10,7 @@
 [![MSRV 1.83](https://img.shields.io/badge/MSRV-1.83-orange)](Cargo.toml)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence-and-credits)
 
-dsd2pcm converts 44.1 kHz-family DSD64, DSD128 and DSD256 (DSF and DFF files; SACD frames are DSD64; the 48 kHz family is not converted yet) to 24-bit PCM, as a Rust
+dsd2pcm converts 44.1 kHz-family DSD64, DSD128 and DSD256 (DSF and DFF files; SACD frames are DSD64; DSD512, DSD1024 and the 48 kHz family are refused) to 24-bit PCM, as a Rust
 crate, a C library and a command-line tool. It writes RF64 automatically when a WAV output passes
 4 GiB, offers an opt-in `--salvage` mode for damaged DSF and DFF files, and uses a `neon` SIMD
 level on aarch64.

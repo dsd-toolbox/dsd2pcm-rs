@@ -366,7 +366,9 @@ MSVC (and, from 0.2.0, an archive for MinGW-w64 gcc): see
 Limits of this version: DSD64, DSD128 and DSD256 input for PCM output (above DSD64 only with
 `--filter precise`); WAV output of any size (a WAV
 over 4 GiB is written as RF64, which most current audio software reads).
-[plan.md](plan.md) lists what comes next.
+
+Refused, with an error and no output: DSD512, DSD1024, and DSD of the 48 kHz family (3.072 MHz and
+its multiples). The library can read such files, but does not convert them to PCM, and this is not planned.
 
 ## Troubleshooting
 
@@ -376,7 +378,7 @@ over 4 GiB is written as RF64, which most current audio software reads).
 | `invalid argument: the wide filter is not available at 88.2 kHz` | `--cutoff wide` needs `--rate 176400` or `--rate 352800`. |
 | `invalid argument: the pysacd filter has 88.2 and 176.4 kHz only` | `--filter pysacd` needs `--rate 88200` or `--rate 176400`. |
 | `invalid argument: gain 30 dB is outside -120 to +24 dB` | `--gain` takes -120 to +24. |
-| `unsupported: PCM output from 22579200 Hz DSD (44.1 kHz-family DSD64, DSD128 and DSD256 only; 48 kHz-family DSD is not converted yet)` | The input is DSD512 or DSD1024, or a 48 kHz-family file (3 072 000, 6 144 000 or 12 288 000 Hz): the files are read, but only 44.1 kHz-family DSD64, DSD128 and DSD256 convert. |
+| `unsupported: PCM output from 22579200 Hz DSD (44.1 kHz-family DSD64, DSD128 and DSD256 only; DSD512, DSD1024 and 48 kHz-family DSD are refused)` | The input is DSD512 or DSD1024, or a 48 kHz-family file (3 072 000, 6 144 000 or 12 288 000 Hz): the files are read, but only 44.1 kHz-family DSD64, DSD128 and DSD256 convert. |
 | `unsupported: only the precise filter converts DSD128 and DSD256` | `--filter fast` needs DSD64 input; use `--filter precise` (the default). |
 | `unsupported: the pysacd filter converts DSD64 only` | Use `--filter precise`, or DSD64 input. |
 | `unsupported: DST-compressed DSDIFF; decompress it first` | The DFF file is DST-compressed; decompress it to plain DFF or DSF first. |

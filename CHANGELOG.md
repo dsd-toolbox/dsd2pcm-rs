@@ -15,6 +15,7 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ### Changed
 
+- The refusal of DSD512, DSD1024 and 48 kHz-family DSD says that they are refused, no longer that the 48 kHz family is "not converted yet": conversion of these inputs is not planned. What is accepted is unchanged.
 - 32-bit x86: faster conversion of DSD64 with `fast` and `precise`, at the SIMD levels `sse2` and
   `avx2fma`. The first stage computes four outputs per set of table lookups, and `avx2fma` runs in
   lanes, as on x86-64. Six channels take 6 % to 9 % less time at `sse2` and are 1.4 to 2.0 times as

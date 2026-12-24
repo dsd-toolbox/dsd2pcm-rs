@@ -90,8 +90,9 @@ would invent audio.
 
 **Rates.** 88.2, 176.4 and 352.8 kHz: DSD64 divided by 32, 16 and 8. Integer ratios keep
 every stage a plain decimator or interpolator, and every output sample is centred on a DSD
-sample. *Not offered (yet):* the 48 kHz family, which would need fractional resampling and
-so a different filter structure ([plan](plan.md)). 176.4 kHz is the default, as in
+sample. *Not offered:* the 48 kHz family. Input of that family is refused, and there is no
+48, 96 or 192 kHz output: from 44.1 kHz-family input it would need fractional resampling
+and so a different filter structure. 176.4 kHz is the default, as in
 scarletbook-pcm: it is the lowest rate that holds every cutoff, `wide` included.
 
 **Cutoffs.**
@@ -161,7 +162,7 @@ largest deviation from unit gain up to 40 kHz.)
   of 2^53, so a one-tap stage first rounds S1's output (half to even) to the 2^26 grid, as
   every stage's output is, and the two F40 stages run on that grid. The exactness test
   proves the bound for each of these plans.
-- **Not offered (yet):** the fast and pysacd filters (their design is DSD64's), and DSD512 and DSD1024 (which the readers accept). The passband of the composite
+- **Not offered:** the fast and pysacd filters (their design is DSD64's), and DSD512 and DSD1024 (the readers accept them, the converter refuses them). The passband of the composite
   filters at these input rates has not been measured; a 1260 Hz tone at 0.4 of full modulation
   comes out within 0.3 % of its level at every output rate and cutoff, as for DSD64 (a test).
 
