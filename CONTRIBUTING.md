@@ -14,7 +14,9 @@ follows are in [AGENTS.md](AGENTS.md).
 
 ## Build and test
 
-You need Rust 1.85 or later and a C compiler. The library alone builds with Rust 1.83.
+You need Rust 1.85 or later, a C compiler, `make` and a POSIX shell. The library alone builds
+with Rust 1.83. The scripts are shell scripts: on Windows use WSL or Git Bash, which we have
+not tried.
 
 <!-- docs-run: skip="builds the whole workspace; the checks of every pull request run the same command" -->
 ```sh
@@ -89,8 +91,9 @@ system, runs the tests there, and publishes.
 ## Measure the quality
 
 The comparison of two builds uses [audioproof](https://github.com/dsd-toolbox/audioproof) and
-the suite file `suites/dsd2pcm.toml`. Build audioproof from its tag `v0.2.0`, install the two
-builds of dsd2pcm where the suite expects them, and run the suite:
+the suite file `suites/dsd2pcm.toml`. Build audioproof from its tag `v0.2.0`. Install the two
+builds of dsd2pcm where the suite expects them: your build in `target/quality/new` and the
+previous release in `target/quality/old`. Then run the suite:
 
 <!-- docs-run: skip="builds audioproof and two builds of dsd2pcm and measures them; the release candidate job runs the same commands" -->
 ```sh

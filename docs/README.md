@@ -42,7 +42,7 @@ Every page of the dsd2pcm documentation. Start with the
 ## See also
 
 - [README](../README.md): what dsd2pcm is, its platforms and the quick start
-- [audioproof](https://github.com/dsd-toolbox/audioproof): the tool that measures each release
+- [audioproof](https://github.com/dsd-toolbox/audioproof): the tool that compares each release candidate with the previous release
 - [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox): which tool for which job
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

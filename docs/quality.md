@@ -3,8 +3,15 @@
 # Quality
 
 What was measured for dsd2pcm, under which conditions, and what is checked before each
-release. A figure is written as current only where a check repeats it for every release. Every
-other figure names the date, the version and the tool it was measured with.
+release. A check repeats some figures before every release. Every other figure shows its
+date, version and measuring tool.
+
+| Figures | Tool | Measured | Repeated before each release |
+|---|---|---|---|
+| Change against the previous release: SINAD, THD, noise floor, alias rejection, null | [audioproof](https://github.com/dsd-toolbox/audioproof) | for every release candidate | yes |
+| Output bytes: SHA-256 at every SIMD level | the tests | on every pull request | yes |
+| Absolute figures under [Measured quality](#measured-quality) | the scripts in [tools/quality](../tools/quality/README.md) | 2026-11-23, the code of 0.2.0 | no |
+| [Speed](#speed) in multiples of playing speed | the benchmarks of the repository | 2026-11-24, pre-release builds of 0.2.0 | no; a release candidate is compared with the previous release |
 
 ## Checked for every release
 
@@ -21,11 +28,13 @@ Each release candidate goes through these checks. A failure stops the release.
 - **The same bytes.** The tests convert at every SIMD level (generic, SSE2, AVX2, AVX2 with
   FMA; on ARM also NEON) and compare the output with stored SHA-256 checksums. They also
   compare `fast` with scarletbook-pcm 0.7.0. A change of one sample fails them.
-- **Speed against the previous release**, on one quiet machine. A case more than 5 % slower
-  fails.
+- **Speed against the previous release.** Both builds run on the same machine, in
+  alternating order, after the job has waited for the machine's load to drop. A case more
+  than 5 % slower fails.
 - **Memory.** A one-hour test converts again and again and fails when the memory in use
   grows. The C interface and the core run under Miri, ThreadSanitizer and Valgrind.
-- **Hostile input.** Every fuzz target runs for 30 minutes.
+- **Hostile input.** Every fuzz target runs for 30 minutes. (A pull request runs each target
+  for ten seconds; that run only reports.)
 
 The absolute figures below are not measured again for each release. The comparison above
 shows whether a release changed them: the [changelog](../CHANGELOG.md) names every release
@@ -126,9 +135,9 @@ those of the build machines, and real recordings (the test signals are synthetic
 These facts explain why the output can be trusted and why it is the same everywhere.
 
 - **One bit in, integers through.** DSD is one bit for each sample. The `precise` and `fast`
-  filters are FIR filters with integer coefficients, and every sum is an exact integer
-  computation. The order of the sums cannot change the result, so the SIMD code and the
-  plain code give the same bytes, and so does any number of threads.
+  filters are FIR filters with integer coefficients, and the sums use integers only. Integer
+  sums give the same result in any order. So the SIMD code, the plain code and any number of
+  threads give the same bytes.
 - **The `pysacd` filter** computes in 64-bit floating point, in a fixed order and without
   fused multiply-add. So it also gives the same bytes on every processor. Its dither is
   seeded from the position of the frame, not from a clock.
