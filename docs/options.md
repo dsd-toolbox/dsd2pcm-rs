@@ -46,7 +46,7 @@ Rust 1.83.
 `--version` prints two lines:
 
 ```text
-dsd2pcm 0.3.1
+dsd2pcm 0.3.2
 simd: avx2fma
 ```
 

@@ -214,7 +214,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: aarch64-macos, arch: arm64, runner: macos-15, rustflags: ""}
+          - {name: aarch64-macos, arch: arm64, runner: macos-26, rustflags: ""}
           # target-cpu is always set on x86 (the AVX2 kernels are chosen at run time).
           - {name: x86_64-macos, arch: x86_64, runner: macos-15-intel, rustflags: "-C target-cpu=x86-64"}
     env:
@@ -283,7 +283,7 @@ jobs:
     if: ${{ inputs.part != 'arm' }}
     name: sign and notarise (macos)
     needs: [preflight, macos]
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
     env:
@@ -452,7 +452,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: aarch64-macos, arch: arm64, runner: macos-15}
+          - {name: aarch64-macos, arch: arm64, runner: macos-26}
           - {name: x86_64-macos, arch: x86_64, runner: macos-15-intel}
     env:
       VERSION: ${{ needs.preflight.outputs.version }}

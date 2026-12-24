@@ -1,5 +1,6 @@
 # ClusterFuzzLite for the cargo-fuzz targets in fuzz/ (docs/ci.md). Runs nightly (3600 seconds),
 # on workflow_dispatch and on v* tags (300 seconds in total); never on pull_request or push to main.
+# By hand, the input `long` starts the nightly job instead of the short one.
 # Both run every target (batch), not only the files the commit touched.
 # The corpus is this workflow's artifacts, which the action reads and writes, and the
 # runner cache of fuzz/corpus, restored into the checkout. The build uses the action's default source path (the checkout), which holds .clusterfuzzlite/.
@@ -14,6 +15,11 @@ on:
   schedule:
     - cron: "11 7 * * *" # nightly, 07:11 UTC (odd minute, staggered)
   workflow_dispatch:
+    inputs:
+      long:
+        description: Run the nightly job (3600 seconds) instead of the short one
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +31,7 @@ concurrency:
 jobs:
   short:
     name: ClusterFuzzLite (short)
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.long
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -62,7 +68,7 @@ jobs:
 
   nightly:
     name: ClusterFuzzLite (nightly)
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || inputs.long
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:

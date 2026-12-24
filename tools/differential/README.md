@@ -5,8 +5,8 @@
 The same input goes to dsd2pcm and to an independent program, and the two answers are
 compared. A disagreement is a finding: a fault here, a fault there, or a deliberate rule
 that is written down below. The job `differential-readers` runs the comparison of the readers on every
-code pull request ([CI](../../docs/ci.md)). The comparison of the conversion (`pcm.py`) is not run at present:
-it needs the Python version of dsd-measure, which is retired. Its limits stay here for the Rust version.
+code pull request ([CI](../../docs/ci.md)). The comparison of the conversion (`pcm.py`) runs in the
+candidate gate's `quality` job, every night and for every release candidate.
 
 Both scripts end with status 0 (they agree), 1 (they differ) or 2 (the comparison could not
 run: the reference program is missing or is another version, or there was no input). After
@@ -44,13 +44,13 @@ Limits of the comparison:
 
 ## Conversion
 
-`pcm.py` converts dsd-measure 0.1.4's multitone signal (DSD64, about 16 s) with
-dsd2pcm and with [dsd-measure's reference decoder](https://github.com/dsd-toolbox/dsd-measure/blob/v0.1.4/docs/design.md)
-at the same output rate. dsd-measure's null test aligns the two in time and level and
+`pcm.py` converts [audioproof](https://github.com/dsd-toolbox/audioproof)'s multitone signal (DSD64, about 16 s) with
+dsd2pcm and with audioproof's reference decoder at the same output rate. audioproof's null test aligns the two in time and level and
 measures how far below the signal the difference lies, from 20 Hz to 20 kHz (the null depth).
 
 The two use different filters, so equal samples are not expected. Each filter has written
-limits, in `LIMITS` in `pcm.py`. Measured on 23 Dec 2026:
+limits, in `LIMITS` in `pcm.py`. Measured on 2026-12-23 with the tool's retired Python version, and again on
+2026-12-24 with the Rust version: every depth within 0.04 dB, every level within 0.0001 dB, so the limits are unchanged.
 
 | Filter | Cutoff | Output rate (kHz) | Null depth (dB) | At least (dB) | Level (dB) | Within (dB) | Delay (µs) |
 |---|---|---|---:|---:|---:|---:|---:|
@@ -90,7 +90,16 @@ target/differential/bin/python -c 'import imageio_ffmpeg, os; os.symlink(imageio
 python3 -I tools/differential/readers.py --ours target/debug/examples/dsd_dump --ffmpeg target/differential/ffmpeg
 ```
 
-ffmpeg (this build: GPL-3.0-or-later) and dsd-measure (MIT OR Apache-2.0) are run as separate
+The conversion, with `audioproof` installed as in the [release test plan](../../docs/release-test-plan.md#11-quality-comparison-with-the-previous-release)
+(about 10 seconds):
+
+<!-- docs-run: skip="needs audioproof built from source; the quality job of the candidate gate runs the same command" -->
+```bash
+cargo build --release --locked -p dsd2pcm-cli
+python3 -I tools/differential/pcm.py --dsd2pcm target/release/dsd2pcm --audioproof audioproof
+```
+
+ffmpeg (this build: GPL-3.0-or-later) and audioproof (MIT OR Apache-2.0) are run as separate
 programs. Nothing of them is linked, copied or shipped ([provenance](../../PROVENANCE.md)).
 
 ## See also

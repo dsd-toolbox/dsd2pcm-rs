@@ -21,7 +21,7 @@ ARM: x86-64 covers those.
 | `dsd2pcm-VERSION-aarch64-linux.tar.gz` (glibc 2.17 or later) | GitHub `ubuntu-24.04-arm`, zig for glibc 2.17 | tests on GitHub's native arm runner (UBI 10), and under qemu-user in the local release test plan | `test-aarch64`, `capi-aarch64` (host build, not the glibc 2.17 build) |
 | `dsd2pcm-VERSION-aarch64-linux-musl.tar.gz` | GitHub `ubuntu-24.04-arm` | built only; no test of the musl binary | `musl-aarch64` (builds, checks the ELF, runs `--version`) |
 | `libdsd2pcm-VERSION-aarch64-linux.tar.gz` | GitHub `ubuntu-24.04-arm` | C tests on x86-64 only | `capi-aarch64` (header, C tests, ASan) |
-| `dsd2pcm-VERSION-aarch64-macos.tar.gz` | GitHub `macos-15` | GitHub `macos-15` | none (Apple silicon, not Linux) |
+| `dsd2pcm-VERSION-aarch64-macos.tar.gz` | GitHub `macos-26` | GitHub `macos-26` | none (Apple silicon, not Linux) |
 
 A lab leg tests a build made on the lab board from the same source, not the release artifact
 itself. The glibc 2.17 build and the musl archive are not unpacked and run on other userlands by

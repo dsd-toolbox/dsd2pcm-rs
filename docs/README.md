@@ -53,7 +53,7 @@ Start with the [Quick start](../README.md#quick-start) in the README.
 ## See also
 
 - [README](../README.md): what dsd2pcm is, its platforms and the Quick start
-- [dsd-measure](https://github.com/dsd-toolbox/dsd-measure): the measurement toolkit behind the quality pages
+- [audioproof](https://github.com/dsd-toolbox/audioproof): the measurement toolkit behind the quality pages
 - [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox): the other projects and the shared documentation standard
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

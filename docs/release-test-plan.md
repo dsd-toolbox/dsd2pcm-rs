@@ -314,73 +314,75 @@ Pass: every line is `ok`.
 
 ## 11. Quality comparison with the previous release
 
-**On hold since 2026-12-23.** The commands below use the Python version of dsd-measure, which is
-retired and no longer run. The Rust version takes its place. Until then a release candidate stays red
-in the gate's `quality` job.
-
 Measures the candidate and the previous release with
-[dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.4 and
+[audioproof](https://github.com/dsd-toolbox/audioproof) and
 [suites/dsd2pcm.toml](../suites/dsd2pcm.toml), on one machine, and writes
 `docs/quality/X.Y.Z.md` ([how the comparison is made](quality/README.md)). Nothing is timed,
-so it runs in parallel with the other items. It needs Python 3.11 or later, a C compiler
-and about 15 minutes with the builds (19 of the 24 devices took about 8 minutes on an AMD Ryzen AI
-Max+ 395, and the null tests can run beside them; the 0.1.1 suite's run used 1.7 GB of
-memory). The example is the first comparison, 0.2.0 against 0.1.2; for a later release,
-change the two tags and the file name.
+so it runs in parallel with the other items. The gate's `quality` job runs the same commands for
+every release candidate. It takes about 10 minutes with the builds. The example compares with 0.3.1; for a
+later release, change the tag and the file name.
 
 Install the pinned measurement suite and build the two versions under `target/quality/`
 (the candidate from its branch, the previous release from its tag):
 
-<!-- docs-run: skip="uses the retired Python version of dsd-measure; the Rust version takes its place" -->
+<!-- docs-run: skip="measures two builds for about 10 minutes; the quality job of the candidate gate runs the same commands" -->
 ```sh
-pipx install git+https://github.com/dsd-toolbox/dsd-measure@905a1551a7fd18b56f79c2f4bfb694d1543d094a
-dsd-measure --version
+cargo install --locked --git https://github.com/dsd-toolbox/audioproof --rev 9a7e011334e3efca22c4ad223bcd0552970d01ff audioproof
+audioproof --version
 cargo install --locked --path crates/dsd2pcm-cli --root target/quality/new
 # facts:release repo=dsd-toolbox/dsd2pcm-rs fmt="cargo install --locked --git https://github.com/{repo} --tag {tag} --root target/quality/old dsd2pcm-cli"
 cargo install --locked --git https://github.com/dsd-toolbox/dsd2pcm-rs --tag v0.3.1 --root target/quality/old dsd2pcm-cli
 # /facts
 ```
 
-`dsd-measure --version` must print `0.1.4`. Measure both, from the repository root:
+That commit is audioproof 0.2.0, the one the gate pins. Measure both, from the repository root:
 
-<!-- docs-run: skip="uses the retired Python version of dsd-measure; the Rust version takes its place" -->
+<!-- docs-run: skip="measures two builds for about 10 minutes; the quality job of the candidate gate runs the same commands" -->
 ```sh
-dsd-measure run suites/dsd2pcm.toml --only reference_floor levels noise alias_tones
+audioproof run suites/dsd2pcm.toml --only reference_floor,levels,noise,alias_tones -o target/quality/report
 ```
 
 Then the null test of each filter, rate and cutoff that both versions have, new against
 old, on the suite's multitone signal (`fast` is 0.1.x's default). The precise filter, the
 default from 0.2.0, is compared with the previous release's precise filter; only against a
-0.1.x release, which has none, use its `old fast` device instead. The signal's SHA-256 must be
-`f916ff389af1b24d6f35d3d440ff189cc33ea90788ab285148dbf6e8ece56b65`:
+0.1.x release, which has none, use its `old fast` device instead. Both builds must decode the same
+signal file: make it once.
 
-<!-- docs-run: skip="uses the retired Python version of dsd-measure; the Rust version takes its place" -->
+<!-- docs-run: skip="measures two builds for about 10 minutes; the quality job of the candidate gate runs the same commands" -->
 ```sh
-dsd-measure signals target/quality/signals --profile quick --only multitone
-sha256sum target/quality/signals/multitone.dsf
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast 40 88200" --device "new fast 40 88200" -o target/quality/null/fast-40-88200
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast 40 176400" --device "new fast 40 176400" -o target/quality/null/fast-40-176400
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast 40 352800" --device "new fast 40 352800" -o target/quality/null/fast-40-352800
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast wide 176400" --device "new fast wide 176400" -o target/quality/null/fast-wide-176400
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast wide 352800" --device "new fast wide 352800" -o target/quality/null/fast-wide-352800
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old pysacd 88200" --device "new pysacd 88200" -o target/quality/null/pysacd-88200
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old pysacd 176400" --device "new pysacd 176400" -o target/quality/null/pysacd-176400
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise 40 88200" --device "new precise 40 88200" -o target/quality/null/precise-40-88200
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise 40 176400" --device "new precise 40 176400" -o target/quality/null/precise-40-176400
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise 40 352800" --device "new precise 40 352800" -o target/quality/null/precise-40-352800
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise wide 176400" --device "new precise wide 176400" -o target/quality/null/precise-wide-176400
-dsd-measure null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise wide 352800" --device "new precise wide 352800" -o target/quality/null/precise-wide-352800
+audioproof signals target/quality/signals --class A --profile quick --only multitone
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast 40 88200" --device "new fast 40 88200" -o target/quality/null/fast-40-88200
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast 40 176400" --device "new fast 40 176400" -o target/quality/null/fast-40-176400
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast 40 352800" --device "new fast 40 352800" -o target/quality/null/fast-40-352800
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast wide 176400" --device "new fast wide 176400" -o target/quality/null/fast-wide-176400
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old fast wide 352800" --device "new fast wide 352800" -o target/quality/null/fast-wide-352800
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old pysacd 88200" --device "new pysacd 88200" -o target/quality/null/pysacd-88200
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old pysacd 176400" --device "new pysacd 176400" -o target/quality/null/pysacd-176400
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise 40 88200" --device "new precise 40 88200" -o target/quality/null/precise-40-88200
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise 40 176400" --device "new precise 40 176400" -o target/quality/null/precise-40-176400
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise 40 352800" --device "new precise 40 352800" -o target/quality/null/precise-40-352800
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise wide 176400" --device "new precise wide 176400" -o target/quality/null/precise-wide-176400
+audioproof null --suite suites/dsd2pcm.toml --source target/quality/signals/multitone.dsf --device "old precise wide 352800" --device "new precise wide 352800" -o target/quality/null/precise-wide-352800
 ```
 
-Copy [the template](quality/template.md) to `docs/quality/0.2.0.md` and fill it from
+Then the gate's reading of all of it, and the comparison with audioproof's own reference decoder
+([differential tests](../tools/differential/README.md#conversion)):
+
+<!-- docs-run: skip="measures two builds for about 10 minutes; the quality job of the candidate gate runs the same commands" -->
+```sh
+python3 -I .forgejo/gate/quality-compare.py target/quality/report target/quality/null target/quality/quality.md
+python3 -I tools/differential/pcm.py --dsd2pcm target/quality/new/bin/dsd2pcm --audioproof audioproof
+```
+
+Copy [the template](quality/template.md) to `docs/quality/0.3.2.md` and fill it from
 `target/quality/report/<device>/results.json` (the keys are listed at the top of the suite
 file) and the first line of each `target/quality/null/*/index.md`, and copy the raw results
 (each `results.json` and `provenance.json` under `target/quality/report/` and
-`target/quality/null/`) to `docs/quality/data/0.2.0/`, with the absolute paths in them made
+`target/quality/null/`) to `docs/quality/data/0.3.2/`, with the absolute paths in them made
 relative to the repository root ([how](quality/README.md#raw-data)). Fill its "Measured with"
 line: the candidate's commit (`git rev-parse --short HEAD`), the previous tag's commit
-(`git rev-parse --short v0.1.2^{commit}`), the Rust version (`rustc --version`), the
-dsd-measure version and commit, and the CPU model (`lscpu`, the "Model name" line), never
+(`git rev-parse --short v0.3.1^{commit}`), the Rust version (`rustc --version`), the
+audioproof version and commit, and the CPU model (`lscpu`, the "Model name" line), never
 the host name.
 
 Pass: every command exits 0, and either nothing changed (every figure the same to

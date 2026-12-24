@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Item 11 of docs/release-test-plan.md, machine part: compare dsd-measure's per-device results of the
+"""Item 11 of docs/release-test-plan.md, machine part: compare audioproof's per-device results of the
 candidate ("new ...") with those of the previous release ("old ...") and read the null tests.
 
     quality-compare.py REPORT_DIR NULL_DIR OUT.md
@@ -7,7 +7,8 @@ candidate ("new ...") with those of the previous release ("old ...") and read th
 A figure worse by 0.01 dB or more, or a null that is not identical between old and new fast (same
 filter, cutoff and rate), exits 1. So does a new device without an old one, or a pair without a figure
 to compare: nothing was compared then, and that is not a pass (aclater/dsd2pcm-work#512). Changes for the
-better are listed, and so is a precise or pysacd null that is not identical: it is a fault only if a figure is worse. An accepted regression goes in docs/quality/X.Y.Z.md; the gate does not accept it."""
+better are listed, and so is a precise or pysacd null that is not identical: it is a fault only if a figure is worse or the level differs by
+0.01 dB or more. An accepted regression goes in docs/quality/X.Y.Z.md; the gate does not accept it."""
 import json, sys, pathlib
 
 if sys.argv[1:] == ["--self-test"]:
@@ -40,6 +41,8 @@ if sys.argv[1:] == ["--self-test"]:
              ("fast, delayed but graded identical", 141.75, 141.75, 1, "identical", "fast", {"delay_samples": 1.0}),
              ("fast, same level, polarity and delay", 141.75, 141.75, 0, "identical", "fast"),
              ("precise, inverted", 141.75, 141.75, 1, "identical", "precise", {"polarity_inverted": True}),
+             ("precise, 0.05 dB louder", 141.75, 141.75, 1, "identical", "precise", {"gain_db": 0.05}),
+             ("precise, 0.001 dB louder", 141.75, 141.75, 0, "differs", "precise", {"gain_db": 0.001}),
              ("no channel figures in the null", 141.75, 141.75, 1, "identical", "precise", "none")]
     failed = [c[0] for c in cases if case(c[1], c[2], *c[4:]) != c[3]]
     print("quality-compare self-test:", "FAILED " + ", ".join(failed) if failed else "ok, %d cases" % len(cases))
@@ -97,7 +100,7 @@ for d in sorted(nulls.iterdir()) if nulls.is_dir() else []:
         fast_pair = " fast " in p["a"] and " fast " in p["b"]
         flag = ""
         chans = (p.get("result") or {}).get("channels") or []
-        # dsd-measure's null fits and removes gain and polarity before it grades, so "identical" alone does not exclude a louder or
+        # audioproof's null fits and removes gain and polarity before it grades, so "identical" alone does not exclude a louder or
         # inverted build: read them for every pair. A pair without channel figures is a fault (nothing was compared).
         if not chans:
             flag = "NO CHANNEL FIGURES"
@@ -109,6 +112,9 @@ for d in sorted(nulls.iterdir()) if nulls.is_dir() else []:
                 nbad += 1
             elif fast_pair and (abs(g) >= 1e-6 or dl != 0):
                 flag = flag or f"FAST PAIR NOT AT THE SAME LEVEL OR DELAY (gain {g:.6f} dB, delay {dl} samples)"
+                nbad += 1
+            elif abs(g) >= 0.01:
+                flag = flag or f"NOT AT THE SAME LEVEL (gain {g:.4f} dB)"
                 nbad += 1
         if fast_pair and tier != "identical":
             flag = flag or "NOT IDENTICAL (fast vs fast)"
