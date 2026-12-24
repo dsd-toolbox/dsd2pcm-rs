@@ -165,6 +165,12 @@ pub struct dsd2pcm_file_options {
     /// are refused with `DSD2PCM_E_INVALID_ARGUMENT`. Appended in 0.3.1: a caller built
     /// against an older header does not set it and gets WAV.
     pub output_format: u32,
+    /// 0: a FLAC file gets the title, the artist, the pictures and the other tags of a DSF
+    /// file. 1: it gets none. Other values are reserved. No effect on WAV, which never has
+    /// them. Appended in 0.3.4: a caller built against an older header gets the tags.
+    pub no_tags: u32,
+    /// Reserved: ignored (it is padding on 64-bit targets).
+    pub reserved2: u32,
 }
 
 /// What `dsd2pcm_convert_file` did; written on success only. Start from
@@ -382,6 +388,12 @@ const _: () = assert!(
         == std::mem::offset_of!(dsd2pcm_file_options, salvage) + 4
 );
 
+// `dsd2pcm_file_options.no_tags` (0.3.4) follows `output_format`.
+const _: () = assert!(
+    std::mem::offset_of!(dsd2pcm_file_options, no_tags)
+        == std::mem::offset_of!(dsd2pcm_file_options, output_format) + 4
+);
+
 // `dsd2pcm_file_report.gap_count` (0.3.0) starts where the 0.1.0 layout ended.
 const _: () = assert!(
     std::mem::offset_of!(dsd2pcm_file_report, gap_count)
@@ -527,6 +539,11 @@ pub(crate) fn file_options(
             0 => false,
             1 => true,
             n => return Err(invalid(format!("no_clobber {n}: 0 or 1"))),
+        })
+        .with_no_tags(match o.no_tags {
+            0 => false,
+            1 => true,
+            n => return Err(invalid(format!("no_tags {n}: 0 or 1"))),
         })
         .with_format(format);
     opts.salvage = match o.salvage {

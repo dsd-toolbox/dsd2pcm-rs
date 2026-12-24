@@ -9,6 +9,11 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+### Added
+
+- A FLAC file made from a DSF file carries its title, artist, album, cover and other tags: the text of the ID3v2 tag as Vorbis comments under the usual names, the pictures as PICTURE blocks, byte for byte. The audio frames are the same with and without them. `--no-tags` leaves them out (`OutputOptions::no_tags` in Rust, `dsd2pcm_file_options.no_tags` in C, appended; the ABI version stays 1). WAV files still have no tags, and those of DFF files are not read. See [options](docs/options.md#tags-in-flac-files).
+- Library: `id3::read_pictures` and `id3::Picture`, `FlacOptions::pictures`, and `flac_write::tags_from_id3`.
+
 ### Fixed
 
 - The command-line tool no longer writes a WAV file under the name of another audio format. `dsd2pcm song.dsf song.mp3` did so without a word; now it is refused with exit status 2, before anything is written. This is a repair and no break: such a file never was what its name says. `--format wav` or `--format flac` still writes to any name, and other endings, such as `song.wav.part`, still get a WAV file, now with a note on standard error.

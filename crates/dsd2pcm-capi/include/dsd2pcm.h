@@ -177,6 +177,12 @@ typedef struct dsd2pcm_file_options {
   // are refused with `DSD2PCM_E_INVALID_ARGUMENT`. Appended in 0.3.1: a caller built
   // against an older header does not set it and gets WAV.
   uint32_t output_format;
+  // 0: a FLAC file gets the title, the artist, the pictures and the other tags of a DSF
+  // file. 1: it gets none. Other values are reserved. No effect on WAV, which never has
+  // them. Appended in 0.3.4: a caller built against an older header gets the tags.
+  uint32_t no_tags;
+  // Reserved: ignored (it is padding on 64-bit targets).
+  uint32_t reserved2;
 } dsd2pcm_file_options;
 
 // What `dsd2pcm_convert_file` did; written on success only. Start from

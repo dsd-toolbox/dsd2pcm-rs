@@ -249,6 +249,10 @@ Both run without arguments.
   `DSD2PCM_E_NOT_BUILT` (11) is new; the library returns it only for
   `DSD2PCM_OUTPUT_FLAC` in a build without FLAC output. A caller built against an older header
   never sets `output_format` and gets WAV. The ABI version stays 1.
+- Appended in 0.3.4: `dsd2pcm_file_options.no_tags` (`uint32_t`; 0 carries the tags of a DSF file into a
+  FLAC file, 1 leaves them out) and `reserved2` (ignored), which make the struct 72 bytes on 64-bit
+  targets, 60 on i686 Linux and 64 on other 32-bit targets. A caller built against an older header
+  never sets `no_tags` and gets the tags. The ABI version stays 1.
 - `tests/struct_size.c` checks this from C, under AddressSanitizer and
   UndefinedBehaviorSanitizer too: a `dsd2pcm_file_options` of the 0.1.0 size (a heap block
   of exactly that size, and one followed by a set `no_clobber` that must not be read), of
@@ -263,6 +267,8 @@ comment `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` (as the `flac` tool writes it), the 
 compression level, and the STREAMINFO total and MD5. The temporary file, the rename into
 place, `no_clobber`, progress and cancellation work as for WAV; FLAC has no 4 GiB limit.
 `flac -d` of the result gives the WAV's sample data exactly.
+Since 0.3.4 the file also has the title, artist, cover and other tags of a DSF file
+([which ones](options.md#tags-in-flac-files)), unless `no_tags` is 1.
 
 The released library writes FLAC from 0.3.3 on. It is a build option, on by default (Rust alone, no C
 code): `--no-default-features` leaves it out. A library built without it, as the released ones up to

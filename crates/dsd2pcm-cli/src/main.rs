@@ -66,7 +66,7 @@ File names may be in any encoding the system allows."
 const USAGE: &str = concat!(
     usage_1!(),
     "OUT.wav|OUT.flac
-options: [--format wav|flac] [--bits 24] [--compression 0-8] ",
+options: [--format wav|flac] [--bits 24] [--compression 0-8] [--no-tags] ",
     usage_2!(),
     "WAV or FLAC",
     usage_3!(),
@@ -74,6 +74,8 @@ options: [--format wav|flac] [--bits 24] [--compression 0-8] ",
 case, else wav; the ending of another audio format, such as .mp3, needs this option).
 --bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
 --compression 0-8: FLAC compression level (default 8, the smallest files); FLAC only.
+--no-tags: leave out the title, artist, cover and other tags of the DSF file, which a FLAC
+file gets otherwise. A WAV file never has them, and tags of a DFF file are not read.
 ",
     usage_4!()
 );
@@ -148,6 +150,7 @@ fn command() -> clap::Command {
         ("single-thread", None),
         ("no-clobber", Some('n')),
         ("salvage", None),
+        ("no-tags", None),
         ("help", Some('h')),
         ("version", Some('V')),
     ] {
@@ -216,7 +219,9 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
         }
     };
     let mut opts = PcmOptions::new(PcmRate::Hz176400);
-    let out_opts = OutputOptions::default().with_no_clobber(m.get_flag("no-clobber"));
+    let out_opts = OutputOptions::default()
+        .with_no_clobber(m.get_flag("no-clobber"))
+        .with_no_tags(m.get_flag("no-tags"));
     opts.salvage = m.get_flag("salvage");
     if let Some(v) = value("rate")? {
         let hz: u32 = v.parse().map_err(|_| format!("bad rate {v:?}"))?;
