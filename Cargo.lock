@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "dsd2pcm"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "claxon",
  "md-5",
@@ -105,14 +105,14 @@ dependencies = [
 
 [[package]]
 name = "dsd2pcm-capi"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "dsd2pcm",
 ]
 
 [[package]]
 name = "dsd2pcm-cli"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "clap",
  "dsd2pcm",

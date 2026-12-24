@@ -52,8 +52,8 @@ pub mod quantize;
 pub mod wav;
 
 pub use convert::{
-    convert_file, convert_file_to, convert_file_with, open_input, open_input_with, Input,
-    OutputFormat, OutputOptions, PcmOptions, Report, Threads,
+    check_output_not_source, convert_file, convert_file_to, convert_file_with, open_input,
+    open_input_with, Input, OutputFormat, OutputOptions, PcmOptions, Report, Threads,
 };
 pub use decimator::{simd_level, Cutoff, PcmRate};
 pub use error::{

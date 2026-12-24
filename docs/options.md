@@ -17,7 +17,7 @@ FLAC file when its name ends in `.flac` ([FLAC output](user-guide.md#flac-output
 `OUT` is replaced only when the conversion succeeds, and never with `-n`
 ([output files](user-guide.md#output-files-and-interruptions)). An `OUT` that ends in `.dsf` or
 `.dff` (any case) is refused with exit status 2, also with `--format`, and an existing DSF or DFF
-file under any other name with exit status 1: a recording is never replaced. Options and file names may
+file under any other name, or the input file itself, also with exit status 2: a recording is never replaced. Options and file names may
 come in any order. `--option=value` is accepted. An argument that starts with `-` is an
 option (including one that is not valid UTF-8, which is reported as an unknown option); `--`
 ends the options, so
@@ -41,7 +41,7 @@ library; the library `dsd2pcm` remains at Rust 1.83.
 | `--bits` | `24` | `24` | The sample size. 24 is the only one the converter writes; `--bits 16` is refused. |
 | `--compression` | 0 to 8 | `8` | FLAC compression level, on the scale of the `flac` tool. This encoder has three steps: 0 to 2, 3 to 5 and 6 to 8. The highest makes the smallest files and costs little time. At 352.8 kHz the files are up to 13 % larger than those of `flac -8`, which searches longer ([measured](performance.md#flac-writer-against-the-flac-tool)); at the other rates the difference is 4 % or less. Refused with a WAV output. The audio is the same at every level; only size and speed change. |
 | `--no-tags` | | off | FLAC output without the title, artist, cover and other tags of the DSF file ([below](#tags-in-flac-files)). |
-| `-n`, `--no-clobber` | | off | Refuse an existing `OUT` (exit status 1, the file left as it was), and never replace a file that appears at `OUT` during the conversion. |
+| `-n`, `--no-clobber` | | off | Refuse an existing `OUT` (exit status 1, the file left as it was; exit status 2 when it is a DSD file or the input itself), and never replace a file that appears at `OUT` during the conversion. |
 | `--salvage` | | off | Salvage mode: convert as much as possible of a damaged DSF or DFF file instead of refusing it. A file that ends before its declared audio is converted up to its last complete block (a DSF block group, a DFF turn of channel bytes); a stretch that cannot be read is replaced by silence of the same length, so timing is kept. Every gap (position, length, reason) is listed on standard error with a warning, and the exit status is 3. The headers must be intact, and the usual limits on size and memory apply. Without it damaged input is refused, as before. See [salvage mode](user-guide.md#salvage-mode). |
 | `--` | | | Ends the options: every later argument is a file name. |
 | `-h`, `--help` | | | Print the usage to standard output and exit. |
@@ -50,7 +50,7 @@ library; the library `dsd2pcm` remains at Rust 1.83.
 `--version` prints two lines:
 
 ```text
-dsd2pcm 0.3.4
+dsd2pcm 0.3.5
 simd: avx2fma
 ```
 
@@ -85,7 +85,7 @@ Left out: length, size and type of the source file, and with `--gain` the Replay
 |---|---|
 | 0 | Converted, or `--help` or `--version`. |
 | 1 | The conversion failed or the options do not fit together; the message names the reason. |
-| 2 | Usage error: an unknown option, a missing value, an option value that is not UTF-8, a missing file name, more than two file names, an output name that ends in `.dsf` or `.dff`, or, without `--format`, one with the ending of another audio format the tool does not write. |
+| 2 | Usage error: an unknown option, a missing value, an option value that is not UTF-8, a missing file name, more than two file names, an output name that ends in `.dsf` or `.dff`, an existing output that is a DSF or DFF file or the input file, or, without `--format`, one with the ending of another audio format the tool does not write. |
 | 3 | Converted in salvage mode, but the input was damaged: the output is written and the gaps are listed on standard error. |
 | 130 | Interrupted by SIGINT (Ctrl-C). |
 | 143 | Interrupted by SIGTERM. |

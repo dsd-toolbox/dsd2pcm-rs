@@ -428,3 +428,130 @@ fn no_clobber_never_replaces_a_file_that_appears_meanwhile() {
     assert_eq!(names(&d), ["in.dsf", "out.wav"]);
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// A recording that another program puts at the output during the conversion is not replaced
+/// at the rename (without `no_clobber`): the check is made again just before it.
+#[test]
+fn a_dsd_file_appearing_during_the_conversion_is_not_replaced() {
+    let d = dir("appears");
+    let (inp, out) = (d.join("in.dsf"), d.join("out.wav"));
+    std::fs::write(&inp, dsf(200_000, 2_822_400)).unwrap();
+    std::fs::write(&out, PRECIOUS).unwrap();
+    let recording = dsf(4096, 2_822_400);
+    let (o, r) = (out.clone(), recording.clone());
+    let mut probe = Probe::hooked(move |n, _| {
+        if n == 1 {
+            std::fs::write(&o, &r).unwrap();
+        }
+        false
+    });
+    let flag = probe.flag();
+    let r = convert_file_with(
+        &inp,
+        &out,
+        &PcmOptions::new(PcmRate::Hz176400),
+        &mut probe,
+        &flag,
+    );
+    assert!(matches!(r, Err(Error::InvalidArgument(_))), "{r:?}");
+    assert_eq!(std::fs::read(&out).unwrap(), recording);
+    assert_eq!(names(&d), ["in.dsf", "out.wav"]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// The early check never opens a FIFO: it would wait for a writer without end.
+#[cfg(unix)]
+#[test]
+fn the_early_check_leaves_a_fifo_alone() {
+    let d = dir("early-fifo");
+    let (inp, fifo) = (d.join("in.dsf"), d.join("fifo.wav"));
+    std::fs::write(&inp, dsf(10_000, 2_822_400)).unwrap();
+    assert!(Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (i, f) = (inp.clone(), fifo.clone());
+    std::thread::spawn(move || {
+        let _ = tx.send(dsd2pcm::check_output_not_source(&i, &f).is_ok());
+    });
+    let answer = rx.recv_timeout(std::time::Duration::from_secs(10));
+    assert_eq!(answer, Ok(true), "the check waited on the FIFO");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// An output that appears during the conversion and cannot be read is refused at the last
+/// look, not taken for "not a recording", and it is unchanged afterwards. Not as root, which
+/// reads everything.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_file_appearing_during_the_conversion_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir("appears-unreadable");
+    let (inp, out) = (d.join("in.dsf"), d.join("out.wav"));
+    std::fs::write(&inp, dsf(200_000, 2_822_400)).unwrap();
+    // As root (or with a capability that reads anything) a file with mode 0200 reads anyway: the
+    // case cannot be made, so say it before converting and leave.
+    let probe_file = d.join("probe");
+    std::fs::write(&probe_file, b"x").unwrap();
+    std::fs::set_permissions(&probe_file, std::fs::Permissions::from_mode(0o200)).unwrap();
+    let unreadable = std::fs::File::open(&probe_file).is_err();
+    std::fs::remove_file(&probe_file).unwrap();
+    if !unreadable {
+        std::fs::remove_dir_all(&d).unwrap();
+        return;
+    }
+    let o = out.clone();
+    let mut probe = Probe::hooked(move |n, _| {
+        if n == 1 {
+            std::fs::write(&o, b"mine").unwrap();
+            std::fs::set_permissions(&o, std::fs::Permissions::from_mode(0o200)).unwrap();
+        }
+        false
+    });
+    let flag = probe.flag();
+    let r = convert_file_with(
+        &inp,
+        &out,
+        &PcmOptions::new(PcmRate::Hz176400),
+        &mut probe,
+        &flag,
+    );
+    std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o600)).unwrap();
+    if std::fs::File::open(&out).is_ok()
+        && std::fs::metadata(&out).unwrap().permissions().mode() == 0
+    {
+        return;
+    }
+    assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
+    assert_eq!(std::fs::read(&out).unwrap(), b"mine");
+    assert_eq!(names(&d), ["in.dsf", "out.wav"]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A link to a recording as output is refused before the conversion, by every caller.
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_recording_is_refused_before_converting() {
+    let d = dir("link-recording");
+    let (inp, other) = (d.join("in.dsf"), d.join("other.dsf"));
+    std::fs::write(&inp, dsf(10_000, 2_822_400)).unwrap();
+    std::fs::write(&other, dsf(20_000, 2_822_400)).unwrap();
+    std::os::unix::fs::symlink("other.dsf", d.join("link.wav")).unwrap();
+    let r = convert_file(
+        &inp,
+        &d.join("link.wav"),
+        &PcmOptions::new(PcmRate::Hz176400),
+    );
+    let Err(Error::InvalidArgument(a)) = r else {
+        panic!("{r:?}")
+    };
+    assert!(
+        a.message().contains("link to a DSD file"),
+        "{}",
+        a.message()
+    );
+    assert_eq!(names(&d), ["in.dsf", "link.wav", "other.dsf"]);
+    std::fs::remove_dir_all(&d).unwrap();
+}

@@ -12,7 +12,7 @@ abstract: "DSD to 24-bit PCM conversion (DSF, DFF and SACD frames) as a Rust cra
 # as a single string and fails on a list, and "MIT OR Apache-2.0" is not a valid value.
 license: Apache-2.0
 # The workspace version (Cargo.toml); .github/scripts/check-doc-versions.py checks it.
-version: "0.3.4"
+version: "0.3.5"
 # The day of the tag (UTC); check-doc-versions.py compares it with the CHANGELOG heading.
 date-released: 2026-12-24
 keywords:

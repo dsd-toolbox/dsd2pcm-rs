@@ -31,7 +31,7 @@ what to do when a conversion fails. Every option is listed in [options.md](optio
 176.4 kHz with the 40 kHz filter, on all cores. With the tool on the `PATH` (`cargo install
 dsd2pcm-cli`, or the release archive of the [Quick start](../README.md#quick-start)):
 
-<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.4/dsd2pcm-0.3.4-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.3.4-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.3.4-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
+<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.5/dsd2pcm-0.3.5-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.3.5-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.3.5-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
 ```sh
 dsd2pcm "01 - Track.dsf" "01 - Track.wav"
 ```
@@ -191,7 +191,7 @@ name of a new file. The WAV goes to a temporary file
 `.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's directory, which is renamed over the output only on
 success and given the permissions of the file it replaces (not its owner, ACLs or extended
 attributes). On any error or cancel an existing output is left as it was and no partial
-file remains. A symbolic link at the output path is replaced, not followed.
+file remains. A symbolic link at the output path is replaced, not followed, unless it points to a DSF or DFF file, which is refused.
 
 `convert_file_to` takes `OutputOptions` as well; with `no_clobber` set, anything at the
 output path is refused with `Error::Io` of kind `AlreadyExists`, before converting and again
@@ -302,7 +302,7 @@ Unzip the release archive to a folder of your choice, for example `C:\Tools`:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-Expand-Archive dsd2pcm-0.3.4-x86_64-windows.zip -DestinationPath C:\Tools
+Expand-Archive dsd2pcm-0.3.5-x86_64-windows.zip -DestinationPath C:\Tools
 ```
 
 To run it as `dsd2pcm` from any folder, add its folder to your user `PATH` (no
@@ -310,7 +310,7 @@ administrator rights needed), then open a new PowerShell window:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\dsd2pcm-0.3.4-x86_64-windows", "User")
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\dsd2pcm-0.3.5-x86_64-windows", "User")
 ```
 
 Each release unzips to a folder named after its version; after an update, change the `PATH`
@@ -334,7 +334,7 @@ To run the tool by a quoted path, put the call operator `&` first:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-& "C:\Tools\dsd2pcm-0.3.4-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.wav"
+& "C:\Tools\dsd2pcm-0.3.5-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.wav"
 ```
 
 Tab completion adds the quotes, and the `&`, by itself.
@@ -359,7 +359,7 @@ PowerShell instead.
 
 ### The C library
 
-The C library for Windows is a separate archive, `libdsd2pcm-0.3.4-x86_64-windows.zip` for
+The C library for Windows is a separate archive, `libdsd2pcm-0.3.5-x86_64-windows.zip` for
 MSVC (and, from 0.2.0, an archive for MinGW-w64 gcc): see
 [C interface](c-api.md#binary-releases).
 
@@ -384,7 +384,7 @@ its multiples). The library can read such files, but does not convert them to PC
 | `unsupported: only the precise filter converts DSD128 and DSD256` | `--filter fast` needs DSD64 input; use `--filter precise` (the default). |
 | `unsupported: the pysacd filter converts DSD64 only` | Use `--filter precise`, or DSD64 input. |
 | `unsupported: DST-compressed DSDIFF; decompress it first` | The DFF file is DST-compressed; decompress it to plain DFF or DSF first. |
-| `invalid argument: output is the input file` | The output path names the input file (also through a link). |
+| `...: output is the input file. The usual cause is a wildcard ...` | The output path names the input file (also through a link); the tool exits with status 2 and shows the command for a folder. |
 | `invalid argument: output path names a directory, not a file` | Give a file name, not a folder. |
 
 A non-zero clipped count means that the recording is too loud for the gain:

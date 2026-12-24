@@ -243,7 +243,7 @@ fn a_dsd_file_under_another_name_is_not_replaced() {
     for opts in [&[][..], &["--format", "wav"]] {
         let o = run(&d, &os(&[opts, &["a.dsf", "b.wav"]].concat()));
         let e = stderr(&o);
-        assert_eq!(o.status.code(), Some(1), "{opts:?}: {e}");
+        assert_eq!(o.status.code(), Some(2), "{opts:?}: {e}");
         assert!(e.contains("\"b.wav\"") && e.contains("DSD file"), "{e}");
         assert_eq!(std::fs::read(d.join("b.wav")).unwrap(), original);
     }
