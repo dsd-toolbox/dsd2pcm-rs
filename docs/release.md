@@ -148,7 +148,8 @@ each, with `SHA256SUMS` replaced by the full list).
    a crates.io token valid for 30 minutes and revoked when the job ends. No crates.io token
    is stored in the repository.
 5. **GitHub release** (tag only, after the crates): checksums, attestation, release, without
-   the Linux aarch64 and the macOS files. The workflow's own notes end with the block "Tested before release",
+   the Linux aarch64 and the macOS files. The notes begin with the version's section of CHANGELOG.md; the
+   first job stops the run when there is none. The workflow's own notes end with the block "Tested before release",
    which `.github/scripts/tested-before-release.sh` counts from the job records of the released
    commit, in a job of its own that can only read. A figure that cannot be read is left out, and the release never fails for it. What the
    block names as not covered is `NOT_COVERED` in `release.yml`: change it with the
@@ -259,6 +260,8 @@ steps 1 to 5 for that crate alone.
    CHANGELOG.md into the version and date (`## 0.3.5 - 2026-12-24` for 0.3.5), and update the version in README and docs (the
    `versions` check of `docs.yml` lists every place). CI must be green on that commit; the
    Quick start check skips with a notice until the tag is released.
+   The version and its CHANGELOG section go into the same pull request: `lint` fails when the
+   workspace version has no section or an empty one.
 2. Optional: a dry run of the release workflow on `main` (Actions, release, Run workflow).
 3. Tag the release commit, the `main` commit that CI and a security review approved, and
    push the tag:
@@ -289,15 +292,14 @@ steps 1 to 5 for that crate alone.
    `sha256sum -c`, `gh attestation verify`, unpack, build), for `dsd2pcm-0.3.5-src.tar.gz`
    and for `libdsd2pcm-0.3.5-src.tar.gz` ([Offline source build](c-api.md#offline-source-build)),
    against the new tag.
-6. Release notes: the workflow writes the same notes for every release. Put the version's
-   CHANGELOG section on top of them, from a clone of the release commit. A section that begins with
-   "Not published; released as part of" this version goes into the notes as well:
+6. Release notes: look at the release page. The workflow puts the version's CHANGELOG section on
+   top of the text that is the same for every release, and with it each section that begins with
+   "Not published; released as part of" this version (`.github/scripts/release-notes.sh`). Nothing
+   is added by hand. This shows what the workflow writes, from a clone of the release commit:
 
-   <!-- docs-run: skip="maintainer step: needs a GitHub login with write access to the release" -->
+   <!-- docs-run: skip="maintainer step: the script has its own test, release-notes-test.sh" -->
    ```sh
-   awk '/^## /{h=$0; f=($2=="0.3.5"); next} /^Not published; released as part of 0\.3\.5/{f=1; print h "\n"} f' CHANGELOG.md > notes.md
-   gh release view v0.3.5 -R dsd-toolbox/dsd2pcm-rs --json body -q .body >> notes.md
-   gh release edit v0.3.5 -R dsd-toolbox/dsd2pcm-rs --notes-file notes.md
+   VERSION=0.3.5 GITHUB_REPOSITORY=dsd-toolbox/dsd2pcm-rs .github/scripts/release-notes.sh changelog
    ```
 
 7. Yank: when the release fixes security issues, yank the affected earlier versions of both
