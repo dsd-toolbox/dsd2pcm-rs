@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test of release-notes.sh: the main notes, the arm block, and the replace mode (markers in place,
+# Test of release-notes.sh: the changelog section, the main notes, the arm block, and the replace mode (markers in place,
 # an error when they are missing). Run from the repository root; no network.
 set -euo pipefail
 
@@ -48,6 +48,78 @@ if out=$("$script" replace "$tmp/arm" < "$tmp/replaced" 2>"$tmp/err"); then
 elif [ -n "$out" ] || ! grep -q 'markers are not in the notes' "$tmp/err"; then
     fail "replace: no markers: output or message"
 fi
+
+# changelog: the section of the version and what was folded into it, nothing of its neighbours.
+cat > "$tmp/log.md" <<'EOF'
+# Changelog
+
+## [Unreleased]
+
+- not yet
+
+## 1.2.3 - 2026-01-02
+
+**First line.** See [options](docs/options.md#tags), [above](#121---2026-01-01) and [out](https://example.org/x).
+
+### Fixed
+
+- A repair.
+
+## 1.2.2 - 2026-01-01
+
+Not published; released as part of 1.2.3.
+
+- Folded.
+
+## 1.2.1 - 2026-01-01
+
+Not published; released as part of 1.2.30.
+
+- Another version.
+EOF
+"$script" changelog "$tmp/log.md" > "$tmp/section"
+cat > "$tmp/want" <<'EOF'
+**First line.** See [options](https://github.com/owner/repo/blob/v1.2.3/docs/options.md#tags), [above](https://github.com/owner/repo/blob/v1.2.3/CHANGELOG.md#121---2026-01-01) and [out](https://example.org/x).
+
+### Fixed
+
+- A repair.
+
+## 1.2.2 - 2026-01-01
+
+Not published; released as part of 1.2.3.
+
+- Folded.
+EOF
+diff "$tmp/want" "$tmp/section" || fail "changelog: the section"
+
+# page (what release.yml publishes): the section, then the main notes unchanged; the macOS and the
+# aarch64 step still replace their blocks, and only those.
+"$script" page "$tmp/log.md" > "$tmp/page"
+{ cat "$tmp/want"; echo; cat "$tmp/main"; } | diff - "$tmp/page" || fail "page: not the section and then the main notes"
+"$script" macos > "$tmp/macos"
+"$script" replace "$tmp/macos" macos < "$tmp/main" > "$tmp/main-macos"
+"$script" replace "$tmp/macos" macos < "$tmp/page" > "$tmp/page-macos"
+{ cat "$tmp/want"; echo; cat "$tmp/main-macos"; } | diff - "$tmp/page-macos" || fail "page: the macOS step changed more than its block"
+"$script" replace "$tmp/arm" < "$tmp/page" > "$tmp/page-arm"
+{ cat "$tmp/want"; echo; cat "$tmp/replaced"; } | diff - "$tmp/page-arm" || fail "page: the aarch64 step changed more than its block"
+
+# No section, an empty one, or a marker in it: an error, and no page.
+refused() { # NAME VERSION FILE
+    if out=$(VERSION=$2 "$script" page "$3" 2>/dev/null) || [ -n "$out" ]; then fail "page: $1 must fail"; fi
+}
+refused "no section" 9.9.9 "$tmp/log.md"
+refused "the start of a version" 1.2 "$tmp/log.md"
+printf '## 1.2.3 - 2026-01-02\n\n## 1.2.2\n\ntext\n' > "$tmp/empty.md"
+refused "an empty section" 1.2.3 "$tmp/empty.md"
+printf '## 1.2.3\n\nThe line <!-- macos-pending --> is ours.\n' > "$tmp/marker.md"
+refused "a marker in the section" 1.2.3 "$tmp/marker.md"
+refused "no changelog" 1.2.3 "$tmp/none.md"
+
+# The changelog of this tree has the section of the workspace version.
+now=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+VERSION=$now "$script" page > "$tmp/now" || fail "page: CHANGELOG.md has no usable section for ${now:-the workspace version}"
+if grep -q '](docs/' "$tmp/now"; then fail "page: a relative link is left"; fi
 
 # errors: missing variables, unknown mode, missing file argument.
 if (unset VERSION; "$script" main >/dev/null 2>&1); then fail "main without VERSION"; fi

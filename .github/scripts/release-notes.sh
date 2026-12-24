@@ -1,10 +1,18 @@
 #!/bin/bash
 # The GitHub release's notes (.github/workflows/release.yml, jobs `release` and `release-arm`):
 #
-#     VERSION=0.3.0 GITHUB_REPOSITORY=owner/repo GITHUB_SHA=<sha> .github/scripts/release-notes.sh main
+#     VERSION=0.3.0 GITHUB_REPOSITORY=owner/repo GITHUB_SHA=<sha> .github/scripts/release-notes.sh page
 #     VERSION=0.3.0 .github/scripts/release-notes.sh arm
 #
-#   main   the whole notes of the first release step. The Linux aarch64 files are not named as
+#   page   the whole notes of the first release step: `changelog`, then `main`.
+#   changelog [FILE]
+#          the version's section of CHANGELOG.md (or FILE) without its heading, and with its heading
+#          every section that begins with "Not published; released as part of VERSION". Relative
+#          links point at the tag's files. It fails when there is no such section or it is empty,
+#          when it holds one of the markers below (`replace` would then hit the wrong place), and
+#          when it is too long for a release page. The job `preflight` runs it first, so that
+#          this is found before anything is published.
+#   main   the text that is the same for every release. The Linux aarch64 files are not named as
 #          files: one block between the markers PENDING_BEGIN and PENDING_END says they follow.
 #          A second block, MACOS_BEGIN to MACOS_END, says the same of the macOS files.
 #   arm    what replaces that block when the aarch64 files are on the release: their names.
@@ -23,6 +31,42 @@ mode=${1:-}
 v=${VERSION:-}
 
 case "$mode" in
+  page)
+    # Not in one group with `main`: a failure of either must end the script.
+    section=$("$0" changelog "${2:-CHANGELOG.md}")
+    main=$("$0" main)
+    printf '%s\n\n%s\n' "$section" "$main"
+    ;;
+  changelog)
+    : "${VERSION:?}" "${GITHUB_REPOSITORY:?}"
+    python3 -I -c '
+import re, sys
+path, version, repo = sys.argv[1:4]
+def stop(why):
+    sys.exit(f"release-notes.sh: {path}: {why}")
+with open(path, encoding="utf-8") as f:
+    parts = re.split(r"(?m)^(?=## )", f.read())
+own, folded = None, []
+for part in parts[1:]:
+    heading, _, body = part.partition("\n")
+    body = body.strip()
+    if heading.split()[1:2] in ([version], [f"[{version}]"]):
+        own = body
+    elif re.match(rf"Not published; released as part of {re.escape(version)}(?![\w-]|\.\w)", body):
+        folded.append(f"{heading}\n\n{body}")
+if not own:
+    stop(f"no section for {version}, or an empty one")
+text = "\n\n".join([own, *folded])
+if re.search(r"<!-- /?(aarch64|macos)-pending -->", text):
+    stop(f"the section of {version} holds a marker of the release notes")
+if len(text) > 100000:  # GitHub takes 125000 characters for the whole page
+    stop(f"the section of {version} is too long for the release page ({len(text)} characters)")
+blob = f"https://github.com/{repo}/blob/v{version}/"
+text = re.sub(r"\]\(#", f"]({blob}CHANGELOG.md#", text)
+text = re.sub(r"\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:)", f"]({blob}", text)
+print(text)
+' "${2:-CHANGELOG.md}" "$VERSION" "$GITHUB_REPOSITORY"
+    ;;
   main)
     : "${VERSION:?}" "${GITHUB_REPOSITORY:?}" "${GITHUB_SHA:?}"
     repo=$GITHUB_REPOSITORY
@@ -92,7 +136,7 @@ sys.stdout.write(text[:i] + open(armfile).read().rstrip("\n") + text[j + len(end
 ' "$begin" "$end" "$notes"
     ;;
   *)
-    echo "usage: release-notes.sh main|arm|macos|replace FILE [arm|macos]" >&2
+    echo "usage: release-notes.sh page [CHANGELOG]|changelog [CHANGELOG]|main|arm|macos|replace FILE [arm|macos]" >&2
     exit 2
     ;;
 esac
