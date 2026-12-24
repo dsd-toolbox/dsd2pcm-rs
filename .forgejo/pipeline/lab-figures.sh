@@ -2,7 +2,8 @@
 # Counts the testing behind one commit from the Git server's own job records and prints ONE line of JSON (numbers and fixed words only, no job or host name). devsys#3206.
 # The tag rule (pipeline.py) runs it just before a final release tag and puts the line into the tag's message; the release workflow on GitHub reads it there and adds
 # GitHub's own figures (tested-before-release.sh). Only curl, jq and awk; nothing is estimated: what cannot be read is null, and the reader leaves that line out.
-# Env: API (.../api/v1), TOKEN, REPO, SHA; SINCE = the previous release tag (optional: without it no review figures); PROM = address of the metrics server (optional: without it no processor time).
+# Env: API (.../api/v1), TOKEN, REPO, SHA; SINCE = the previous release tag and REVIEWS=1: count the reviews (nobody sets REVIEWS now: the tag
+# message is public, and the number of approved changes may stand only beside what the others are, which is not counted yet); PROM = address of the metrics server (optional: without it no processor time).
 # Counted: jobs that ended green on this commit in the workflows of WORKFLOWS. Left out: jobs on the pipeline's own small seats (waiting, verdicts), skipped jobs.
 #   failed    how often a job of these workflows failed on this commit, from the commit's statuses, which keep a failure that a repeat replaced in the job records, and from the records
 #   repaired  those after which the same job of the same workflow passed    stopped  jobs that were cancelled and are green in no run of the same workflow    open  jobs not finished at that moment
@@ -110,7 +111,7 @@ reviews() {
   jq -nc --arg s "$SINCE" --argjson c "$changes" --argjson o "$one" --argjson t "$two" --argjson q "$requests" '{since: $s, changes: $c, one: $o, two: $t, requests: $q}'
 }
 rv=null
-if [ -n "${SINCE:-}" ]; then rv=$(reviews) || rv=null; fi
+if [ -n "${SINCE:-}" ] && [ -n "${REVIEWS:-}" ]; then rv=$(reviews) || rv=null; fi
 
 jq -nc --slurpfile jobs "$W/jobs" --slurpfile l "$W/logged" --slurpfile cpu "$W/cpu" --slurpfile red "$W/red" --argjson rv "$rv" '
   def total(f): if any($l[]; f == null) then null else $l | map(f) | add end;

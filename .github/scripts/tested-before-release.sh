@@ -104,7 +104,7 @@ jq -nr --slurpfile lab "$W/lab" --argjson gh "$gh_figures" --arg plan "$plan" --
       (if $lab.fuzz != null and $gh.fuzz != null and $lab.fuzz + $gh.fuzz > 0 then "**Fuzz inputs:** \($lab.fuzz + $gh.fuzz | big), counted in the job logs" else empty end),
       (if $lab.systems != null and $gh.systems != null then "**Systems:** \($lab.systems + $gh.systems | unique | join(", "))" else empty end),
       (if ($lab.cpus // []) != [] then "**Processors of our own machines:** \($lab.cpus | join(", "))" else empty end),
-      ($lab.reviews | if . != null and .changes > 0 then "**Reviews by AI agents:** \(.changes) change\(s(.changes)) since \(.since), \(.one) approved by a reviewer other than the author, \(.two) of them by two; \(.requests) request\(s(.requests)) for changes answered before the merge" else empty end),
+      # no line on reviews (devsys#3206): how many changes were approved may stand only beside what the others are, and that is not counted yet
       empty ] as $lines
   # what did not go well. Both sides known: one sum. A side that could not be read is named, and what the other one knows is still said.
   | def failures(n; r): "\(n) time\(s(n)) a job failed; \(if r == n then "each of them passed when it was repeated" elif r == 0 then "none of them passed later" else "\(r) of them passed when repeated, \(n - r) did not" end)";
