@@ -10,27 +10,30 @@
 [![MSRV 1.83](https://img.shields.io/badge/MSRV-1.83-orange)](Cargo.toml)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence-and-credits)
 
-dsd2pcm converts DSD audio files (DSF and DFF; DSD64, DSD128 and DSD256) to 24-bit PCM, with
-measured quality and the same output bytes on every computer. It is a command-line tool, a
-Rust crate and a C library, for people who want WAV files from their DSD files and for
-developers who convert DSD in their own program.
+dsd2pcm turns DSD audio files (DSF and DFF) into 24-bit PCM files (WAV) that players
+without DSD support can play. It is a command-line tool, and also a Rust crate and a C
+library for developers who convert DSD in their own program.
 
 ## Platforms
 
 | System | What is released | Guide |
 |---|---|---|
 | Linux | The tool and the C library for x86_64, aarch64 and 32-bit x86 (glibc 2.17 or later), and for x86_64 and aarch64 with musl. Or `cargo install dsd2pcm-cli` | [install](docs/user-guide.md#install) · [C interface](docs/c-api.md) |
-| macOS 11 or later | The tool and the C library for Apple silicon and Intel, signed and notarised | [install](docs/user-guide.md#install) · [C interface](docs/c-api.md) |
-| Windows, x64 | The tool and the C library (also for MinGW-w64 gcc). Tested on Windows Server 2025. Not code-signed | [install](docs/user-guide.md#windows) · [C interface](docs/c-api.md) |
+| macOS 11 or later | The tool and the C library for Apple silicon and Intel, signed and notarised | [first conversion on macOS](docs/user-guide.md#first-conversion-on-macos) · [C interface](docs/c-api.md) |
+| Windows, x64 | The tool and the C library (also for MinGW-w64 gcc). Tested on Windows Server 2025; Windows 10 and Windows 11 desktop systems are not tested by any job. Not code-signed | [first conversion on Windows](docs/user-guide.md#first-conversion-on-windows) · [C interface](docs/c-api.md) |
 | Any Rust target | The `dsd2pcm` crate | [library](docs/library.md) · [docs.rs](https://docs.rs/dsd2pcm) |
 
-The release workflow builds each file on its own system and runs the tests there before it
-publishes. What is tested, and when, is in [quality](docs/quality.md#what-is-tested).
+What is tested, and when, is in [quality](docs/quality.md#what-is-tested).
 
 ## Quick start
 
 dsd2pcm reads DSF and DFF (DSDIFF) files: the files that DSD download stores sell, or that
-[sacdfs](https://github.com/dsd-toolbox/sacdfs) shows for a Super Audio CD image.
+[sacdfs](https://github.com/dsd-toolbox/sacdfs) shows for a Super Audio CD image. It converts
+DSD64, DSD128 and DSD256, the three common DSD rates.
+
+The steps below are for Linux. On Windows, start with
+[first conversion on Windows](docs/user-guide.md#first-conversion-on-windows); on a Mac, with
+[first conversion on macOS](docs/user-guide.md#first-conversion-on-macos).
 
 On Linux x86_64, with a DSF file named `01 - Track.dsf` in the current directory:
 
@@ -44,15 +47,18 @@ tar xzf dsd2pcm-0.3.2-x86_64-linux.tar.gz
 *You should see* one line that starts with `2822400 Hz -> 176400 Hz` and ends with
 `clipped samples: 0`. The WAV file is 24-bit at 176.4 kHz.
 
-With Rust installed, `cargo install dsd2pcm-cli` installs the same tool. For macOS, Windows
-and the other Linux files, see [install](docs/user-guide.md#install).
+With Rust 1.85 or later installed, `cargo install dsd2pcm-cli` installs the same tool. (The
+badge above says 1.83: that is for the library alone.) The other Linux files are listed under
+[install](docs/user-guide.md#install).
 
-The released tool writes WAV. FLAC output needs a build from source:
-[FLAC output](docs/user-guide.md#flac-output).
+**FLAC.** The downloads write WAV, not FLAC. To get FLAC files, make the WAV file, then
+convert it with the free `flac` program from [xiph.org/flac](https://xiph.org/flac/):
+[FLAC output](docs/user-guide.md#flac-output). To convert a whole folder, see
+[convert a whole folder](docs/user-guide.md#convert-a-whole-folder).
 
 ## Documentation
 
-- [User guide](docs/user-guide.md): install, convert, choose the rate and the filter, gain, damaged files, problems
+- [User guide](docs/user-guide.md): install, convert a file or a folder, choose the rate and the filter, gain, problems
 - [Options](docs/options.md): every option of the tool
 - [Library](docs/library.md): the Rust crate · [C interface](docs/c-api.md): the C library
 - [Quality](docs/quality.md): what was measured, under which conditions, and what is tested before a release
