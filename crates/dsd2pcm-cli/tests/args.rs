@@ -313,6 +313,22 @@ fn salvage() {
     assert!(d.join("two.wav").is_file());
 }
 
+/// The help offers FLAC output only in a build that can write it (the release archives cannot).
+#[test]
+fn the_help_offers_what_the_build_can_do() {
+    let (_t, d) = dir("help");
+    let o = run(&d, &os(&["--help"]));
+    assert_eq!(o.status.code(), Some(0));
+    let help = String::from_utf8(o.stdout).unwrap();
+    assert!(help.starts_with("usage: dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav"));
+    let flac = cfg!(feature = "flac-encode");
+    assert_eq!(help.contains("OUT.flac"), flac, "{help}");
+    assert_eq!(help.contains("--format wav|flac"), flac, "{help}");
+    assert_eq!(help.contains("--compression"), flac, "{help}");
+    assert_eq!(help.contains("PCM WAV or FLAC"), flac, "{help}");
+    assert_eq!(help.contains("--features flac-encode"), !flac, "{help}");
+}
+
 #[cfg(not(feature = "flac-encode"))]
 #[test]
 fn flac_is_refused_without_the_feature() {

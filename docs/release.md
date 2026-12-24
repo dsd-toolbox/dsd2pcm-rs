@@ -46,7 +46,7 @@ The assets in all:
 | `dsd2pcm-0.3.2-aarch64-linux-musl.tar.gz` | (from 0.2.0) Linux aarch64, statically linked (musl): any Linux |
 | `dsd2pcm-0.3.2-aarch64-macos.tar.gz` | macOS 11 or later, Apple silicon; signed (Developer ID) and notarised |
 | `dsd2pcm-0.3.2-x86_64-macos.tar.gz` | (from 0.2.0) macOS 11 or later, Intel; signed (Developer ID) and notarised |
-| `dsd2pcm-0.3.2-x86_64-windows.zip` | Windows 10 and 11, x86_64; C runtime linked in; not code-signed |
+| `dsd2pcm-0.3.2-x86_64-windows.zip` | Windows 10 and later, x86_64; C runtime linked in; not code-signed |
 | `libdsd2pcm-0.3.2-x86_64-linux.tar.gz` | C library, Linux x86_64, glibc 2.17 or later; static library marked for the CET shadow stack |
 | `libdsd2pcm-0.3.2-aarch64-linux.tar.gz` | C library, Linux aarch64, glibc 2.17 or later |
 | `libdsd2pcm-0.3.2-i686-linux.tar.gz` | C library, Linux 32-bit x86, glibc 2.17 or later |
@@ -54,8 +54,8 @@ The assets in all:
 | `libdsd2pcm-0.3.2-aarch64-linux-musl.tar.gz` | (from 0.2.0) C library, Linux aarch64, musl 1.2.3 or later |
 | `libdsd2pcm-0.3.2-aarch64-macos.tar.gz` | C library, macOS 11 or later, Apple silicon; `libdsd2pcm.1.dylib` signed and notarised |
 | `libdsd2pcm-0.3.2-x86_64-macos.tar.gz` | (from 0.2.0) C library, macOS 11 or later, Intel; `libdsd2pcm.1.dylib` signed and notarised |
-| `libdsd2pcm-0.3.2-x86_64-windows.zip` | C library, Windows 10 and 11, x86_64, for MSVC |
-| `libdsd2pcm-0.3.2-x86_64-windows-gnu.zip` | (from 0.2.0) C library, Windows 10 and 11, x86_64, for MinGW-w64 gcc (msvcrt) |
+| `libdsd2pcm-0.3.2-x86_64-windows.zip` | C library, Windows 10 and later, x86_64, for MSVC |
+| `libdsd2pcm-0.3.2-x86_64-windows-gnu.zip` | (from 0.2.0) C library, Windows 10 and later, x86_64, for MinGW-w64 gcc (msvcrt) |
 | `libdsd2pcm-0.3.2-src.tar.gz` | (from 0.2.0) The C library's source: `dsd2pcm` and `dsd2pcm-capi` as a workspace of their own, for an offline build ([c-api.md](c-api.md#offline-source-build)) |
 
 A `dsd2pcm-` archive holds `dsd2pcm` (or `dsd2pcm.exe`), `README.md`, `LICENSE-MIT`,

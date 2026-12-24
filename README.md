@@ -21,7 +21,7 @@ level on aarch64.
 |---|---|---|
 | Linux | Release builds of the tool and the C library for x86_64, aarch64 and 32-bit x86, glibc 2.17 or later; from 0.2.0 also for x86_64 and aarch64 with musl (a static tool; the C library for musl 1.2.3 or later, Alpine 3.17 or later); `cargo install dsd2pcm-cli` | [user guide](docs/user-guide.md) · [C interface](docs/c-api.md) |
 | macOS 11 or later | Release builds for Apple silicon (tool and C library), from 0.2.0 also for Intel, signed and notarised | [user guide](docs/user-guide.md) · [C interface](docs/c-api.md) |
-| Windows 10 and 11, x64 | Release builds (tool and C library, C runtime linked in); from 0.2.0 also the C library for MinGW-w64 gcc. Not code-signed | [user guide](docs/user-guide.md) · [C interface](docs/c-api.md) |
+| Windows 10 and later, x64 (tested on Windows Server 2025) | Release builds (tool and C library, C runtime linked in); from 0.2.0 also the C library for MinGW-w64 gcc. Not code-signed | [user guide](docs/user-guide.md) · [C interface](docs/c-api.md) |
 | Any Rust target | The `dsd2pcm` crate | [docs.rs](https://docs.rs/dsd2pcm) |
 
 Every release is tested in CI on all its release platforms (nine from 0.2.0 on); the x86-64 speed figures come from an
@@ -65,7 +65,7 @@ and notarised by Apple. The release workflow checks both on a fresh runner befor
 
 ### Windows
 
-On Windows 10 or 11, x86_64, in PowerShell, with the same DSF file in the current folder:
+On Windows 10 or later, x86_64, in PowerShell, with the same DSF file in the current folder:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell

@@ -143,7 +143,7 @@ samples, with K at most `ceil(context_bytes / k) + 1` (`k` input bytes per outpu
 
 ## FLAC output
 
-A build with the `flac-encode` feature (off by default; it builds libFLAC and needs `cmake`
+The release archives write WAV only. A build with the `flac-encode` feature (off by default; it builds libFLAC and needs `cmake`
 and a C compiler: `cargo install dsd2pcm-cli --features flac-encode`) writes 24-bit FLAC:
 
 <!-- docs-run: checkout=1 image=fedora-net group=flac-output timeout=3600 setup="dnf -y -q --setopt=install_weak_deps=False install gcc gcc-c++ make cmake git-core python3 && .github/scripts/rust-setup.sh 1.100.0 && ~/.cargo/bin/cargo install --locked --path crates/dsd2pcm-cli --features flac-encode --root ~/.local && python3 -I .github/scripts/make-test-dsf.py --music 2 2 '01 - Track.dsf'" expect="Hz -> 176400 Hz" -->
@@ -291,7 +291,7 @@ From 0.2.0, default release build settings keep the crate's speed; for 0.1.2 see
 
 ## Windows
 
-The tool runs on Windows 10 and 11, x86_64, from PowerShell or Windows Terminal. The
+The tool is built for Windows 10 and later, x86_64, and tested on Windows Server 2025. It runs from PowerShell or Windows Terminal. The
 [Quick start](../README.md#windows) downloads and runs it in one folder.
 
 ### Install
