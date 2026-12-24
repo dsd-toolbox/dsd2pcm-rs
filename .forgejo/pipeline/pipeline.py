@@ -14,7 +14,7 @@ Config on the base branch: .forgejo/pipeline.json
 `rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off; not for the major release).
 `release_owner`: candidates only while the release freeze is on, with a budget (docs/release-owner.md).
 Everything is read through the API; no code of a pull request is run."""
-import base64, datetime, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, ssl
+import base64, datetime, json, os, re, shlex, sys, time, urllib.error, urllib.parse, urllib.request, ssl
 
 
 # the host name is written in parts so the copy in a product does not carry it (the products' private-names check; devsys issue 1786)
@@ -64,13 +64,36 @@ def path_hits(files, patterns):
 
 
 # ---- new dependency detector ----------------------------------------------------------------------
-LOCK_NAMES = re.compile(r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*requirements[^/]*\.(txt|in)|requirements/[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
+LOCK_NAMES = re.compile(r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*(?:requirements|constraints)[^/]*\.(txt|in)|requirements/[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
 # the lock files pip reads: any requirement form counts there; in the others only a pinned `name==` line does
-PIP_NAMES = re.compile(r"(^|/)([^/]*requirements[^/]*\.(txt|in|lock)|requirements/[^/]*\.(txt|in)|locks/.*\.(txt|in))$")
+PIP_NAMES = re.compile(r"(^|/)([^/]*(?:requirements|constraints)[^/]*\.(txt|in|lock)|requirements/[^/]*\.(txt|in)|locks/.*\.(txt|in))$")
 MANIFESTS = re.compile(r"(^|/)(Cargo\.toml|pyproject\.toml)$")
 REQUIREMENT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._\-]*)\s*(?:\[[^\]]*\])?\s*(?:@\s*(\S+)|(?=[<>=!~]=|[<>;,(]|--|$))")
-# options that name a package source or another file of requirements; pip takes any clear short form of the long ones (--extra-index, --find)
-PIP_SOURCE = re.compile(r"(?:^|\s)(?:-[ifer][\s=]*|--(?:in|ex|ed|f|requirem)[a-z\-]*(?:\s*=\s*|\s+))[\"']?([^\s\"']+)")
+# the options of a requirements file that change no package source, with "does it take a value"; every other option is named (issue 3158)
+PIP_HARMLESS = {"--hash": True, "--require-hashes": False, "--only-binary": True, "--no-binary": True, "--pre": False}
+# options whose value is a package source or another file of requirements: named by the value alone. pip takes any clear short form of the long ones
+PIP_SOURCE = re.compile(r"-[ifer]|--(?:in|ex|ed|f|requirem)[a-z\-]*")
+
+
+def pip_options(text):
+    """Sources named by the option part of a requirements line. pip splits it with shell quoting (`--"index-url"` is --index-url), so this does too."""
+    try:
+        words = shlex.split(text)
+    except ValueError:          # an open quote: nothing here can be trusted to be harmless
+        return {"source:" + text}
+    out = set()
+    while words:
+        word = words.pop(0)
+        if not word.startswith("-"):
+            out.add("source:" + word)
+            continue
+        opt, eq, value = word.partition("=") if word.startswith("--") else (word[:2], word[2:], word[2:].lstrip("="))
+        takes = PIP_HARMLESS.get(opt)
+        if not eq and takes is not False and words and not words[0].startswith("-"):
+            value = words.pop(0)
+        if takes is None:
+            out.add("source:" + (value if value and PIP_SOURCE.fullmatch(opt) else opt + (":" + value if value else "")))
+    return out
 
 
 def requirement(text):
@@ -79,7 +102,8 @@ def requirement(text):
     text = re.sub(r"(^|\s)#.*", "", text, flags=re.S).strip().rstrip("\\").strip()
     if not text:
         return set()
-    out = {"source:" + u for u in PIP_SOURCE.findall(text)}
+    options = re.search(r"(?:^|\s)-", text)        # as pip does: the options start at the first word with a dash
+    out = pip_options(text[options.start():]) if options else set()
     if text.startswith("-"):
         return out
     m = REQUIREMENT.match(text)
@@ -528,7 +552,8 @@ def cmd_security(env):
         deps = lock_additions(diff)
         for n in sorted({f["filename"] for f in files if MANIFESTS.search(f["filename"]) and f.get("status") != "removed"}):
             old = api.file(repo, n, pr.get("merge_base") or base_sha) or ""
-            deps += manifest_additions(old, api.file(repo, n, head) or "", n)
+            new = api.file(repo, n, head)       # None: the server gives no content (a symbolic link); that is not an empty manifest
+            deps += ["unreadable:" + n] if new is None else manifest_additions(old, new, n)
         seen["deps"] = deps
         reviews = api.pages("/repos/%s/pulls/%s/reviews" % (repo, pr_no))
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
