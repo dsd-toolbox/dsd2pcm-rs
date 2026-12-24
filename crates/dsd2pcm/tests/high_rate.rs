@@ -1,7 +1,7 @@
 //! DSD128 and DSD256 input (the precise filter, every cutoff).
 //!
 //! The decimator's plans for these rates are checked against their definition in integers
-//! in `decimator` (`high_rate_plans_match_reference`); this file checks what that cannot:
+//! in `decimator` (`dsd128_plans_match_reference` and its DSD256 twin); this file checks what that cannot:
 //! the level (a tone comes out at the amplitude it went in at, the same as for DSD64, which
 //! catches a wrong tap scale), the same bytes with any thread count and at every SIMD level,
 //! and golden hashes of whole conversions (so a later change that moves a byte is noticed).
