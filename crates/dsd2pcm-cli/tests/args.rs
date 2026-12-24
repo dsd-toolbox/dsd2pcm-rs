@@ -138,7 +138,6 @@ fn several_inputs_are_explained() {
 
 /// The loop that the message shows converts every file of a folder, also names with spaces
 /// and names that start with '-'.
-#[cfg(unix)]
 #[test]
 fn the_loop_in_the_message_works() {
     let (_t, d) = dir("loop");
@@ -146,17 +145,24 @@ fn the_loop_in_the_message_works() {
         small_dsf(&d.join(n));
     }
     let e = stderr(&run(&d, &os(&["1", "2", "3"])));
-    let line = e.lines().find(|l| l.contains("for f in")).unwrap().trim();
+    let line = e.lines().find(|l| l.contains("dsd2pcm --")).unwrap().trim();
     let bin = Path::new(env!("CARGO_BIN_EXE_dsd2pcm")).parent().unwrap();
     let path = std::env::join_paths(
         std::iter::once(bin.to_path_buf())
             .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     );
-    let o = Command::new("sh")
-        .args(["-c", line])
-        .current_dir(&d)
-        .env("PATH", path.unwrap())
-        .output();
+    // On Windows the line is for PowerShell; the hint that says so is not part of it.
+    let line = line.split("   (in").next().unwrap();
+    let mut shell = if cfg!(windows) {
+        let mut c = Command::new("powershell");
+        c.args(["-NoProfile", "-NonInteractive", "-Command", line]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", line]);
+        c
+    };
+    let o = shell.current_dir(&d).env("PATH", path.unwrap()).output();
     let o = o.unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
     for n in ["a b.wav", "-c.wav", "e.wav"] {
