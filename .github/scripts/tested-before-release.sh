@@ -37,13 +37,20 @@ count() { # LOGFILE KIND: the marker's sum when the job wrote one, else what the
     kind == "fuzz" && match($0, /Done [0-9]+ runs in [0-9]+ second/) { split(substr($0, RSTART, RLENGTH), a, " "); n += a[2] }
     END { printf "%d\n", found ? own : n }'
 }
+fetch_log() { # JOB-ID: a newer gh refuses a log with colour codes without the option, an older one does not know the option
+  local p=repos/$GITHUB_REPOSITORY/actions/jobs/$1/logs
+  gh api --allow-escape-sequences "$p" > "$W/log.$1" 2>/dev/null || gh api "$p" > "$W/log.$1" 2> "$W/err.$1"
+}
 one_log() { # JOB-ID
-  if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$1/logs" > "$W/log.$1" 2>/dev/null && [ -s "$W/log.$1" ]; then
+  if fetch_log "$1" && [ -s "$W/log.$1" ]; then
     printf '{"tests":%d,"fuzz":%d}\n' "$(count "$W/log.$1" tests)" "$(count "$W/log.$1" fuzz)" > "$W/fig.$1"
-  else echo '{"tests":null,"fuzz":null}' > "$W/fig.$1"; fi
+  else
+    echo "tested-before-release: the log of job $1 cannot be read, so no tests and no fuzz inputs are given: $(head -c 200 "$W/err.$1" 2>/dev/null | tr '\n' ' ')" >&2
+    echo '{"tests":null,"fuzz":null}' > "$W/fig.$1"
+  fi
   rm -f "$W/log.$1"
 }
-export -f count one_log
+export -f count fetch_log one_log
 github() {
   gh api --paginate "$R/actions/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs[].id' > "$W/runs" || return 1
   while read -r id; do gh api --paginate "$R/actions/runs/$id/jobs?filter=latest&per_page=100" --jq '.jobs[]' || return 1; done < "$W/runs" > "$W/jobs"
