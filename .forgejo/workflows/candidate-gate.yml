@@ -608,20 +608,6 @@ jobs:
           # 3 rounds of 30 s: the full 5 x 60 s run exceeded the runner's maximum run time (rc3); the log streams so a stall shows where
           .github/scripts/bench-rounds.sh gate-out/bench 3 30 2>&1 | tee gate-out/bench-rounds.log | grep --line-buffered -E '^(== round|machine|cpu)'
           python3 -I .github/scripts/bench-summary.py gate-out/bench x86_64-linux-lab | tee gate-out/bench-summary.md
-      # Last measurement of the job, so it takes no time from the steps above, and never part of the result. It is given at most 25 min (5 min quiet
-      # wait, 15 min series, one repeat, margin) and starts only in the job's first 190 min, so it cannot push the job over its timeout.
-      # It also runs after a red step above, as long as the four result rows exist: a red row is when the noise matters.
-      - name: Noise of the 6 ch 352.8 kHz case (information only, skipped when the job is late)
-        if: ${{ !cancelled() }}
-        run: |
-          rows=$(grep -c 'previous best' gate-out/perf-prev/perf.txt 2>/dev/null) || rows=0
-          spent=$(( $(date +%s) - $(cat gate-out/job-start.txt) ))
-          if [ "$rows" != 4 ]; then echo "noise series not run: no complete result above"
-          elif (( spent > 190 * 60 )); then echo "noise series not run: the job is already ${spent} s old"
-          else
-            WAIT_MAX=300 timeout -k 30 1500 .gate-src/.forgejo/gate/perf-prev.sh --noise target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-noise 2>&1 \
-              | tee gate-out/perf-noise.log || echo "noise series not complete; the result above stands"
-          fi
       - name: Time spent (total next to the drain and quiet waits)
         if: always()
         run: |
@@ -754,6 +740,10 @@ jobs:
           cargo build --locked --release -p dsd2pcm-cli --target "$TARGET"
           file "target/$TARGET/release/dsd2pcm" | tee /dev/stderr | grep 'ELF 64-bit.*ARM aarch64' >/dev/null
           "target/$TARGET/release/dsd2pcm" --version
+          # one conversion by the static program: the same bytes as on x86-64 (the hash is of release 0.3.1's output there)
+          python3 -I .github/scripts/make-test-dsf.py --music 2 2 /tmp/in.dsf
+          "target/$TARGET/release/dsd2pcm" /tmp/in.dsf /tmp/out.wav
+          echo "9e643a1082bae05bccd29057aac9447d723a7eeefaa26aacb900212abe6a76d0  /tmp/out.wav" | sha256sum -c
       - name: Leg time
         id: leg_end
         if: always()
@@ -854,6 +844,7 @@ jobs:
           NAMES: arm-test arm-capi arm-musl
           SHA: ${{ needs.resolve.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}
+          ISSUE_TOKEN: ${{ github.token }}   # for the issue of a red result: the verdict account may post a status but not read or open issues
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -873,7 +864,7 @@ jobs:
           export BAD="$bad"
           python3 -I - <<'PY'
           import json, os, urllib.request
-          api, repo, tok, sha = os.environ["API"], os.environ["REPO"], os.environ["TOKEN"], os.environ["SHA"]
+          api, repo, tok, sha = os.environ["API"], os.environ["REPO"], os.environ["ISSUE_TOKEN"], os.environ["SHA"]
           def call(method, path, data=None):
               r = urllib.request.Request(api + "/repos/" + repo + path, method=method, headers={"Authorization": "token " + tok, "Content-Type": "application/json"},
                                          data=json.dumps(data).encode() if data is not None else None)
