@@ -28,6 +28,10 @@ Each release candidate goes through these checks. A failure stops the release.
 - **The same bytes.** The tests convert at every SIMD level (generic, SSE2, AVX2, AVX2 with
   FMA; on ARM also NEON) and compare the output with stored SHA-256 checksums. They also
   compare `fast` with scarletbook-pcm 0.7.0. A change of one sample fails them.
+- **FLAC holds the samples of the WAV file.** The tests write the same conversion both ways
+  and compare the samples, bit for bit. Two decoders that share no code with the encoder
+  judge the FLAC file: the crate `claxon`, and the `flac` tool, which the release builds
+  require on every system.
 - **Speed against the previous release.** Both builds run on the same machine, in
   alternating order, after the job has waited for the machine's load to drop. A case more
   than 5 % slower fails.
@@ -117,11 +121,21 @@ of `precise`, about 0.55 times in the middle. 0.3.2 made DSD64 conversion faster
 
 To measure your own machine, convert a file: the tool prints the multiple of playing speed.
 
+### FLAC file size against the `flac` tool
+
+Measured for 0.3.3 on six recordings, whole files, against `flac` 1.5.0 at the same level, both
+from the same WAV file. At level 5 the files were of equal size (within 0.1 %) at 88.2 and
+176.4 kHz and 5 % larger at 352.8 kHz. At level 8, the default of dsd2pcm, they were 4 % larger
+at 176.4 kHz and 13 % larger at 352.8 kHz: `flac -8` tries more ways to code each block and
+takes two to three times the processor time for a whole conversion. Against the default of
+`flac`, level 5, the files of dsd2pcm at its default were 10 % smaller at 176.4 kHz and within
+0.5 % at the other two rates. No check repeats these figures before a release.
+
 ## What is tested
 
 | When | What |
 |---|---|
-| Every pull request | Formatting and lints. The tests at every SIMD level and on 32-bit x86. The C interface under sanitizers. The oldest supported Rust (1.83 for the library, 1.85 for the tool). The documentation checks, with this repository's README quick start. Licences and advisories of the dependencies. A short Miri run and ten seconds of fuzzing for each target also run; their result is reported and does not block the merge |
+| Every pull request | Formatting and lints. The tests at every SIMD level and on 32-bit x86. The C interface under sanitizers. The oldest supported Rust (1.83 for the library, 1.85 for the tool and the C library). The documentation checks, with this repository's README quick start. Licences and advisories of the dependencies. A short Miri run and ten seconds of fuzzing for each target also run; their result is reported and does not block the merge |
 | Every night, on GitHub's machines | The tests on Linux x86_64 and aarch64, macOS and Windows. Miri and ThreadSanitizer. Fuzzing (ClusterFuzzLite). CodeQL |
 | Every week | A longer fuzzing run |
 | Every release candidate | The checks under [Checked for every release](#checked-for-every-release). The tests also run on an ARM board; a failure there is reported and does not stop the release |

@@ -15,12 +15,11 @@ dsd2pcm [--format wav|flac] [--bits 24] [--compression 0-8] [--rate 88200|176400
 `IN` is a DSF or DFF file with DSD64, DSD128 or DSD256. DSD128 and DSD256 convert with the
 `precise` filter only. DSD512, DSD1024 and DSD of the 48 kHz family are refused.
 
-`OUT` is the file to write: a 24-bit WAV file. A build with the feature `flac-encode` also
-writes FLAC. **The release files are built without that feature and write WAV only**
-([FLAC output](user-guide.md#flac-output)).
+`OUT` is the file to write, 24-bit: a FLAC file when its name ends in `.flac`, else a WAV
+file ([FLAC output](user-guide.md#flac-output)).
 
 - An existing `OUT` is replaced only when the conversion succeeds, and never with `-n`
-  ([output files](user-guide.md#output-files-and-interruptions)).
+  ([output files](user-guide.md#output)).
 - Options and file names may come in any order. `--option=value` is accepted.
 - `--` ends the options: `dsd2pcm -- -take1.dsf -take1.wav` converts a file whose name starts
   with `-`.
@@ -37,9 +36,9 @@ writes FLAC. **The release files are built without that feature and write WAV on
 | `--filter` | `precise`, `fast`, `pysacd` | `precise` | `precise`: at least 150 dB of stopband for DSD64 input at every rate and cutoff; for DSD128 and DSD256 input, which only `precise` converts, the whole filter has not been measured. `default` is accepted for it. `fast`: the filter of scarletbook-pcm 0.7.0, the same bytes, about 110 dB of stopband, at about 0.55 times the CPU time of `precise` ([quality](quality.md#speed)). `pysacd`: the filter and dithered quantiser of pysacd, 88.2 and 176.4 kHz only, standard cutoff only. |
 | `--single-thread` | | all cores | Convert on the calling thread only. Not with `--threads` (a usage error, exit status 2). |
 | `--threads` | 1 to 256 | all cores | Convert on at most N threads, the calling one included. `1` is the same as `--single-thread`. The output bytes are the same with any count. 0, a count above 256 and giving both options together are usage errors (exit status 2). |
-| `--format` | `wav`, `flac` | by the name of `OUT`: `flac` if it ends in `.flac` (any case), else `wav` | The output file format. FLAC needs a build with the `flac-encode` feature, which the release archives do not have; without it `--format flac` and a `.flac` name are a usage error (exit status 2). `--format wav` writes a WAV whatever the name. |
+| `--format` | `wav`, `flac` | by the name of `OUT`: `flac` if it ends in `.flac` (any case), else `wav` | The output file format. `--format wav` writes a WAV file whatever the name. A build of your own without the feature `flac-encode` refuses FLAC (exit status 2). |
 | `--bits` | `24` | `24` | The sample size. 24 is the only one the converter writes; `--bits 16` is refused. |
-| `--compression` | 0 to 8 | `5` | Only in a build with `flac-encode`: FLAC compression level (libFLAC's, as `flac -0` to `-8`; 5 is the `flac` tool's default). Refused with a WAV output. The audio is the same at every level; only size and speed change. |
+| `--compression` | 0 to 8 | `8` | FLAC compression level, on the scale of the `flac` tool. The encoder has three steps: 0 to 2, 3 to 5 and 6 to 8 each give the same file. The audio is the same at every level; only size and time change. Refused with a WAV output. |
 | `-n`, `--no-clobber` | | off | Refuse an existing `OUT` (exit status 1, the file left as it was), and never replace a file that appears at `OUT` during the conversion. |
 | `--salvage` | | off | Convert as much as possible of a damaged DSF or DFF file instead of refusing it. A file that ends early is converted up to its last complete block. A part that cannot be read becomes silence of the same length. Every gap is listed on standard error with a warning, and the exit status is 3. See [salvage mode](user-guide.md#salvage-mode). |
 | `--` | | | Ends the options: every later argument is a file name. |
@@ -49,7 +48,7 @@ writes FLAC. **The release files are built without that feature and write WAV on
 `--version` prints two lines:
 
 ```text
-dsd2pcm 0.3.2
+dsd2pcm 0.3.3
 simd: avx2fma
 ```
 

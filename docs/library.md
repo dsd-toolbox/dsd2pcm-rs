@@ -38,7 +38,7 @@ fn main() -> Result<(), dsd2pcm::Error> {
 - `PcmOptions::new(rate)` has the defaults of the tool: the 40 kHz cutoff, the `precise`
   filter, 0 dB gain, all cores. The `with_` methods change one setting each.
 - `Cutoff::Low` is the 30 kHz filter. `Filter::Fast` and `Filter::Pysacd` are the other
-  filters ([user guide](user-guide.md#choose-the-rate-and-the-filter)).
+  filters ([user guide](user-guide.md#rate-cutoff-and-filter)).
 - `Threads` is `All`, `Single` or `Count(n)`. The output bytes are the same with each.
 - The `Report` has the fields `in_rate` and `out_rate` (Hz), `seconds`, `out_samples` (for
   each channel), `clipped` (the clipped samples, one count for each channel) and `gaps` (the
@@ -92,7 +92,7 @@ fn main() {
 | Feature | Default | What it adds |
 |---|---|---|
 | `flac` | on | Reading FLAC files, with the crate `claxon` |
-| `flac-encode` | off | Writing FLAC files, with libFLAC. The build needs `cmake` and a C compiler |
+| `flac-encode` | off | Writing FLAC files, with the crate `rusty_flac`, in Rust alone. Needs Rust 1.85 |
 
 ## For players: frame runs
 

@@ -15,7 +15,7 @@ follows are in [AGENTS.md](AGENTS.md).
 ## Build and test
 
 You need Rust 1.85 or later, a C compiler, `make` and a POSIX shell. The library alone builds
-with Rust 1.83. The scripts are shell scripts: on Windows use WSL or Git Bash, which we have
+with Rust 1.83; the tool and the C library need 1.85. The scripts are shell scripts: on Windows use WSL or Git Bash, which we have
 not tried.
 
 <!-- docs-run: skip="builds the whole workspace; the checks of every pull request run the same command" -->
