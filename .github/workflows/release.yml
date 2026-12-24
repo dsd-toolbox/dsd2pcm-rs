@@ -888,7 +888,6 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write      # create the release and upload its assets
-      actions: read        # count the jobs of the released commit for the notes
       id-token: write      # sign the provenance attestation (Sigstore, the workflow's OIDC token)
       attestations: write  # store the attestation with the repository
     env:
@@ -933,17 +932,8 @@ jobs:
       - name: Publish the release
         env:
           GITHUB_SHA: ${{ github.sha }}
-          NOT_COVERED: >-
-            Windows 10 and 11 themselves (these jobs run on Windows Server 2025), and macOS releases other than 15
-            on Intel and 26 on Apple silicon.
         run: |
           .github/scripts/release-notes.sh main > release-notes.md
-          # The block "Tested before release": figures counted from the job records. A figure that
-          # cannot be read is left out, and the release never depends on it.
-          timeout 600 bash .github/scripts/tested-before-release.sh \
-            --plan "https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/release-test-plan.md" \
-            --not-covered "$NOT_COVERED" > tested.md || true
-          if [[ -s tested.md ]]; then { echo; cat tested.md; } >> release-notes.md; fi
           pre=()
           [[ "$VERSION" == *-* ]] && pre=(--prerelease)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" \
