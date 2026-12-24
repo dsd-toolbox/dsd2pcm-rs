@@ -70,6 +70,7 @@ GitHub's hosted runners measured, as one job each: the C interface 22 to 27 minu
 The jobs of the public `ci.yml` that run on a push of `main` have `timeout-minutes`: `private-names` 10, `lint` 45, `test-other` (Windows and macOS) 60. The limits are far above the measured times below, so a job that reaches one is stuck.
 
 - `test-other` also runs on the nightly schedule, on manual dispatch and on tag runs, and the 60-minute limit applies there too.
+- The macOS job runs on `macos-26`. Until this change it ran on `macos-15`, for which GitHub often had no free machine on 22 and 23 Dec 2026: the job was cancelled after about 15 minutes with "not acquired by Runner of type hosted", before any step ran. If that happens again, re-run the failed job on the same commit; it is not a code fault. `macos-26` can run short too. `release.yml` still builds, tests, signs and checks the Apple silicon files on `macos-15`, so a release covers both macOS versions.
 - Update the table when a limit is changed, so the change has a baseline. Raise a limit when a recorded duration passes about two thirds of it.
 
 | Job | Limit | Last three `main` runs | Nightly |

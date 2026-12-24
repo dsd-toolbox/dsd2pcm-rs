@@ -244,7 +244,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: aarch64-macos, runner: macos-15}
+          - {name: aarch64-macos, runner: macos-26}
           - {name: x86_64-windows, runner: windows-2025}
     defaults:
       run:
