@@ -169,3 +169,42 @@ fn a_normal_conversion_still_works() {
     }
     assert_eq!(std::fs::read(d.join("01.dsf")).unwrap(), a);
 }
+
+/// A FIFO as output is refused at once (exit status 1), with and without `-n`: the check for a
+/// DSD file must not open it, which would wait for a writer without end.
+#[cfg(unix)]
+#[test]
+fn a_fifo_as_output_is_refused_without_waiting() {
+    let (_t, d, a, _) = two();
+    assert!(Command::new("mkfifo")
+        .arg(d.join("fifo.wav"))
+        .status()
+        .unwrap()
+        .success());
+    for args in [
+        &["01.dsf", "fifo.wav"][..],
+        &["-n", "01.dsf", "fifo.wav"],
+        &["--format", "wav", "01.dsf", "fifo.wav"],
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_dsd2pcm"))
+            .current_dir(&d)
+            .args(args)
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = std::time::Instant::now();
+        let status = loop {
+            if let Some(s) = child.try_wait().unwrap() {
+                break Some(s);
+            }
+            if start.elapsed().as_secs() > 10 {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!(status.and_then(|s| s.code()), Some(1), "{args:?}");
+    }
+    assert_eq!(std::fs::read(d.join("01.dsf")).unwrap(), a);
+}

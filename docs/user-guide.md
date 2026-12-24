@@ -384,7 +384,7 @@ its multiples). The library can read such files, but does not convert them to PC
 | `unsupported: only the precise filter converts DSD128 and DSD256` | `--filter fast` needs DSD64 input; use `--filter precise` (the default). |
 | `unsupported: the pysacd filter converts DSD64 only` | Use `--filter precise`, or DSD64 input. |
 | `unsupported: DST-compressed DSDIFF; decompress it first` | The DFF file is DST-compressed; decompress it to plain DFF or DSF first. |
-| `invalid argument: output is the input file` | The output path names the input file (also through a link). |
+| `...: output is the input file. The usual cause is a wildcard ...` | The output path names the input file (also through a link); the tool exits with status 2 and shows the command for a folder. |
 | `invalid argument: output path names a directory, not a file` | Give a file name, not a folder. |
 
 A non-zero clipped count means that the recording is too loud for the gain:

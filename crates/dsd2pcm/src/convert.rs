@@ -548,6 +548,13 @@ pub(crate) fn check_output(
 
 /// Whether the file starts as a DSF or DFF file does (the first four bytes, as in
 /// [`open_input_with`]). A shorter file is not one.
+/// Whether `path` is a regular file (a link is followed) that starts as a DSF or DFF file does.
+/// Anything else, a FIFO, device or socket included, is not read: opening it could wait for a
+/// writer without end, and the bytes belong to somebody else. A file that cannot be read is no.
+fn is_regular_dsd(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file()) && is_dsd_file(path).unwrap_or(false)
+}
+
 fn is_dsd_file(path: &Path) -> std::io::Result<bool> {
     let mut magic = Vec::with_capacity(4);
     File::open(path)?.take(4).read_to_end(&mut magic)?;
@@ -558,7 +565,8 @@ fn is_dsd_file(path: &Path) -> std::io::Result<bool> {
 /// and symbolic links are caught) or an existing DSF or DFF file (by its first four bytes,
 /// whatever its name), as [`convert_file_to`] does, and opens nothing for writing. A program
 /// calls it to refuse early, with a usage error of its own. A name is not judged, and a file
-/// that cannot be read is left to [`convert_file_to`]. The refusal is
+/// that cannot be read, and anything that is not a regular file (a FIFO, device or socket is
+/// never opened here), is left to [`convert_file_to`]. The refusal is
 /// [`Error::InvalidArgument`] of kind [`ArgumentKind::Output`].
 pub fn check_output_not_source(input: &Path, output: &Path) -> Result<()> {
     if same_file(input, output) {
@@ -567,7 +575,7 @@ pub fn check_output_not_source(input: &Path, output: &Path) -> Result<()> {
             "output is the input file",
         ));
     }
-    if is_dsd_file(output).unwrap_or(false) {
+    if is_regular_dsd(output) {
         return Err(Error::invalid(
             ArgumentKind::Output,
             "the existing output is a DSD file (DSF or DFF); refusing to replace a recording",
@@ -614,6 +622,15 @@ fn sync_dir(path: &Path) {
 
 /// Renames the temporary file over `target`, then syncs the directory.
 pub(crate) fn persist(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
+    // The last look before the rename: a recording that another program put at `target` during
+    // the conversion is not replaced (the window from here to the rename remains; only
+    // `no_clobber` closes it).
+    if is_regular_dsd(target) {
+        return Err(Error::invalid(
+            ArgumentKind::Output,
+            "a DSD file appeared at the output during the conversion; refusing to replace a recording",
+        ));
+    }
     tmp.persist(target).map_err(|e| Error::Io(e.error))?;
     sync_dir(target);
     Ok(())

@@ -11,7 +11,7 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## 0.3.5 - 2026-12-24
 
-**A fault in every earlier version, 0.1.0 to 0.3.4: `dsd2pcm` could replace a DSD recording that you wanted to keep.** When a pattern such as `*.dsf` matched exactly two files, the second file was taken as the output name and was replaced by the WAV (or FLAC) file, and the program reported success. Up to 0.3.2 plain `dsd2pcm *.dsf` did it; 0.3.3 and 0.3.4 refuse that call but not `dsd2pcm --format wav *.dsf` or `--format flac`. The original is lost unless there is a copy. If you ran the tool with a pattern in one of these versions, look at the second file of that call: if it is now a WAV or FLAC file, restore it from your copy or the disc.
+**A fault in every earlier version, 0.1.0 to 0.3.4: `dsd2pcm` could replace a DSD recording that you wanted to keep.** When a pattern such as `*.dsf` matched exactly two files, the second file was taken as the output name and was replaced by the WAV (or FLAC) file, and the program reported success. Up to 0.3.3 plain `dsd2pcm *.dsf` did it; 0.3.4 refuses that call but not `dsd2pcm --format wav *.dsf` or `--format flac`. The original is lost unless there is a copy. If you ran the tool with a pattern in one of these versions, look at the second file of that call: if it is now a WAV or FLAC file, restore it from your copy or the disc.
 
 0.3.5 refuses such an output before anything is opened for writing, in every mode, with exit status 2 and a message that names the likely cause and the command that converts a folder. Every converted sample, the bytes of the files written and the ABI version of the C library (1) are unchanged.
 
@@ -19,7 +19,7 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 - An output name that ends in `.dsf` or `.dff` (any case) is always refused by the tool with exit status 2, with and without `--format` and `-n`.
 - The tool also refuses with exit status 2, before anything is written, an existing output that is a DSF or DFF file by its first four bytes whatever its name, and an output that is the input file (same device and inode: hard links and symbolic links included). The message says that a wildcard that matched several files is the usual cause and shows the command for a folder.
-- An existing DSF or DFF file is never replaced by `convert_file`, `convert_file_with`, `convert_file_to` and `create_flac_file` in Rust (`Error::InvalidArgument`), nor by `dsd2pcm_convert_file` in C (`DSD2PCM_E_INVALID_ARGUMENT`). The library does not judge the name of a new file. New in the library: `check_output_not_source`, for a program that wants to refuse early.
+- An existing DSF or DFF file is never replaced by `convert_file`, `convert_file_with`, `convert_file_to` and `create_flac_file` in Rust (`Error::InvalidArgument`), nor by `dsd2pcm_convert_file` in C (`DSD2PCM_E_INVALID_ARGUMENT`). The library does not judge the name of a new file. New in the library: `check_output_not_source`, for a program that wants to refuse early. The check is repeated just before the rename, so that a recording another program puts there during the conversion is not replaced either; only `no_clobber` closes the last tiny window between that check and the rename. A FIFO, device or socket at the output is never opened by the check.
 - The 0.3.4 note that `--format` writes to any name no longer holds for `.dsf` and `.dff`.
 
 ## 0.3.4 - 2026-12-24
