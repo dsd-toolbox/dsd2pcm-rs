@@ -20,7 +20,7 @@ library for developers who convert DSD in their own program.
 |---|---|---|
 | Linux | The tool and the C library for x86_64, aarch64 and 32-bit x86 (glibc 2.17 or later), and for x86_64 and aarch64 with musl. Or `cargo install dsd2pcm-cli` | [install](docs/user-guide.md#install) · [C interface](docs/c-api.md) |
 | macOS 11 or later | The tool and the C library for Apple silicon and Intel, signed and notarised | [first conversion on macOS](docs/user-guide.md#first-conversion-on-macos) · [C interface](docs/c-api.md) |
-| Windows, x64 | The tool and the C library (also for MinGW-w64 gcc). Tested on Windows Server 2025; Windows 10 and Windows 11 desktop systems are not tested by any job. Not code-signed | [first conversion on Windows](docs/user-guide.md#first-conversion-on-windows) · [C interface](docs/c-api.md) |
+| Windows 10 and 11, x64 | The tool and the C library (also for MinGW-w64 gcc). Tested by jobs on Windows Server 2025 only. Not code-signed | [first conversion on Windows](docs/user-guide.md#first-conversion-on-windows) · [C interface](docs/c-api.md) |
 | Any Rust target | The `dsd2pcm` crate | [library](docs/library.md) · [docs.rs](https://docs.rs/dsd2pcm) |
 
 What is tested, and when, is in [quality](docs/quality.md#what-is-tested).
