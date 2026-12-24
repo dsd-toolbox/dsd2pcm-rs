@@ -26,6 +26,28 @@ archives of every platform. libFLAC, as the tool `flac`, stays the judge in the 
   default, 5, that gives files 10 % smaller at 176.4 kHz and of the same size (within 0.5 %) at 88.2 and 352.8 kHz.
 - **Library:** the feature stays off by default there, because `rusty_flac` needs Rust 1.85 and the library supports 1.83.
 
+### Vetting: `rusty_flac` 0.7.1 (STANDARDS rule 11)
+
+Read on 24 Dec 2026: crates.io through `crate-vet`; its tracker read was refused (rate limit), so the trackers were read with `gh api` by hand.
+
+| | `rusty_flac` 0.7.1 | `libflac-sys` 0.3.4 (until now) | `flacenc` 0.5.1 |
+|---|---|---|---|
+| Licence | Apache-2.0 | BSD-3-Clause | Apache-2.0 |
+| Downloads, all / 90 days | 21,163 / 20,842 | 133,064 / 75,975 | 1,225,163 / 543,143 |
+| Reverse dependencies | 5 | 9 | 73 |
+| Releases, all / 12 months; newest | 17 / 17; 1 day old | 9 / 0; 445 days old | 8 / 0; 371 days old |
+| Issues: all / closed / open | 5 / 4 / 1 | 6 / 6 / 0 | 28 / 19 / 9 |
+| Needs at build time | Rust 1.85 | `cmake` and a C compiler for each target | Rust |
+
+- **Tracker health:** a small sample, and three of the five issues are ours or the maintainer's own. All four closed ones were fixed, in 12 days at most. The oldest open one is two days old (46, the smaller findings of our audit), answered by the maintainer with a state for every point. No open bug that makes the encoder write wrong audio is known to us. Open there: more tests with files of other encoders, and conditions of some `unsafe` kernels that only debug builds check.
+- **Activity:** first published on 13 Aug 2026; last real fix 0.7.1 on 23 Dec 2026. One owner on crates.io; nearly all commits come from two accounts.
+- **Fit:** it streams block by block, so memory stays flat; it takes 24-bit samples and every rate we write; it writes no tags, which we do.
+- **Why not `flacenc`:** no streaming interface (issue 91, open since 2023), and open bugs that concern us: output of several GB for some blocks (256) and an unseekable file (242).
+- **Why not stay with `libflac-sys`:** it is the more proven encoder, and at level 8 the files of `rusty_flac` are up to 13 % larger than its files. But it needs `cmake` and a C compiler for each target and brings C code and `unsafe` calls of ours; that is why no released build wrote FLAC so far.
+- **Why a release one day old:** the 14 days in `dependabot.yml` guard against a bad update nobody has looked at. Here the whole difference to the audited 0.6.0 was read, the version is pinned exactly with its checksum in the lock file, and 0.7.1 holds repairs we want (a range check on every sample, the sample rate in every frame header). Waiting would mean shipping an older version without them.
+- **If the maintainer stops:** the pin keeps working, and copies of the repository and of the crate file are kept. The encoder sits behind `FlacWriter` in one file (`enc.rs`), so `libflac-sys` can come back without a change for users.
+- **`libm` 0.2.16** (MIT): the mathematics of the Rust project itself (`rust-lang/compiler-builtins`), used for the same bytes on every platform.
+
 ## 1. Encoder
 
 **Decision: libFLAC, through the `libflac-sys` crate, with Ogg support left at the crate's

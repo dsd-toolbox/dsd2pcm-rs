@@ -356,7 +356,7 @@ compares the bytes, then builds it with an empty `CARGO_HOME` and no network
 (`unshare -rn`), and builds and runs `examples/minimal.c` against the result
 (`.github/scripts/check-capi-src.sh`).
 
-To download, check and build a release's archive, with Rust 1.83 or later:
+To download, check and build a release's archive, with Rust 1.85 or later:
 
 <!-- docs-run: skip="needs a GitHub login for gh release download and gh attestation verify, and a release from 0.2.0 on" -->
 ```sh

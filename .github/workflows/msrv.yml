@@ -75,7 +75,7 @@ jobs:
   # The default features are the msrv job and the test jobs in ci.yml. These four jobs are
   # the other combinations: the minimum Rust still checks and release-builds with the
   # features off and with every feature on, and the pinned stable runs the library tests
-  # of those two sets. The flac feature is the only one (docs/ci.md).
+  # of those two sets. The minimum Rust leaves out flac-encode, which needs 1.85 (docs/ci.md).
   features:
     name: features (${{ matrix.name }})
     runs-on: ubuntu-24.04

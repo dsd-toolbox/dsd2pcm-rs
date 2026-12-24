@@ -22,8 +22,8 @@ ends the options, so
 `dsd2pcm -- -take1.dsf -take1.wav` converts a file whose name starts with `-`. File names
 are passed to the system as they are, in any encoding it allows (on Linux any bytes);
 option values must be UTF-8, and a value that is not is a usage error.
-The `dsd2pcm-cli` crate uses `clap` 4.6 and requires Rust 1.85; the library crates remain at
-Rust 1.83.
+The `dsd2pcm-cli` crate uses `clap` 4.6 and requires Rust 1.85, and so does the C
+library; the library `dsd2pcm` remains at Rust 1.83.
 
 ## Options
 
