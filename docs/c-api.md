@@ -92,7 +92,7 @@ directory (created exclusively), synced, given the permissions of the file it re
 renamed over `output_path` only on success; on Unix the directory is then synced too. On
 any error, including a cancel, the temporary file is removed and an existing output file is
 left as it was, so a partial WAV never appears under `output_path`. A symbolic link at
-`output_path` is replaced by the new file, not followed. The owner, ACLs and extended
+`output_path` is replaced by the new file, not followed, unless it points to a DSF or DFF file, which is refused. The owner, ACLs and extended
 attributes of a replaced file are not kept. If the process is killed (SIGKILL, power loss),
 a `.dsd2pcm-XXXXXX.tmp` file may remain; it is safe to delete. The library installs no
 signal handlers.

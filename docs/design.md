@@ -689,7 +689,7 @@ file the user had, nor leave a partial WAV that a reader would take as complete.
 - On success: flush, `fsync`, rename over the output (atomic on one file system), then a
   best-effort `fsync` of the directory on Unix. On any error, cancel or panic, the temporary
   file is removed by its drop guard. A symbolic link at the output path is replaced by the
-  new file, not followed: the rename acts on the directory entry.
+  new file, not followed (a link to a DSF or DFF file is refused): the rename acts on the directory entry.
 - The command-line tool turns SIGINT and SIGTERM (Ctrl-C and Ctrl-Break on Windows) into a
   cancel through the cancel flag, so the same cleanup runs, and exits with 128 + the
   signal number; a second signal ends it at once. Only SIGKILL, a crash or a power loss can

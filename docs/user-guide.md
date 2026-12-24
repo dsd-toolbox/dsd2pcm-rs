@@ -191,7 +191,7 @@ name of a new file. The WAV goes to a temporary file
 `.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's directory, which is renamed over the output only on
 success and given the permissions of the file it replaces (not its owner, ACLs or extended
 attributes). On any error or cancel an existing output is left as it was and no partial
-file remains. A symbolic link at the output path is replaced, not followed.
+file remains. A symbolic link at the output path is replaced, not followed, unless it points to a DSF or DFF file, which is refused.
 
 `convert_file_to` takes `OutputOptions` as well; with `no_clobber` set, anything at the
 output path is refused with `Error::Io` of kind `AlreadyExists`, before converting and again

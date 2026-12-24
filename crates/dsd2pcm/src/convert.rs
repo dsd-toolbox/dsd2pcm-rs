@@ -332,7 +332,7 @@ pub fn convert_file(input: &Path, output: &Path, opts: &PcmOptions) -> Result<Re
 /// of the file it replaces, and renamed over `output` only when the conversion succeeds; the
 /// directory is then synced too (Unix, best effort). On any error, including
 /// [`Error::Cancelled`], the temporary file is removed and an existing `output` is left as
-/// it was. A symbolic link at `output` is replaced by the new file, not followed. The owner,
+/// it was. A symbolic link at `output` is replaced by the new file, not followed, unless it points to a DSF or DFF file, which is refused. The owner,
 /// ACLs and extended attributes of a replaced file are not kept.
 pub fn convert_file_with(
     input: &Path,
@@ -512,6 +512,14 @@ pub(crate) fn check_output(
         return Err(exists_error());
     }
     if kind.is_symlink() {
+        // The link itself is replaced, not what it points to; but a link to a recording is
+        // refused, here and not at the end (see `persist`).
+        if is_regular_dsd(output) {
+            return Err(Error::invalid(
+                ArgumentKind::Output,
+                "the output is a link to a DSD file (DSF or DFF); refusing to replace a recording's link",
+            ));
+        }
         return Ok(None);
     }
     if !kind.is_file() {
@@ -546,8 +554,6 @@ pub(crate) fn check_output(
     Ok(Some(meta.permissions()))
 }
 
-/// Whether the file starts as a DSF or DFF file does (the first four bytes, as in
-/// [`open_input_with`]). A shorter file is not one.
 /// Whether `path` is a regular file (a link is followed) that starts as a DSF or DFF file does.
 /// Anything else, a FIFO, device or socket included, is not read: opening it could wait for a
 /// writer without end, and the bytes belong to somebody else. A file that cannot be read is no.
@@ -555,6 +561,8 @@ fn is_regular_dsd(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file()) && is_dsd_file(path).unwrap_or(false)
 }
 
+/// Whether the file starts as a DSF or DFF file does (the first four bytes, as in
+/// [`open_input_with`]). A shorter file is not one.
 fn is_dsd_file(path: &Path) -> std::io::Result<bool> {
     let mut magic = Vec::with_capacity(4);
     File::open(path)?.take(4).read_to_end(&mut magic)?;
@@ -620,17 +628,41 @@ fn sync_dir(path: &Path) {
     let _ = path;
 }
 
-/// Renames the temporary file over `target`, then syncs the directory.
-pub(crate) fn persist(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
-    // The last look before the rename: a recording that another program put at `target` during
-    // the conversion is not replaced (the window from here to the rename remains; only
-    // `no_clobber` closes it).
-    if is_regular_dsd(target) {
+/// The last look before the rename: a regular file at `target` that is a DSD file, or that
+/// cannot be read to tell, is refused, and so is a link to a DSD file. A recording that another
+/// program put there during the conversion is not replaced; the window from this look to the
+/// rename remains, and only `no_clobber` closes it.
+fn refuse_recording_at(target: &Path) -> Result<()> {
+    let regular = std::fs::symlink_metadata(target).is_ok_and(|m| m.is_file());
+    if regular {
+        match is_dsd_file(target) {
+            Ok(false) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(true) => {
+                return Err(Error::invalid(
+                    ArgumentKind::Output,
+                    "a DSD file appeared at the output during the conversion; refusing to replace a recording",
+                ))
+            }
+            Err(e) => {
+                return Err(Error::Io(std::io::Error::new(
+                    e.kind(),
+                    format!("the output appeared during the conversion and cannot be read to see whether it is a DSD file; refusing to replace it: {e}"),
+                )))
+            }
+        }
+    } else if is_regular_dsd(target) {
         return Err(Error::invalid(
             ArgumentKind::Output,
-            "a DSD file appeared at the output during the conversion; refusing to replace a recording",
+            "the output became a link to a DSD file during the conversion; refusing to replace it",
         ));
     }
+    Ok(())
+}
+
+/// Renames the temporary file over `target`, then syncs the directory.
+pub(crate) fn persist(tmp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
+    refuse_recording_at(target)?;
     tmp.persist(target).map_err(|e| Error::Io(e.error))?;
     sync_dir(target);
     Ok(())
