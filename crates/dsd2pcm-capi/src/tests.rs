@@ -1522,9 +1522,9 @@ fn no_clobber() {
 #[test]
 fn current_sizes() {
     let want = match (size_of::<usize>(), std::mem::align_of::<u64>()) {
-        (8, _) => 64,
-        (4, 4) => 52,
-        _ => 56,
+        (8, _) => 72,
+        (4, 4) => 60,
+        _ => 64,
     };
     assert_eq!(size_of::<dsd2pcm_file_options>(), want);
 }

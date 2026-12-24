@@ -417,6 +417,36 @@ fn less_common_frames() {
     assert_eq!(m.comments.len(), want.len() - 1);
 }
 
+/// ID3v2.2 has three-letter names: the less common ones are translated too.
+#[test]
+fn names_of_version_22() {
+    let t = |id: &str, v: &str| frame(2, id, &[b"\0", v.as_bytes()].concat());
+    let id3 = tag(
+        2,
+        &[
+            t("TRC", "USSM15900113"),
+            t("TCR", "1959 CBS"),
+            t("TP3", "Conductor"),
+            t("TLE", "5000"),
+            t("TCP", "1"),
+            frame(2, "ULT", b"\0eng\0la la"),
+            frame(2, "COM", b"\0eng\0note"),
+        ],
+    );
+    let (m, _) = convert(Some(id3), 0.0, OutputOptions::default());
+    assert_eq!(
+        m.comments,
+        [
+            "ISRC=USSM15900113",
+            "COPYRIGHT=1959 CBS",
+            "CONDUCTOR=Conductor",
+            "COMPILATION=1",
+            "LYRICS=la la",
+            "COMMENT=note",
+        ]
+    );
+}
+
 /// Pictures that need care: no or a wrong media type, a link, a second file icon, one too
 /// large for a FLAC block, the same twice.
 #[test]

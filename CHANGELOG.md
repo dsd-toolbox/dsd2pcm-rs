@@ -16,6 +16,7 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ### Fixed
 
+- `id3::read_frames` gives the version 2.3 name for the text frames of an ID3v2.2 tag that it left untranslated before, such as `TSRC` for `TRC`.
 - The command-line tool no longer writes a WAV file under the name of another audio format. `dsd2pcm song.dsf song.mp3` did so without a word; now it is refused with exit status 2, before anything is written. This is a repair and no break: such a file never was what its name says. `--format wav` or `--format flac` still writes to any name, and other endings, such as `song.wav.part`, still get a WAV file, now with a note on standard error.
 
 ### Changed
