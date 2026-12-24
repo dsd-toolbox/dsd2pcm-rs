@@ -282,6 +282,12 @@ Not decided here; the order the note's text implies:
 4. Fuzzing the writer's arguments (tags, mask, sizes), ASan job for the FFI boundary.
 5. Tags from the DSD file; the C interface; Ogg FLAC if asked for.
 
+## Where it is tested
+
+The writer and the tool's FLAC option run in CI on x86-64 Linux (every pull request, with the C interface), macOS on Apple silicon and
+Windows x86-64 (GitHub, every push of `main`). Not tested: musl, aarch64 and 32-bit x86 Linux, and Intel macOS. The
+released files are built without the feature, so this matters only to a program that turns `flac-encode` on.
+
 ## See also
 
 - [Design](design.md): the decisions this note extends

@@ -59,6 +59,16 @@ jobs:
         with:
           name: deep-${{ inputs.suite }}-plan
           path: deep-out
+      - name: Open or update the issue when the plan fails (the shards never start, so summary does not run)
+        if: failure()
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          SUITE: ${{ inputs.suite }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
+          NO_RESULT: the plan failed before any unit ran (no shard started, so no summary); see the plan job of the run
+        run: python3 -I .forgejo/scripts/deep-issue.py
   deep:
     needs: plan
     strategy:
@@ -157,33 +167,7 @@ jobs:
           REPO: ${{ github.repository }}
           SUITE: ${{ inputs.suite }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
-        run: |
-          python3 -I - <<'PY'
-          import json, os, urllib.request
-          api, repo, suite = os.environ["API"], os.environ["REPO"], os.environ["SUITE"]
-          def call(method, path, body=None):
-              req = urllib.request.Request(api + path, method=method, data=json.dumps(body).encode() if body else None,
-                    headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"})
-              with urllib.request.urlopen(req, timeout=60) as r:
-                  return json.load(r)
-          try:
-              res = open(f"deep-out/{suite}.result").read().strip()
-          except OSError:
-              res = "no result line (the job failed before the suite ended)"
-          title = f"Deep campaign: {suite} red"
-          text = f"{res}\n\nRun: {os.environ['RUN_URL']} (logs and fuzz artifacts are attached to the run)."
-          found, page = [], 1
-          while not found:
-              batch = call("GET", f"/repos/{repo}/issues?state=open&type=issues&page={page}&limit=50")
-              found = [i for i in batch if i["title"] == title]
-              if len(batch) < 50:
-                  break
-              page += 1
-          if found:
-              call("POST", f"/repos/{repo}/issues/{found[0]['number']}/comments", {"body": text})
-          else:
-              call("POST", f"/repos/{repo}/issues", {"title": title, "body": text + "\n\nFiled by the deep test campaign (devsys #2524)."})
-          PY
+        run: python3 -I .forgejo/scripts/deep-issue.py
       - uses: actions/upload-artifact@v3
         if: always()
         with:
