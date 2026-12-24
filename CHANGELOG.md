@@ -9,6 +9,12 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+## 0.3.4 - 2026-12-24
+
+**For programs that use the C library or `convert_file_to`:** a FLAC file made from a DSF file with tags now has them too, also when the program was built against an older header. The bytes of such a file differ from those of 0.3.3, the audio does not. `no_tags` switches it off.
+
+Unchanged: every converted sample, the bytes of WAV files, the bytes of FLAC files from a source without tags, the exit statuses, and the ABI version of the C library (1).
+
 ### Added
 
 - A FLAC file made from a DSF file carries its title, artist, album, cover and other tags: the text of the ID3v2 tag as Vorbis comments under the usual names, the pictures as PICTURE blocks, byte for byte. The audio frames are the same with and without them. `--no-tags` leaves them out (`OutputOptions::no_tags` in Rust, `dsd2pcm_file_options.no_tags` in C, appended; the ABI version stays 1). WAV files still have no tags, and those of DFF files are not read. See [options](docs/options.md#tags-in-flac-files).

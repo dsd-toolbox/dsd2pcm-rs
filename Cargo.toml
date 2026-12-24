@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/dsd2pcm", "crates/dsd2pcm-capi", "crates/dsd2pcm-cli"]
 
 [workspace.package]
-version = "0.3.3"
+version = "0.3.4"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.83"
@@ -20,7 +20,7 @@ prodash = { version = "31", default-features = false }
 signal-hook = { version = "0.4.6", default-features = false }
 tempfile = "3"
 thiserror = "2"
-dsd2pcm = { path = "crates/dsd2pcm", version = "=0.3.3", default-features = false }
+dsd2pcm = { path = "crates/dsd2pcm", version = "=0.3.4", default-features = false }
 
 [workspace.lints.rust]
 # Enforces the unsafe policy (AGENTS.md): a module that needs `unsafe` says so with

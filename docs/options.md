@@ -48,7 +48,7 @@ library; the library `dsd2pcm` remains at Rust 1.83.
 `--version` prints two lines:
 
 ```text
-dsd2pcm 0.3.3
+dsd2pcm 0.3.4
 simd: avx2fma
 ```
 

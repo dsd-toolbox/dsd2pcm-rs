@@ -38,6 +38,8 @@ Done in 0.3.2: faster conversion on 32-bit x86, and a warning from the tool when
 
 Done in 0.3.3: FLAC output in the released tool and C library, encoded in Rust alone ([changelog](../CHANGELOG.md)).
 
+Done in 0.3.4: tags and pictures of DSF files in FLAC files ([changelog](../CHANGELOG.md)).
+
 Not planned: PCM from DSD512 and DSD1024, and from DSD of the 48 kHz family. The converter refuses
 these inputs ([user guide](user-guide.md#limits)).
 
