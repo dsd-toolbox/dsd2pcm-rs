@@ -343,7 +343,8 @@ at 352.8 kHz output (`fast`) is:
   keeps it out of the file (-72.2 dBFS in 40-96 kHz) for playback chains that should not
   receive it. With DSD128 or
   DSD256 sources the 40-96 kHz band is 17 to 50 dB quieter, which is where a wide filter
-  starts to make sense; dsd2pcm does not convert those rates yet.
+  starts to make sense. dsd2pcm converts DSD128 and DSD256 since 0.3.1 (`precise` only); this page has no
+  measurements of them.
 - **In-band noise above the source's.** With the 30 and 40 kHz filters the in-band noise
   is 0.6 dB above the source's (-121.9 against -122.5 dBFS), with the wide filter 3.7 dB
   (-118.8 dBFS). Both come from `fast`'s own floor: ultrasonic noise folded into the audio
@@ -904,8 +905,8 @@ What the numbers say:
   differing from the re-run's. Both channels move together (no offset between them), but
   files converted from the same DSD do not line up sample for sample.
 - **Higher DSD rates:** the plug-in's DSD128 and DSD256 outputs carry 18.8 and 19.5 dB
-  less in-band noise than DSD64 (below), within 3 dB of their sources; dsd2pcm does not
-  convert those rates yet.
+  less in-band noise than DSD64 (below), within 3 dB of their sources. dsd2pcm converts
+  these rates since 0.3.1; it was not measured with them here.
 
 | Source | THD+N, 1 kHz at 0 dB SACD (dB) | Noise 20 Hz-20 kHz (dBFS) | Noise above 20 kHz (dBFS) |
 |---|---:|---:|---:|
