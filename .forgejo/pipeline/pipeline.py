@@ -416,7 +416,8 @@ class Api:
         try:
             with urllib.request.urlopen(rq, timeout=60, context=_tls(rq.full_url)) as r:
                 t = r.read()
-                return r.status, (t.decode() if raw else (json.loads(t) if t else None))
+                # raw = a diff: git shows a file without a zero byte as text, so it need not be UTF-8; \xNN keeps two different names different
+                return r.status, (t.decode("utf-8", "backslashreplace") if raw else (json.loads(t) if t else None))
         except urllib.error.HTTPError as e:
             t = e.read()
             try:
