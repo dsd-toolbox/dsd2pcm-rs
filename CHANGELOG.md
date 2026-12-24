@@ -9,6 +9,8 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+## 0.3.2 - 2026-12-24
+
 ### Added
 
 - The command-line tool prints a warning when samples clipped, and names a lower `--gain`. The exit status and the output are unchanged. The user guide has a section on [gain and clipping](docs/user-guide.md#gain-and-clipping).

@@ -6,8 +6,8 @@ Every release from 0.2.0 on publishes `docs/quality/<version>.md`, which measure
 the previous release.
 
 Both versions are built from source (the release candidate and the previous release's tag) and measured on one machine with
-[dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.4 (commit 905a155, pinned in
-[suites/dsd2pcm.toml](../../suites/dsd2pcm.toml)): the same synthetic DSD64 signals go
+[audioproof](https://github.com/dsd-toolbox/audioproof) (named dsd-measure before 0.2.0) with
+[suites/dsd2pcm.toml](../../suites/dsd2pcm.toml): the same synthetic DSD64 signals go
 through every filter at every rate it supports (precise and fast, fast being 0.1.x's
 default, at 88.2, 176.4 and 352.8 kHz with cutoff 40, plus cutoff wide at 176.4 and
 352.8 kHz; pysacd at 88.2 and 176.4 kHz), and the
@@ -22,7 +22,7 @@ release unless it is accepted; an accepted change or regression is recorded, wit
 reason, in that version's page and in its CHANGELOG entry. The exact commands are in
 [item 11 of the release test plan](../release-test-plan.md#11-quality-comparison-with-the-previous-release),
 the page layout in the [template](template.md). Every page states, in its "Measured with"
-line, the two dsd2pcm commits, the dsd-measure version and commit and the CPU model. The
+line, the two dsd2pcm commits, the audioproof version and commit and the CPU model. The
 figures are what the suite reads; they make no claim about audibility.
 
 ## Pages
@@ -33,7 +33,7 @@ figures are what the suite reads; they make no claim about audibility.
 
 ## Raw data
 
-Each page's raw results are in `data/<version>/`: dsd-measure's `results.json` and
+Each page's raw results are in `data/<version>/`: the tool's `results.json` and
 `provenance.json` for every device and every null test, and the comparison's `results.json`,
 as the suite wrote them, with the absolute paths of the two builds made relative to the
 repository root (`target/quality/new/bin/dsd2pcm`). They record each converter's SHA-256,

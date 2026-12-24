@@ -244,7 +244,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Not the macos-15 of release.yml: a shortage of one image must not stop both, and both macOS versions get tested (docs/ci.md).
           - {name: aarch64-macos, runner: macos-26}
           - {name: x86_64-windows, runner: windows-2025}
     defaults:
