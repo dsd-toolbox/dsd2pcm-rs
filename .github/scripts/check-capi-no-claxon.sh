@@ -1,6 +1,6 @@
 #!/bin/bash
 # The C library must hold no FLAC decoder (claxon, Apache-2.0 only): it is built without the
-# `flac` feature, so its archives contain no third-party code (docs/c-api.md).
+# `flac` feature. (The FLAC encoder it does hold is rusty_flac; see NOTICE.)
 #
 #     .github/scripts/check-capi-no-claxon.sh LIBRARY...
 #

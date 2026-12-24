@@ -313,7 +313,7 @@ jobs:
         env:
           ASAN_CC: clang
           LEAKLOOP_ITERATIONS: "100"
-      # The C library is built without the `flac` feature, so it holds no third-party code:
+      # The C library is built without the `flac` feature, so it holds no FLAC decoder:
       # no claxon symbol in the libraries capi-check.sh built (nm, not strings). Then the
       # check must catch a build with the feature, so it cannot pass vacuously.
       - name: No claxon in the C library (.github/scripts/check-capi-no-claxon.sh)

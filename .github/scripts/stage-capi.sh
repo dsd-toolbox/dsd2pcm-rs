@@ -64,7 +64,7 @@ case "$target" in
     *) echo "::error::unknown target $target"; exit 1 ;;
 esac
 
-# Without the crate's `flac` feature (off by default), the library holds no third-party code:
+# Without the crate's `flac` feature (off by default), the library holds no FLAC decoder:
 # no claxon symbol in the static library. The names are plain bytes in a .a or .lib.
 if ! sed -n '/^\[features\]/,/^\[/p' crates/dsd2pcm-capi/Cargo.toml | grep -E '^default *=.*"flac"' > /dev/null; then
     for a in "$dir"/lib/*.a "$dir"/lib/*.lib; do

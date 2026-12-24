@@ -24,9 +24,9 @@ workspace = true
 dsd2pcm.workspace = true
 
 [features]
-# Off by default: the C interface converts DSD input only, and without it the library
-# contains no third-party code (only Rust's standard library).
+# FLAC output is on, so the library contains rusty_flac and libm (licences in NOTICE).
 default = ["flac-encode"]
+# Reading FLAC input (claxon). Off by default: the C interface converts DSD input only.
 flac = ["dsd2pcm/flac"]
 # FLAC output (`DSD2PCM_OUTPUT_FLAC`; rusty_flac, Rust alone). Without it the option returns
 # `DSD2PCM_E_NOT_BUILT`.

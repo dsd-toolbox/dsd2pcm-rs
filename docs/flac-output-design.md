@@ -117,8 +117,9 @@ Step 2 runs the probes first.
 
 ### Other costs of libFLAC
 
-- The C interface (`dsd2pcm-capi`) stays free of third-party code: its default features
-  stay empty and it never turns FLAC output on. `check-capi-no-claxon.sh` gets a sibling
+- The C interface (`dsd2pcm-capi`) stays free of third-party code (up to 0.3.2; since 0.3.3
+  it holds `rusty_flac` and `libm`): its default features stay empty and it never turns FLAC
+  output on. `check-capi-no-claxon.sh` gets a sibling
   that lists libFLAC symbols (`FLAC__`) in the same way, in step 2.
 - cargo-deny: `all-features = true`, so the BSD licence and the crate's tree (`libc`,
   `cmake`, `cc`) are checked at once; `bans.multiple-versions` must be re-checked for `cc`

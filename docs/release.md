@@ -65,8 +65,9 @@ under its ABI-versioned name (`libdsd2pcm.so.1` with a `libdsd2pcm.so` link, SON
 `@rpath/libdsd2pcm.1.dylib`; `bin/dsd2pcm.dll` with the import library
 `lib/dsd2pcm.dll.lib`, or `lib/libdsd2pcm.dll.a` for MinGW-w64), the static library,
 `lib/pkgconfig/dsd2pcm.pc` (not for MSVC), `examples/minimal.c`, a README taken from
-[docs/c-api.md](c-api.md#binary-releases), the licences and `NOTICE`. The C library holds no
-third-party code: it is built without the `flac` feature, and
+[docs/c-api.md](c-api.md#binary-releases), the licences and `NOTICE`. The C library
+holds the FLAC encoder (`rusty_flac` with `libm`; licences in `NOTICE`) but no FLAC decoder:
+it is built without the `flac` feature, and
 `.github/scripts/check-capi-no-claxon.sh` checks the static library of every archive but the
 MSVC one for claxon symbols with `nm` (in `check-capi-archive.sh`, after its own tests on
 Linux and macOS). The command-line tool
