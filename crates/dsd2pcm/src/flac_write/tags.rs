@@ -5,6 +5,11 @@
 use super::picture::{picture_size, MAX_PICTURE_BYTES};
 use super::{MASK_KEY, MAX_TAGS, MAX_TAG_BYTES};
 use crate::id3::{self, Frame, Picture};
+use std::collections::HashSet;
+
+/// Most values of a tag that are looked at, kept or not: a tag of 16 MiB can hold millions, and
+/// this runs before the conversion reports progress or can be cancelled.
+const MAX_LOOKED: usize = 4 * MAX_TAGS;
 
 /// The text and the pictures of the ID3v2 tag `tag` for [`super::FlacOptions::tags`] and
 /// [`super::FlacOptions::pictures`], under the usual names (`TITLE`, `ARTIST`, `TRACKNUMBER` and so
@@ -12,17 +17,23 @@ use crate::id3::{self, Frame, Picture};
 /// `tag` holds; what it would refuse is left out. With `gain_changed` the ReplayGain values are
 /// left out too: they hold for the level of the source.
 pub fn tags_from_id3(tag: &[u8], gain_changed: bool) -> (Vec<(String, String)>, Vec<Picture>) {
+    let mut list = comments(tag).list;
+    if gain_changed {
+        list.retain(|(k, _)| !k.to_ascii_uppercase().starts_with("REPLAYGAIN_"));
+    }
+    (list, pictures(tag))
+}
+
+fn comments(tag: &[u8]) -> Comments {
     let mut c = Comments::default();
     let frames = id3::read_frames_and_lyrics(tag);
     let year = Year::of(&frames);
     for f in &frames {
-        c.frame(f, &year);
+        if !c.frame(f, &year) {
+            break;
+        }
     }
-    if gain_changed {
-        c.list
-            .retain(|(k, _)| !k.to_ascii_uppercase().starts_with("REPLAYGAIN_"));
-    }
-    (c.list, pictures(tag))
+    c
 }
 
 /// The recording date of a v2.2 or v2.3 tag, which has it in up to two frames.
@@ -171,32 +182,31 @@ const GENRES: [&str; 80] = [
     "Hard Rock",
 ];
 
-/// The genres in one `TCON` value: `(17)`, `(4)Eurodisco`, `(51)(39)`, a number, or a text.
-fn genres(value: &str) -> Vec<String> {
-    let named = |n: &str| n.parse::<usize>().ok().and_then(|n| GENRES.get(n));
+/// Calls `each` with the genres in one `TCON` value, until it returns false: `(17)`,
+/// `(4)Eurodisco`, `(51)(39)`, a number, or a text.
+fn genres(value: &str, each: &mut dyn FnMut(&str) -> bool) -> bool {
+    let named = |n: &str| n.parse::<usize>().ok().and_then(|n| GENRES.get(n).copied());
     if let Some(g) = named(value.trim()) {
-        return vec![(*g).to_owned()];
+        return each(g);
     }
-    let mut out = Vec::new();
     let mut rest = value;
     while let Some((n, after)) = rest.strip_prefix('(').and_then(|r| r.split_once(')')) {
-        match (named(n), n) {
+        let genre = match (named(n), n) {
             // A text after the number refines it: `(4)Eurodisco` is Eurodisco.
-            (Some(g), _) if after.is_empty() || after.starts_with('(') => out.push((*g).to_owned()),
-            (Some(_), _) => {}
-            (None, "RX") => out.push("Remix".into()),
-            (None, "CR") => out.push("Cover".into()),
+            (Some(g), _) => (after.is_empty() || after.starts_with('(')).then_some(g),
+            (None, "RX") => Some("Remix"),
+            (None, "CR") => Some("Cover"),
             _ => break,
+        };
+        if genre.is_some_and(|g| !each(g)) {
+            return false;
         }
         rest = after;
     }
     // `((` stands for a text that starts with a parenthesis.
     let text = rest.strip_prefix('(').filter(|r| r.starts_with('('));
     let text = text.unwrap_or(rest);
-    if !text.is_empty() {
-        out.push(text.to_owned());
-    }
-    out
+    text.is_empty() || each(text)
 }
 
 /// A comment name from a free description: upper-case ASCII, other characters as `_`.
@@ -211,56 +221,64 @@ fn free_name(description: &str) -> String {
 #[derive(Default)]
 struct Comments {
     list: Vec<(String, String)>,
+    /// What is in `list`, to find a repeated value at once.
+    seen: HashSet<(String, String)>,
     bytes: usize,
+    /// The values looked at so far, those left out included.
+    looked: usize,
 }
 
 impl Comments {
-    fn add(&mut self, key: &str, value: &str) {
+    /// Adds a value if it can be kept. False when enough has been looked at: the rest of the
+    /// tag is left out.
+    fn add(&mut self, key: &str, value: &str) -> bool {
+        self.looked += 1;
+        if self.looked > MAX_LOOKED || self.list.len() == MAX_TAGS {
+            return false;
+        }
         let value = value.trim_end_matches(['\0', '\n', '\r']);
-        if key.is_empty() || value.is_empty() || value.contains('\0') {
-            return;
-        }
-        if key.eq_ignore_ascii_case(MASK_KEY) {
-            return; // the writer's own: a foreign value could name wrong speakers
-        }
         let size = key.len() + 1 + value.len();
-        if self.list.len() == MAX_TAGS || self.bytes + size > MAX_TAG_BYTES {
-            return;
+        if key.is_empty()
+            || value.is_empty()
+            || value.contains('\0')
+            // The writer's own: a foreign value could name wrong speakers.
+            || key.eq_ignore_ascii_case(MASK_KEY)
+            || self.bytes + size > MAX_TAG_BYTES
+        {
+            return true;
         }
         let entry = (key.to_owned(), value.to_owned());
-        if self.list.contains(&entry) {
-            return;
+        if self.seen.insert(entry.clone()) {
+            self.bytes += size;
+            self.list.push(entry);
         }
-        self.bytes += size;
-        self.list.push(entry);
+        true
     }
 
     /// `3/12`: the number and, after the slash, the total.
-    fn number_of(&mut self, value: &str, number: &str, total: &str) {
+    fn number_of(&mut self, value: &str, number: &str, total: &str) -> bool {
         let (n, t) = value.split_once('/').unwrap_or((value, ""));
-        self.add(number, n.trim());
-        self.add(total, t.trim());
+        self.add(number, n.trim()) && self.add(total, t.trim())
     }
 
-    fn frame(&mut self, f: &Frame, year: &Year) {
-        for v in &f.text {
-            match f.id.as_str() {
-                "TRCK" => self.number_of(v, "TRACKNUMBER", "TRACKTOTAL"),
-                "TPOS" => self.number_of(v, "DISCNUMBER", "DISCTOTAL"),
-                "TCON" => genres(v).iter().for_each(|g| self.add("GENRE", g)),
-                "TYER" => self.add("DATE", year.full.as_deref().unwrap_or(v)),
-                "TDAT" if year.full.is_some() => {}
-                "USLT" => self.add("LYRICS", v),
-                // About the source file, and no longer true: its length, size and kind.
-                "TLEN" | "TSIZ" | "TFLT" | "TDLY" => {}
-                "TXXX" | "COMM" => {
-                    let key = free_name(f.description.as_deref().unwrap_or(""));
-                    let plain = if f.id == "COMM" { "COMMENT" } else { "TXXX" };
-                    self.add(if key.is_empty() { plain } else { &key }, v);
-                }
-                id => self.add(name(id).unwrap_or(id), v),
+    /// Adds the values of one frame; false as in [`Comments::add`].
+    fn frame(&mut self, f: &Frame, year: &Year) -> bool {
+        f.text.iter().all(|v| match f.id.as_str() {
+            "TRCK" => self.number_of(v, "TRACKNUMBER", "TRACKTOTAL"),
+            "TPOS" => self.number_of(v, "DISCNUMBER", "DISCTOTAL"),
+            "TCON" => genres(v, &mut |g| self.add("GENRE", g)),
+            "TYER" => self.add("DATE", year.full.as_deref().unwrap_or(v)),
+            "TDAT" if year.full.is_some() => true,
+            "USLT" => self.add("LYRICS", v),
+            // About the source file, and no longer true: its length, size and kind.
+            "TLEN" | "TSIZ" | "TFLT" | "TDLY" => true,
+            "TXXX" | "COMM" => {
+                let key = free_name(f.description.as_deref().unwrap_or(""));
+                let plain = if f.id == "COMM" { "COMMENT" } else { "TXXX" };
+                self.add(if key.is_empty() { plain } else { &key }, v)
             }
-        }
+            id => self.add(name(id).unwrap_or(id), v),
+        })
     }
 }
 
@@ -278,4 +296,90 @@ fn pictures(tag: &[u8]) -> Vec<Picture> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An ID3v2.3 tag of text frames.
+    fn tag(frames: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let mut body = Vec::new();
+        for (id, text) in frames {
+            body.extend(id.as_bytes());
+            body.extend((text.len() as u32 + 1).to_be_bytes());
+            body.extend([0, 0, 0]); // flags, then the encoding: Latin-1
+            body.extend(text);
+        }
+        let n = body.len();
+        let mut t = b"ID3\x03\0\0".to_vec();
+        t.extend([21, 14, 7, 0].map(|s| (n >> s) as u8 & 0x7F));
+        t.extend(body);
+        t
+    }
+
+    /// Tags of 16 MiB, the largest that the DSF reader loads, made to cost time: millions of
+    /// genres, the same and all different, and text frames full of values.
+    fn hostile() -> [(&'static str, Vec<u8>); 4] {
+        let size = 16_000_000;
+        let distinct: Vec<u8> = (0..4095)
+            .flat_map(|i| format!("v{i:04}\0").into_bytes())
+            .collect();
+        let fill = |n: usize| -> Vec<(&str, Vec<u8>)> {
+            // 256 values a frame, which is all that the reader takes from one.
+            (0..n)
+                .map(|i| ("TPE1", distinct[(i % 15) * 1536..][..1536].to_vec()))
+                .collect()
+        };
+        let mut late = fill(16);
+        late.push(("TCON", b"(1)".repeat(size / 3 - 10_000)));
+        [
+            ("the same genre", tag(&[("TCON", b"(1)".repeat(size / 3))])),
+            (
+                "many genres",
+                tag(&[("TCON", b"(1)(2)(3)(4)(5)".repeat(size / 15))]),
+            ),
+            ("the same genre after 4,095 values", tag(&late)),
+            ("the same values", tag(&fill(4096))),
+        ]
+    }
+
+    /// The work before the first sample is bounded, whatever the tag holds. Before the bound
+    /// two of these took ten seconds.
+    #[test]
+    #[cfg_attr(miri, ignore = "tags of 16 MiB")]
+    fn hostile_tags_cost_little() {
+        for (what, t) in hostile() {
+            let at = std::time::Instant::now();
+            let c = comments(&t);
+            let took = at.elapsed().as_secs_f64();
+            eprintln!(
+                "{what}: {} comments of {} values in {took:.3} s",
+                c.list.len(),
+                c.looked
+            );
+            assert!(c.looked <= MAX_LOOKED + 1, "{what}: {}", c.looked);
+            assert!(
+                c.list.len() <= MAX_TAGS && c.list.len() == c.seen.len(),
+                "{what}"
+            );
+        }
+    }
+
+    /// The bound does not touch a large but honest tag: 3,000 different values all arrive, and
+    /// a genre after many repeated ones is still found below the bound.
+    #[test]
+    fn honest_tags_are_complete() {
+        let values: Vec<String> = (0..3000).map(|i| format!("value {i}")).collect();
+        let frames: Vec<_> = values
+            .chunks(200)
+            .map(|c| ("TPE1", c.join("\0").into_bytes()))
+            .collect();
+        assert_eq!(comments(&tag(&frames)).list.len(), 3000);
+        let mut many = b"(1)".repeat(10_000);
+        many.extend(b"(17)");
+        let list = comments(&tag(&[("TCON", many)])).list;
+        let genres: Vec<&str> = list.iter().map(|(_, v)| v.as_str()).collect();
+        assert_eq!(genres, ["Classic Rock", "Rock"]);
+    }
 }
