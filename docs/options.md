@@ -16,7 +16,8 @@ dsd2pcm [--format wav|flac] [--bits 24] [--compression 0-8] [--rate 88200|176400
 `precise` filter only. DSD512, DSD1024 and DSD of the 48 kHz family are refused.
 
 `OUT` is the file to write, 24-bit: a FLAC file when its name ends in `.flac`, else a WAV
-file ([FLAC output](user-guide.md#flac-output)).
+file ([FLAC output](user-guide.md#flac-output)). FLAC and WAV files carry no title, artist or
+cover yet; the DSF file has them.
 
 - An existing `OUT` is replaced only when the conversion succeeds, and never with `-n`
   ([output files](user-guide.md#output)).

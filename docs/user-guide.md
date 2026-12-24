@@ -50,8 +50,8 @@ part is all a listener needs. Every option is listed in [options](options.md).
 What to know:
 
 - **FLAC or WAV.** Both hold the same samples, 24-bit. A FLAC file is smaller.
-- **Tags are not copied.** The new files have the names of the old ones and no title, artist
-  or cover. Tag them with your tag editor.
+- **Tags are not copied.** FLAC and WAV files carry no title, artist or cover yet; the DSF
+  file has them. The new files have the names of the old ones. Tag them with your tag editor.
 - **If your player refuses the file, add `--rate 88200`.** The default is 176.4 kHz, which
   not every player or DAC plays. `--rate 352800` is the third choice.
 - **Size.** One minute of stereo as WAV is about 32 MB at 88.2 kHz, 64 MB at 176.4 kHz and
@@ -169,7 +169,8 @@ other.
 
 ## FLAC output
 
-A FLAC file holds the samples of the WAV file, 24-bit. It has no title, artist or cover; a
+A FLAC file holds the samples of the WAV file, 24-bit. FLAC files carry no title, artist or
+cover yet; the DSF file has them. The same is true of WAV files. A FLAC
 file with more than two channels has one tag, `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, the channel
 layout. `--compression 0` to
 `8` changes the size and the time, not the audio; the default, 8, gives the smallest file.

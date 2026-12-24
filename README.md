@@ -51,7 +51,8 @@ With Rust 1.85 or later installed, `cargo install dsd2pcm-cli` installs the same
 badge above says 1.83: that is for the library alone.) The other Linux files are listed under
 [install](docs/user-guide.md#install).
 
-For a FLAC file, name the output `01 - Track.flac`. To convert a whole folder, see
+For a FLAC file, name the output `01 - Track.flac`. FLAC and WAV files carry no title, artist
+or cover yet; the DSF file has them. To convert a whole folder, see
 [convert your music](docs/user-guide.md#convert-your-music).
 
 ## Documentation

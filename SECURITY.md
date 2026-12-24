@@ -57,7 +57,9 @@ Please give us the chance to release a fix before you disclose the issue.
 - `unsafe` code is confined to the SIMD dispatch, the C interface and the CLI's Windows
   console helper, each block with a safety note ([AGENTS.md](AGENTS.md)). The FLAC
   encoder is the crate `rusty_flac`, which has `unsafe` SIMD code of its own; its version is
-  pinned exactly.
+  pinned exactly. Version 0.7.1 was vetted on 24 Dec 2026 before it replaced libFLAC:
+  licence, release history and issue tracker. No open bug that makes the encoder write wrong
+  audio was known then.
 - Dependency advisories are watched: cargo-deny checks the RustSec advisory database on every
   pull request and weekly, and Dependabot proposes dependency updates.
 - Releases are built in CI from an annotated tag on `main`, with build provenance
