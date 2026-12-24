@@ -64,88 +64,138 @@ def path_hits(files, patterns):
 
 
 # ---- new dependency detector ----------------------------------------------------------------------
-LOCK_NAMES = re.compile(r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*requirements[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
+LOCK_NAMES = re.compile(r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*requirements[^/]*\.(txt|in)|requirements/[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
+# the lock files pip reads: any requirement form counts there; in the others only a pinned `name==` line does
+PIP_NAMES = re.compile(r"(^|/)([^/]*requirements[^/]*\.(txt|in|lock)|requirements/[^/]*\.(txt|in)|locks/.*\.(txt|in))$")
 MANIFESTS = re.compile(r"(^|/)(Cargo\.toml|pyproject\.toml)$")
-NOT_DEPS = {"classifiers", "keywords", "authors", "maintainers", "license-files", "requires-python", "readme", "description", "urls", "scripts", "gui-scripts", "entry-points"}
+REQUIREMENT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._\-]*)\s*(?:\[[^\]]*\])?\s*(?:@\s*(\S+)|(?=[<>=!~]=|[<>;,(]|--|$))")
+# options that name a package source or another file of requirements; pip takes any clear short form of the long ones (--extra-index, --find)
+PIP_SOURCE = re.compile(r"(?:^|\s)(?:-[ifer][\s=]*|--(?:in|ex|ed|f|requirem)[a-z\-]*(?:\s*=\s*|\s+))[\"']?([^\s\"']+)")
+
+
+def requirement(text):
+    """Package name and sources of one requirement (PEP 508, or a line of a requirements file). Text that is neither a requirement nor an
+    option (a URL, a path, anything not understood) counts as a source, so it is named and not passed over."""
+    text = re.sub(r"(^|\s)#.*", "", text, flags=re.S).strip().rstrip("\\").strip()
+    if not text:
+        return set()
+    out = {"source:" + u for u in PIP_SOURCE.findall(text)}
+    if text.startswith("-"):
+        return out
+    m = REQUIREMENT.match(text)
+    if not m:
+        return out | {"source:" + text.split()[0]}
+    name = re.sub(r"[-_.]+", "-", m.group(1)).lower()
+    return out | {name} | ({"source:%s:%s" % (name, m.group(2))} if m.group(2) else set())
 
 
 def lock_additions(diff):
     """New package names or package sources in the lock files of a unified diff. Version changes do not count.
     The diff is cut at \\n only: splitlines() also cuts at U+2028, U+0085, form feeds and the like, so text inside a changed line could pass as
     a file header (issues 3134, 3135). An added line is then read in the pieces splitlines() gives, because pip cuts a requirements file that
-    way; a removed line is read whole, so a piece of one never cancels an addition."""
-    add, rem, lock = set(), set(), False
+    way; a removed line is read whole, so a piece of one never cancels an addition.
+    A lock file whose new content the diff does not show (binary, a symbolic link, renamed or copied from a file that is not read the same way)
+    is named as `unreadable:<path>` (issue 3140)."""
+    add, rem, hidden = set(), set(), set()
+    lock = pip = body = deleted = False
+    path = ""
     for line in diff.split("\n"):
         if line.startswith("diff --git "):
             # the whole header is searched: both names stand in it, and git quotes a name with unusual characters ("b/...")
-            lock = bool(LOCK_NAMES.search(line.rstrip('\r"')))
+            head = line.rstrip('\r"')
+            lock, pip, body, deleted = bool(LOCK_NAMES.search(head)), bool(PIP_NAMES.search(head)), False, False
+            path = re.split(r' "?b/', head)[-1]
             continue
-        if not lock or line.startswith(("+++", "---")) or line[:1] not in ("+", "-"):
+        if not lock:
+            continue
+        if line.startswith("@@"):
+            body = True
+        if not body:        # the lines git writes between the file header and the first hunk
+            deleted = deleted or line.startswith("deleted file mode")
+            m = re.match(r'(?:rename|copy) from "?(.*?)"?\r?$', line)
+            if m and not (PIP_NAMES if pip else LOCK_NAMES).search(m.group(1)):
+                hidden.add("unreadable:" + path)
+            if not deleted and re.match(r"Binary files |GIT binary patch|new (file )?mode 1[26]0000", line):
+                hidden.add("unreadable:" + path)
+        if line.startswith(("+++", "---")) or line[:1] not in ("+", "-"):
             continue
         tgt = add if line[0] == "+" else rem
         for text in line[1:].splitlines() if tgt is add else [line[1:]]:
             m = re.match(r'^name = "([^"]+)"', text)
             if m:
                 tgt.add(m.group(1))
+                continue
             m = re.match(r'^source = "([^"]+)"', text)
             if m:
                 tgt.add("source:" + m.group(1))
+                continue
+            if pip:
+                tgt |= requirement(text)
+                continue
             m = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.\-]*)(\[[^\]]*\])?==", text)
             if m:
                 tgt.add(m.group(1).lower().replace("_", "-"))
             m = re.match(r"^\s*(--index-url|--extra-index-url|-i|--find-links|-f)[ =]+(\S+)", text)
             if m:
                 tgt.add("source:" + m.group(2))
-    return sorted(add - rem)
+    return sorted((add - rem) | hidden)
+
+
+def dependency_table(table):
+    """Names and sources of one table {name: version or details} (Cargo, Poetry) or {group: [requirement, ...]} (Python)."""
+    out = set()
+    for name, spec in table.items():
+        specs = spec if isinstance(spec, list) else [spec]
+        for d in specs:
+            if isinstance(d, str) and isinstance(spec, list):
+                out |= requirement(d)
+                continue
+            if isinstance(d, dict) and "include-group" in d:        # a group that takes in another group of the same file
+                continue
+            out.add(name)
+            if isinstance(d, dict):
+                if isinstance(d.get("package"), str):       # Cargo: the real name of a renamed dependency
+                    out.add(d["package"])
+                out |= {"source:%s:%s" % (name, d[k]) for k in ("git", "registry", "url") if isinstance(d.get(k), str)}
+    return out
 
 
 def manifest_deps(text, path):
-    """Dependency names (and git/registry sources) declared in a Cargo.toml or pyproject.toml."""
-    out, sec, key, cargo = set(), "", None, path.endswith("Cargo.toml")
-    for raw in text.split("\n"):      # not splitlines(): TOML ends a line at \n only, so a comment could pass as a section header (issue 3135)
-        s = raw.strip()
-        m = re.match(r"^\[([^\[\]]+)\]\s*(?:#.*)?$", s)
-        if m:
-            sec, key = m.group(1).strip(), None
-            mm = re.match(r".*dependencies\.([^.\s]+)$", sec)
-            if mm:
-                out.add(mm.group(1))
-            continue
-        if cargo:
-            if sec.endswith("dependencies") and not sec.endswith("dependencies."):
-                mm = re.match(r"^([A-Za-z0-9_\-]+)\s*=\s*(.*)$", s)
-                if mm:
-                    out.add(mm.group(1))
-                    for k in ("git", "registry"):
-                        sm = re.search(k + r'\s*=\s*"([^"]+)"', mm.group(2))
-                        if sm:
-                            out.add("source:%s:%s" % (mm.group(1), sm.group(1)))
-            elif re.match(r".*dependencies\.[^.\s]+$", sec):
-                for k in ("git", "registry"):
-                    sm = re.match(r'^%s\s*=\s*"([^"]+)"' % k, s)
-                    if sm:
-                        out.add("source:%s:%s" % (sec.rsplit(".", 1)[-1], sm.group(1)))
-            continue
-        # pyproject
-        mm = re.match(r"^([A-Za-z0-9_\-]+)\s*=\s*\[", s)
-        if mm:
-            key = mm.group(1)
-        elif re.match(r"^[A-Za-z0-9_\-\"]+\s*=", s):
-            key = None
-        is_dep_array = sec in ("project", "build-system", "dependency-groups") or sec.startswith(("project.optional-dependencies", "dependency-groups"))
-        if key and key not in NOT_DEPS and is_dep_array and (sec != "project" or key == "dependencies") and (sec != "build-system" or key == "requires"):
-            for q in re.findall(r'"([^"]+)"', s):
-                dm = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*(\[[^\]]*\])?\s*(?:[<>=!~;@ ,(]|$)", q)
-                if dm and (q == s.strip('",') or s.startswith('"') or "= [" in s or "=[" in s):
-                    out.add(dm.group(1).lower().replace("_", "-"))
-                    um = re.search(r"@\s*(\S+)", q)
-                    if um:
-                        out.add("source:%s:%s" % (dm.group(1).lower(), um.group(1)))
-        if s.endswith("]") and not s.startswith('"') and "= [" not in s:
-            key = None
-        elif s == "]":
-            key = None
+    """Dependency names (and git/registry sources) declared in a Cargo.toml or pyproject.toml. Raises when the text is not TOML."""
+    import tomllib      # here, not at the top: a Python older than 3.11 then fails this check only (closed), not the release steps of this program
+    out, cargo = set(), path.endswith("Cargo.toml")
+
+    def walk(node):
+        for key, value in node.items():
+            if key.endswith("dependencies") and isinstance(value, dict):
+                out.update(dependency_table(value))
+            elif key.endswith("dependencies") and isinstance(value, list):
+                out.update(dependency_table({key: value}))
+            elif isinstance(value, dict):
+                walk(value)
+
+    doc = tomllib.loads(text)
+    walk(doc)
+    if cargo:
+        for table in [*doc.get("patch", {}).values(), doc.get("replace", {})]:      # another source for a package
+            out |= dependency_table(table)
+    else:
+        out |= dependency_table({"requires": doc.get("build-system", {}).get("requires", [])}) | dependency_table(doc.get("dependency-groups", {}))
     return out
+
+
+def manifest_additions(old, new, path):
+    """What the new text of a manifest declares and the old one does not. A new text that cannot be read is named (fail closed); an old one that
+    cannot be read declares nothing, so the change that repairs it names all its dependencies and can still be approved."""
+    try:
+        now = manifest_deps(new, path)
+    except (ValueError, TypeError, AttributeError, RecursionError):       # not TOML, or a table that is not one
+        return ["unreadable:" + path]
+    try:
+        before = manifest_deps(old, path)
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        before = set()
+    return sorted(now - before)
 
 
 # ---- review class (devsys issue 405, part 2) -----------------------------------------------------
@@ -478,7 +528,7 @@ def cmd_security(env):
         deps = lock_additions(diff)
         for n in sorted({f["filename"] for f in files if MANIFESTS.search(f["filename"]) and f.get("status") != "removed"}):
             old = api.file(repo, n, pr.get("merge_base") or base_sha) or ""
-            deps += [d for d in sorted(manifest_deps(api.file(repo, n, head) or "", n) - manifest_deps(old, n))]
+            deps += manifest_additions(old, api.file(repo, n, head) or "", n)
         seen["deps"] = deps
         reviews = api.pages("/repos/%s/pulls/%s/reviews" % (repo, pr_no))
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
