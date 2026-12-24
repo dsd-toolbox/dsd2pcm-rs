@@ -797,8 +797,8 @@ def figures_line(text):
     try:
         d = json.loads(text)
         r = d["reviews"]
-        ok = (set(d) == {"v", "jobs", "open", "seconds", "longest", "tests", "fuzz", "cpu_seconds", "cpus", "systems", "reviews"}
-              and all(number(d[k]) for k in ("v", "jobs", "open", "seconds", "longest", "tests", "fuzz", "cpu_seconds"))
+        ok = (set(d) == {"v", "jobs", "failed", "repaired", "stopped", "open", "seconds", "longest", "tests", "fuzz", "cpu_seconds", "cpus", "systems", "reviews"}
+              and all(number(d[k]) for k in ("v", "jobs", "failed", "repaired", "stopped", "open", "seconds", "longest", "tests", "fuzz", "cpu_seconds"))
               and all(d[k] is None or (isinstance(d[k], list) and len(d[k]) <= 12 and all(isinstance(x, str) and word.fullmatch(x) for x in d[k])) for k in ("cpus", "systems"))
               and (r is None or (set(r) == {"since", "changes", "one", "two", "requests"} and STABLE.match(r["since"]) and all(number(r[k]) for k in ("changes", "one", "two", "requests")))))
     except (ValueError, KeyError, TypeError):
@@ -812,11 +812,11 @@ def lab_figures(env, repo, sha, last):
     if not script or not os.path.isfile(script):
         return None
     try:
-        r = subprocess.run(["bash", script], env=dict(env, REPO=repo, SHA=sha, SINCE="v" + dotted(last) if last else ""), capture_output=True, text=True, timeout=900)
-    except (OSError, subprocess.TimeoutExpired) as e:
+        r = subprocess.run(["bash", script], env=dict(env, REPO=repo, SHA=sha, SINCE="v" + dotted(last) if last else ""), capture_output=True, text=True, errors="replace", timeout=900)
+        line = figures_line(r.stdout) if r.returncode == 0 else None
+    except Exception as e:      # whatever it is: the figures are an addition, the tag is not
         print("lab figures: none (%s)" % type(e).__name__)
         return None
-    line = figures_line(r.stdout) if r.returncode == 0 else None
     print("lab figures: %s" % (line or "none (exit %d) %s" % (r.returncode, r.stderr.strip()[-300:])))
     return line
 
@@ -892,6 +892,7 @@ def cmd_tag(env, major=False):
             print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
     if target == tip:
         (action, detail), gh, allowed, used, evidence = evaluate(tip, True)
+    at_tip = target == tip
     tip = target    # the messages and the tag below name the commit that was judged
     print(action, detail, "(commit %s)" % tip[:8])
     if env.get("DRY"):
@@ -926,6 +927,10 @@ def cmd_tag(env, major=False):
             sys.exit(1)
     elif action == "tag":
         note = lab_figures(env, repo, tip, last)
+        now = evaluate(tip, at_tip)[0]      # counting takes up to 15 minutes: the checks are read again, and the tag is made only when the answer is still the same
+        if tuple(now) != (action, detail):
+            print("wait the answer became %s while the figures were counted: %s" % tuple(now))      # tag.yml asks again after a line that starts with "wait"
+            return
         c, j = api.call("POST", "/repos/%s/tags" % repo, {"tag_name": "v" + detail, "target": tip, "message": "release v%s" % detail + ("\n\nlab-figures: " + note if note else "")})
         print("tag v%s http %s" % (detail, c))
         if c not in (201, 409):
