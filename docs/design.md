@@ -672,6 +672,11 @@ file the user had, nor leave a partial WAV that a reader would take as complete.
   are refused (writing a WAV into a device node or a pipe is never what was meant, and
   replacing one would break the system). An existing regular file must be writable (it is
   opened for writing, without truncating, as a probe), as in 0.1.1 where it was overwritten.
+- An existing DSF or DFF file is never replaced, whatever its name: its first four bytes are
+  read, as for an input. It is a recording and cannot be an earlier output, which is WAV or
+  FLAC. The check runs before converting; only `no_clobber` also covers a file that appears
+  during the conversion. The library does not judge the name of a new file; the command-line
+  tool also refuses every output name that ends in `.dsf` or `.dff`.
 - The output is the input if both name the same file: on Unix by device and inode, which
   also catches hard links; elsewhere by canonical path. Converting a file onto itself is
   refused rather than left to the rename, which would replace the input.

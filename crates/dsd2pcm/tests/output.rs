@@ -144,6 +144,47 @@ fn output_that_is_the_input_is_refused() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// An existing DSF or DFF file is never replaced, whatever its name; the first four bytes
+/// decide, so an empty or short file, or another one with a DSD name, still is.
+#[test]
+fn an_existing_dsd_file_is_never_replaced() {
+    let d = dir("dsd-output");
+    let inp = d.join("in.dsf");
+    std::fs::write(&inp, dsf(10_000, 2_822_400)).unwrap();
+    let opts = PcmOptions::new(PcmRate::Hz176400);
+    let other = dsf(9_000, 2_822_400);
+    for (name, bytes) in [
+        ("other.dsf", &other[..]),
+        ("other.wav", &other[..]),
+        ("other.dff", b"FRM8 and the rest of a DFF file"),
+        ("only-magic", b"DSD "),
+    ] {
+        let out = d.join(name);
+        std::fs::write(&out, bytes).unwrap();
+        let mut probe = Probe::new();
+        let flag = probe.flag();
+        let r = convert_file_with(&inp, &out, &opts, &mut probe, &flag);
+        assert!(matches!(r, Err(Error::InvalidArgument(_))), "{name}: {r:?}");
+        assert!(r.unwrap_err().to_string().contains("DSD file"), "{name}");
+        assert!(probe.seen().is_empty(), "{name}: refused before converting");
+        assert_eq!(std::fs::read(&out).unwrap(), bytes, "{name}");
+        std::fs::remove_file(&out).unwrap();
+    }
+    for (name, bytes) in [
+        ("empty.wav", &b""[..]),
+        ("short", b"DSD"),
+        ("x.dsf", PRECIOUS),
+    ] {
+        let out = d.join(name);
+        std::fs::write(&out, bytes).unwrap();
+        convert_file(&inp, &out, &opts).unwrap();
+        assert_eq!(&std::fs::read(&out).unwrap()[..4], b"RIFF", "{name}");
+        std::fs::remove_file(&out).unwrap();
+    }
+    assert_eq!(names(&d), ["in.dsf"]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 /// A conversion stopped part-way never leaves a partial WAV behind: no output, no temporary
 /// file.
 #[test]

@@ -82,8 +82,10 @@ the output samples per channel done and in all; a non-zero return stops the conv
 The input, its rate, the options, the output size and the output path are checked before
 anything is written. Refused with `DSD2PCM_E_INVALID_ARGUMENT`: an output that is the input
 file (the same path, a symbolic link to it, or on Unix a hard link), a directory or a path
-ending in a separator, and an existing device, FIFO or socket. An existing output file that
-is not writable, or an output directory that is not, gives `DSD2PCM_E_IO`.
+ending in a separator, an existing device, FIFO or socket, and, after 0.3.4, an existing DSF or
+DFF file, recognised by its first four bytes whatever its name. The name alone is not judged: a
+new file may be called `x.dsf`. An existing output file that is not readable and writable, or an
+output directory that is not writable, gives `DSD2PCM_E_IO`.
 
 The WAV is then written to a new temporary file `.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's
 directory (created exclusively), synced, given the permissions of the file it replaces, and

@@ -281,6 +281,7 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
     }
     let out = pos.pop().unwrap_or_default();
     let inp = pos.pop().unwrap_or_default();
+    refuse_source_name(&out)?;
     let mut note = None;
     let format = match value("format")?.as_deref() {
         None => {
@@ -338,10 +339,31 @@ fn too_many_files(n: usize) -> String {
 }
 
 /// Endings of audio formats that the tool does not write.
-const OTHER_AUDIO: [&str; 23] = [
-    "aac", "ac3", "aif", "aifc", "aiff", "alac", "ape", "caf", "dff", "dsf", "dts", "m4a", "m4b",
-    "mka", "mp3", "mp4", "oga", "ogg", "opus", "tak", "tta", "wma", "wv",
+const OTHER_AUDIO: [&str; 21] = [
+    "aac", "ac3", "aif", "aifc", "aiff", "alac", "ape", "caf", "dts", "m4a", "m4b", "mka", "mp3",
+    "mp4", "oga", "ogg", "opus", "tak", "tta", "wma", "wv",
 ];
+
+/// Refuses an output with the name of a DSD file, also with `--format`: `--format wav *.dsf`
+/// in a folder with two files would replace the second recording.
+fn refuse_source_name(out: &Path) -> Result<(), String> {
+    let source = out
+        .extension()
+        .is_some_and(|e| ["dsf", "dff"].iter().any(|s| e.eq_ignore_ascii_case(s)));
+    if !source {
+        return Ok(());
+    }
+    let names = if cfg!(feature = "flac-encode") {
+        ".wav or .flac"
+    } else {
+        ".wav"
+    };
+    Err(format!(
+        "the output name {out:?} is that of a source file (.dsf or .dff), which this tool never \
+         writes, with or without --format: use {names}. One conversion takes one input and one \
+         output file"
+    ))
+}
 
 /// The format that the ending of the output's name asks for: FLAC for `.flac`, else WAV. The
 /// ending of another audio format is refused, so that no `.mp3` holds a WAV file.
@@ -377,7 +399,7 @@ fn odd_ending(out: &Path) -> Option<String> {
 /// The message for a failed conversion, with the file it is about: the input when that cannot
 /// be opened or read as DSD, else both, because an I/O error does not say which one it was.
 fn failure(e: &dsd2pcm::Error, inp: &Path, out: &Path) -> String {
-    use dsd2pcm::Error;
+    use dsd2pcm::{ArgumentKind, Error};
     match e {
         Error::Io(_) => {
             // Only a regular file is opened again: a pipe would wait for its writer.
@@ -391,6 +413,7 @@ fn failure(e: &dsd2pcm::Error, inp: &Path, out: &Path) -> String {
             }
         }
         Error::Format(_) => format!("{inp:?}: {e}"),
+        Error::InvalidArgument(a) if a.kind() == ArgumentKind::Output => format!("{out:?}: {e}"),
         _ => e.to_string(),
     }
 }
