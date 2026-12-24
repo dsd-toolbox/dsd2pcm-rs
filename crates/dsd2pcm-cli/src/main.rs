@@ -281,7 +281,7 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
     }
     let out = pos.pop().unwrap_or_default();
     let inp = pos.pop().unwrap_or_default();
-    refuse_source_name(&out)?;
+    refuse_source_name(&inp, &out)?;
     let mut note = None;
     let format = match value("format")?.as_deref() {
         None => {
@@ -328,14 +328,21 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
 
 const EXAMPLE: &str = "for example dsd2pcm song.dsf song.wav";
 
+/// What is usually behind a refused output or too many names.
+const CAUSE: &str = "The usual cause is a wildcard such as *.dsf that matched several files, so that the last one was taken as the output.";
+
 /// The tool converts one file at a time: more than two names are usually a `*.dsf`.
 fn too_many_files(n: usize) -> String {
-    let each = if cfg!(windows) {
+    format!("{n} file names given, but one conversion takes one input and one output file. To convert a folder:\n  {}", folder_command())
+}
+
+/// The command that converts every file of a folder, one call per file.
+fn folder_command() -> &'static str {
+    if cfg!(windows) {
         "Get-ChildItem *.dsf | ForEach-Object { dsd2pcm -- $_.Name ($_.BaseName + '.wav') }   (in PowerShell)"
     } else {
         "for f in *.dsf; do dsd2pcm -- \"$f\" \"${f%.dsf}.wav\"; done"
-    };
-    format!("{n} file names given, but one conversion takes one input and one output file. To convert a folder:\n  {each}")
+    }
 }
 
 /// Endings of audio formats that the tool does not write.
@@ -346,12 +353,23 @@ const OTHER_AUDIO: [&str; 21] = [
 
 /// Refuses an output with the name of a DSD file, also with `--format`: `--format wav *.dsf`
 /// in a folder with two files would replace the second recording.
-fn refuse_source_name(out: &Path) -> Result<(), String> {
+fn refuse_source_name(inp: &Path, out: &Path) -> Result<(), String> {
     let source = out
         .extension()
         .is_some_and(|e| ["dsf", "dff"].iter().any(|s| e.eq_ignore_ascii_case(s)));
     if !source {
-        return Ok(());
+        // An existing DSD file or the input itself, whatever the name: the same refusal, as a
+        // usage error and before anything is opened for writing.
+        return dsd2pcm::check_output_not_source(inp, out).map_err(|e| {
+            let cause = match &e {
+                dsd2pcm::Error::InvalidArgument(a) => a.message().to_owned(),
+                e => e.to_string(),
+            };
+            format!(
+                "{out:?}: {cause}. {CAUSE}\nTo convert a folder:\n  {}",
+                folder_command()
+            )
+        });
     }
     let names = if cfg!(feature = "flac-encode") {
         ".wav or .flac"
@@ -361,7 +379,8 @@ fn refuse_source_name(out: &Path) -> Result<(), String> {
     Err(format!(
         "the output name {out:?} is that of a source file (.dsf or .dff), which this tool never \
          writes, with or without --format: use {names}. One conversion takes one input and one \
-         output file"
+         output file. {CAUSE}\nTo convert a folder:\n  {}",
+        folder_command()
     ))
 }
 

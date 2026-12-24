@@ -17,7 +17,7 @@ FLAC file when its name ends in `.flac` ([FLAC output](user-guide.md#flac-output
 `OUT` is replaced only when the conversion succeeds, and never with `-n`
 ([output files](user-guide.md#output-files-and-interruptions)). An `OUT` that ends in `.dsf` or
 `.dff` (any case) is refused with exit status 2, also with `--format`, and an existing DSF or DFF
-file under any other name with exit status 1: a recording is never replaced. Options and file names may
+file under any other name, or the input file itself, also with exit status 2: a recording is never replaced. Options and file names may
 come in any order. `--option=value` is accepted. An argument that starts with `-` is an
 option (including one that is not valid UTF-8, which is reported as an unknown option); `--`
 ends the options, so
@@ -50,7 +50,7 @@ library; the library `dsd2pcm` remains at Rust 1.83.
 `--version` prints two lines:
 
 ```text
-dsd2pcm 0.3.4
+dsd2pcm 0.3.5
 simd: avx2fma
 ```
 
@@ -85,7 +85,7 @@ Left out: length, size and type of the source file, and with `--gain` the Replay
 |---|---|
 | 0 | Converted, or `--help` or `--version`. |
 | 1 | The conversion failed or the options do not fit together; the message names the reason. |
-| 2 | Usage error: an unknown option, a missing value, an option value that is not UTF-8, a missing file name, more than two file names, an output name that ends in `.dsf` or `.dff`, or, without `--format`, one with the ending of another audio format the tool does not write. |
+| 2 | Usage error: an unknown option, a missing value, an option value that is not UTF-8, a missing file name, more than two file names, an output name that ends in `.dsf` or `.dff`, an existing output that is a DSF or DFF file or the input file, or, without `--format`, one with the ending of another audio format the tool does not write. |
 | 3 | Converted in salvage mode, but the input was damaged: the output is written and the gaps are listed on standard error. |
 | 130 | Interrupted by SIGINT (Ctrl-C). |
 | 143 | Interrupted by SIGTERM. |

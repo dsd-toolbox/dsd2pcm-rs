@@ -554,6 +554,28 @@ fn is_dsd_file(path: &Path) -> std::io::Result<bool> {
     Ok(matches!(magic.as_slice(), b"DSD " | b"FRM8"))
 }
 
+/// Refuses an `output` that is the file `input` itself (same device and inode, so hard links
+/// and symbolic links are caught) or an existing DSF or DFF file (by its first four bytes,
+/// whatever its name), as [`convert_file_to`] does, and opens nothing for writing. A program
+/// calls it to refuse early, with a usage error of its own. A name is not judged, and a file
+/// that cannot be read is left to [`convert_file_to`]. The refusal is
+/// [`Error::InvalidArgument`] of kind [`ArgumentKind::Output`].
+pub fn check_output_not_source(input: &Path, output: &Path) -> Result<()> {
+    if same_file(input, output) {
+        return Err(Error::invalid(
+            ArgumentKind::Output,
+            "output is the input file",
+        ));
+    }
+    if is_dsd_file(output).unwrap_or(false) {
+        return Err(Error::invalid(
+            ArgumentKind::Output,
+            "the existing output is a DSD file (DSF or DFF); refusing to replace a recording",
+        ));
+    }
+    Ok(())
+}
+
 /// A new temporary file `.dsd2pcm-XXXXXX.tmp` in `target`'s directory (created exclusively
 /// by the `tempfile` crate, removed on drop unless persisted). With `private` it is
 /// readable and writable by the owner only (Unix) until it is given the permissions of the
