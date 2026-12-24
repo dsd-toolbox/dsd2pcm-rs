@@ -2,7 +2,7 @@
 
 # Plan
 
-What each release delivered and what comes next.
+What each release delivered, and what is not planned.
 
 Done in 0.1.0: DSD64 to PCM byte-identical to scarletbook-pcm 0.7.0 at every SIMD level
 (AVX2, AVX2 with FMA where exactness is proven, generic), faster than it on one thread on the
@@ -33,11 +33,8 @@ Done in 0.3.1, the first public release of the 0.3 line: `convert_file`, the CLI
 write RF64 when a WAV output passes 4 GiB; FLAC output behind the feature `flac-encode`; on Windows,
 the C interface adds `dsd2pcm_convert_file_w` for UTF-16 paths ([changelog](../CHANGELOG.md)).
 
-Next (each has an issue):
-
-1. FLAC output (in five steps, the design note first: [flac-output-design.md](flac-output-design.md)).
-2. The 48 kHz family, at integer ratios to 96, 192 and 384 kHz.
-3. DSD512 and DSD1024 to PCM, and published speed for DSD128 and up.
+Not planned: PCM from DSD512 and DSD1024, and from DSD of the 48 kHz family. The converter refuses
+these inputs ([user guide](user-guide.md#limits)).
 
 ## See also
 
