@@ -53,7 +53,7 @@ Please give us the chance to release a fix before you disclose the issue.
 ## How the project guards against issues
 
 - Parsers are bounds-checked and return errors instead of panicking; the readers are fuzzed
-  ([docs/fuzzing.md](docs/fuzzing.md)) on every pull request and weekly.
+  ([how to run them](CONTRIBUTING.md#fuzzing)) on every pull request and weekly.
 - `unsafe` code is confined to the SIMD dispatch, the C interface and the CLI's Windows
   console helper, each block with a safety note ([AGENTS.md](AGENTS.md)). The FLAC
   encoder is the crate `rusty_flac`, which has `unsafe` SIMD code of its own; its version is
@@ -61,6 +61,6 @@ Please give us the chance to release a fix before you disclose the issue.
 - Dependency advisories are watched: cargo-deny checks the RustSec advisory database on every
   pull request and weekly, and Dependabot proposes dependency updates.
 - Releases are built in CI from an annotated tag on `main`, with build provenance
-  attestations ([docs/release.md](docs/release.md)).
+  attestations ([C interface](docs/c-api.md#binary-releases)).
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

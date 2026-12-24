@@ -56,5 +56,4 @@ embedded images or third-party artwork) and added in the commit
 levels and its Annex D low-pass recommendation, as restated by Archimago (2022); the AES17
 measurement band and dBFS convention; RMAA's summary layout (the figures are our own);
 Archimago's signal choices and SoX-DSD's modulator settings. These facts and the cited works
-keep their own terms and are not part of the CC BY grant. The foobar2000 SACD plug-in rows
-and charts are our own measurements of its output.
+keep their own terms and are not part of the CC BY grant.

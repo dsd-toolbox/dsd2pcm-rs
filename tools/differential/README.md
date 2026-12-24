@@ -64,7 +64,7 @@ limits, in `LIMITS` in `pcm.py`. Measured on 2026-12-23 with the tool's retired 
 | `pysacd` | 40 | 176.4 | 112.97 | 111 | 0.0000 | 0.0001 | -2.66 |
 
 - **Null depth.** The reference decoder is almost perfectly flat to 20 kHz, so what is left is
-  mostly dsd2pcm's own passband ripple. The largest ripple [measured from the taps](../../docs/pcm-quality.md#the-precise-filter)
+  mostly dsd2pcm's own passband ripple. The largest ripple [measured from the taps](../../docs/quality.md#measured-quality)
   (0.0022 dB for `precise`, 0.0040 dB for `fast`, 0.0001 dB for `pysacd`) would by itself give
   72, 67 and 99 dB. The real depth is better because the ripple is not at its peak at every
   tone. The limit is the measured depth less 1 to 2 dB. The signal and both conversions are
@@ -90,7 +90,7 @@ target/differential/bin/python -c 'import imageio_ffmpeg, os; os.symlink(imageio
 python3 -I tools/differential/readers.py --ours target/debug/examples/dsd_dump --ffmpeg target/differential/ffmpeg
 ```
 
-The conversion, with `audioproof` installed as in the [release test plan](../../docs/release-test-plan.md#11-quality-comparison-with-the-previous-release)
+The conversion, with `audioproof` installed as in the [contributing page](../../CONTRIBUTING.md#measure-the-quality)
 (about 10 seconds):
 
 <!-- docs-run: skip="needs audioproof built from source; the quality job of the candidate gate runs the same command" -->
