@@ -70,8 +70,8 @@ options: [--format wav|flac] [--bits 24] [--compression 0-8] ",
     usage_2!(),
     "WAV or FLAC",
     usage_3!(),
-    "--format wav|flac: the output file format (default: by the ending of OUT, .wav or .flac in
-any case; wav without an ending; any other ending needs this option).
+    "--format wav|flac: the output file format (default: flac if OUT ends in .flac in any
+case, else wav; the ending of another audio format, such as .mp3, needs this option).
 --bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
 --compression 0-8: FLAC compression level (default 8, the smallest files); FLAC only.
 ",
@@ -276,8 +276,15 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
     }
     let out = pos.pop().unwrap_or_default();
     let inp = pos.pop().unwrap_or_default();
+    let mut note = None;
     let format = match value("format")?.as_deref() {
-        None => format_by_name(&out)?,
+        None => {
+            let f = format_by_name(&out)?;
+            if f == OutputFormat::Wav {
+                note = odd_ending(&out);
+            }
+            f
+        }
         Some("wav") => OutputFormat::Wav,
         Some("flac") => OutputFormat::Flac,
         Some(v) => return Err(format!("format {v:?}: wav or flac")),
@@ -307,6 +314,9 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
             .ok_or_else(|| format!("--compression {v:?}: a whole number from 0 to 8"))?;
         out_opts = out_opts.with_flac_compression(level);
     }
+    if let Some(note) = note {
+        eprintln!("dsd2pcm: {note}");
+    }
     Ok((inp, out, opts, out_opts))
 }
 
@@ -322,26 +332,41 @@ fn too_many_files(n: usize) -> String {
     format!("{n} file names given, but one conversion takes one input and one output file. To convert a folder:\n  {each}")
 }
 
-/// The format that the ending of the output's name asks for. A name without an ending gets WAV;
-/// an ending the tool does not write is refused, so that no `.mp3` holds a WAV file.
+/// Endings of audio formats that the tool does not write.
+const OTHER_AUDIO: [&str; 23] = [
+    "aac", "ac3", "aif", "aifc", "aiff", "alac", "ape", "caf", "dff", "dsf", "dts", "m4a", "m4b",
+    "mka", "mp3", "mp4", "oga", "ogg", "opus", "tak", "tta", "wma", "wv",
+];
+
+/// The format that the ending of the output's name asks for: FLAC for `.flac`, else WAV. The
+/// ending of another audio format is refused, so that no `.mp3` holds a WAV file.
 fn format_by_name(out: &Path) -> Result<OutputFormat, String> {
-    let Some(ext) = out.extension() else {
-        return Ok(OutputFormat::Wav);
+    let is = |want: &str| {
+        out.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(want))
     };
-    if ext.eq_ignore_ascii_case("flac") {
-        Ok(OutputFormat::Flac)
-    } else if ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave") {
-        Ok(OutputFormat::Wav)
-    } else {
+    if is("flac") {
+        return Ok(OutputFormat::Flac);
+    }
+    if OTHER_AUDIO.iter().any(|e| is(e)) {
         let (names, option) = if cfg!(feature = "flac-encode") {
             (".wav or .flac", "--format wav or --format flac")
         } else {
             (".wav", "--format wav")
         };
-        Err(format!(
-            "the output name {out:?} has an ending this tool does not write: use {names}, or say what to write with {option}"
-        ))
+        return Err(format!(
+            "the output name {out:?} is that of a format this tool does not write: use {names}, \
+             or say what to write with {option}"
+        ));
     }
+    Ok(OutputFormat::Wav)
+}
+
+/// A note when a WAV file gets a name that does not say so, unless `--format` asked for it.
+fn odd_ending(out: &Path) -> Option<String> {
+    let ext = out.extension()?;
+    let wav = ["wav", "wave"].iter().any(|w| ext.eq_ignore_ascii_case(w));
+    (!wav).then(|| format!("note: {out:?} gets a WAV file; its ending does not say so"))
 }
 
 /// The message for a failed conversion, with the file it is about: the input when that cannot

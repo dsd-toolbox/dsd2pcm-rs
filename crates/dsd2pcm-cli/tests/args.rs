@@ -170,13 +170,13 @@ fn the_loop_in_the_message_works() {
     }
 }
 
-/// The ending of the output's name picks the format; an ending the tool does not write is
-/// refused unless --format says what to write.
+/// The ending of the output's name picks the format. That of another audio format is refused
+/// unless --format says what to write; any other ending gets a WAV file, with a note.
 #[test]
-fn unknown_endings_are_refused() {
+fn the_ending_picks_the_format() {
     let (_t, d) = dir("endings");
     small_dsf(&d.join("a.dsf"));
-    for name in ["a.mp3", "a.dsf2", "a.wav.bak", "a."] {
+    for name in ["a.mp3", "b.Ogg", "a.wav.aiff", "c.DSF"] {
         let o = run(&d, &os(&["a.dsf", name]));
         assert_eq!(o.status.code(), Some(2), "{name}: {}", stderr(&o));
         let e = stderr(&o);
@@ -191,10 +191,14 @@ fn unknown_endings_are_refused() {
         (&["a.dsf", "b.WAVE"], "b.WAVE"),
         (&["a.dsf", "plain"], "plain"),
         (&["--format", "wav", "a.dsf", "a.mp3"], "a.mp3"),
+        (&["a.dsf", "a.wav.part"], "a.wav.part"),
+        (&["a.dsf", "a.falc"], "a.falc"),
     ] {
         let o = run(&d, &os(args));
         assert_eq!(o.status.code(), Some(0), "{args:?}: {}", stderr(&o));
         assert_eq!(&std::fs::read(d.join(name)).unwrap()[..4], b"RIFF");
+        let odd = matches!(name, "a.wav.part" | "a.falc");
+        assert_eq!(stderr(&o).contains("gets a WAV file"), odd, "{args:?}");
     }
 }
 
@@ -240,7 +244,7 @@ fn control_characters_in_names_are_escaped() {
         ("a.dsf".into(), format!("{evil}/o.wav"), None),
         ("a.dsf".into(), format!("{evil}old.wav"), Some("-n")),
         ("a.dsf".into(), format!("{evil}.mp3"), None),
-        ("a.dsf".into(), format!("a.{evil}"), None),
+        ("a.dsf".into(), format!("{evil}/a.x"), None),
     ] {
         let mut a = os(&[inp.as_str(), out.as_str()]);
         a.extend(extra.map(OsString::from));

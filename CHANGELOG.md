@@ -9,9 +9,12 @@ with its measured effect. Releases up to 0.1.2 keep their behaviour as released.
 
 ## [Unreleased]
 
+### Fixed
+
+- The command-line tool no longer writes a WAV file under the name of another audio format. `dsd2pcm song.dsf song.mp3` did so without a word; now it is refused with exit status 2, before anything is written. This is a repair and no break: such a file never was what its name says. `--format wav` or `--format flac` still writes to any name, and other endings, such as `song.wav.part`, still get a WAV file, now with a note on standard error.
+
 ### Changed
 
-- **Breaking (command line):** an output name with an ending that the tool does not write, such as `song.mp3`, is refused with exit status 2. Until now it silently got a WAV file under that name. `--format wav` or `--format flac` still writes to any name, and a name without an ending is still WAV.
 - Messages of the command-line tool: an error about a file names the file; more than two file names, as from `dsd2pcm *.dsf`, get an explanation and a loop that converts the folder; a usage error is the reason and a pointer to `--help`, no longer the whole help. The exit statuses are unchanged.
 
 ## 0.3.3 - 2026-12-24
