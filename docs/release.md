@@ -119,7 +119,8 @@ the full list).
    (`.github/scripts/clib-shstk.py`, from scarletbook-rs); the archive check requires the
    mark on every object and on a program object linked with it
    ([c-api.md](c-api.md#intel-cet)).
-   On macOS this is three jobs. `binary (aarch64-macos)` and `binary (x86_64-macos)` build
+   On macOS this is three jobs. Signing runs on `macos-15-intel` for both architectures: it does
+   not depend on the processor, and GitHub is often short of Apple silicon machines. `binary (aarch64-macos)` and `binary (x86_64-macos)` build
    and test, with no secrets. `sign and notarise (macos)` runs on a tag in the environment
    `release` (so it starts after the 10-minute wait too): it signs `dsd2pcm` and `libdsd2pcm.1.dylib` of
    both architectures with the Developer ID certificate (`codesign --options runtime
@@ -132,7 +133,7 @@ the full list).
    Developer ID, hardened runtime, timestamp, `codesign --check-notarization`, `spctl`) before
    the smoke tests. Bare Mach-O files cannot be stapled: macOS looks the ticket up online.
    A tag without the signing secrets fails here, before anything is published; a dry run
-   skips signing with a notice.
+   signs without a certificate (ad hoc) and does not notarise.
 3. **same output everywhere**: the fifteen archives of the first step (with the two source
    archives, job `source archive`) are there and match their `.sha256`, and all seven binaries
    made byte-identical output from the test file. The `binary (aarch64-linux)` and

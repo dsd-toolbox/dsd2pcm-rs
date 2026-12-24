@@ -279,7 +279,7 @@ jobs:
   # Signing and notarisation of both architectures' files, then the four archives. On a tag the job runs in the environment
   # `release` (10-minute wait), which holds the six MACOS_* secrets (docs/release.md); a tag
   # without them fails here, before anything is published. Other runs have no environment and
-  # no secrets: the files stay unsigned (ad-hoc signed by the linker) and a notice says so.
+  # no secrets: the files are signed ad hoc, without a certificate, and a notice says so.
   # The secrets are read by one step only, through env:, and the temporary keychain and key
   # files are deleted in the next step whatever happens. This job builds nothing: it runs
   # codesign, notarytool and the packing script from the checked-out tag.
@@ -287,7 +287,10 @@ jobs:
     if: ${{ inputs.part != 'arm' }}
     name: sign and notarise (macos)
     needs: [preflight, macos]
-    runs-on: macos-26
+    # Signing does not depend on the machine's processor: codesign and notarytool handle an arm64
+    # file on an Intel Mac too. On 2026-12-24 GitHub had no macos-26 machine for this job in three
+    # tries. "macos-check" starts the signed arm64 file on Apple silicon.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
     env:
@@ -306,7 +309,7 @@ jobs:
             fi
             echo "SIGN=true" >> "$GITHUB_ENV"
           else
-            echo "::notice::dry run: macOS files are not signed or notarised (the secrets are only available to tag runs)"
+            echo "::notice::dry run: macOS files are signed ad hoc only and not notarised (the secrets are only available to tag runs)"
             echo "SIGN=false" >> "$GITHUB_ENV"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -324,6 +327,20 @@ jobs:
             cp "$RUNNER_TEMP/unsigned/macos-unsigned-$name/"* "$RUNNER_TEMP/out/$name/"
           done
           ls -lR "$RUNNER_TEMP/out"
+      # Without a certificate: shows that this machine's codesign makes signatures for both
+      # architectures that macos-check can start, and that notarytool is there.
+      - name: Dry run, sign ad hoc
+        if: env.SIGN != 'true'
+        run: |
+          uname -m
+          for name in $NAMES; do
+            for f in "$RUNNER_TEMP/out/$name/dsd2pcm" "$RUNNER_TEMP/out/$name/libdsd2pcm.dylib"; do
+              codesign --force --options runtime --sign - "$f"
+              codesign --verify --strict --verbose=2 "$f"
+              codesign --display --verbose=4 "$f" 2>&1 | grep -E '^(Format|CodeDirectory|Signature)'
+            done
+          done
+          xcrun notarytool --version
       - name: Sign (Developer ID, hardened runtime, timestamp) and notarise
         if: env.SIGN == 'true'
         env:
@@ -486,7 +503,8 @@ jobs:
           abi=$(sed -n 's/^#define DSD2PCM_ABI_VERSION \([0-9]*\).*/\1/p' crates/dsd2pcm-capi/include/dsd2pcm.h)
           files=("$RUNNER_TEMP/check/$PKG/dsd2pcm" "$RUNNER_TEMP/check/$CPKG/lib/libdsd2pcm.$abi.dylib")
           if [[ "$REF_TYPE" != tag ]]; then
-            echo "::notice::dry run: the macOS files are not signed; signature checks skipped"
+            echo "::notice::dry run: the macOS files are signed ad hoc only; certificate and notarisation are not checked"
+            codesign --verify --strict --verbose=2 "${files[@]}"
             codesign -dv "${files[@]}" 2>&1 | grep -E '^(Executable|Signature|Authority|TeamIdentifier)=' || true
             exit 0
           fi
