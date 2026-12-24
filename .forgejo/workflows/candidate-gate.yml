@@ -162,6 +162,8 @@ jobs:
       - name: 3. Fuzzing, a quarter of the targets at once, 1800 seconds each
         run: |
           RTP_JOBS=10 .github/scripts/release-test.sh fuzz 1800 ${{ matrix.part }}/4 2>&1 | tee gate-out/fuzz.log; test "$(tail -n1 gate-out/fuzz.log)" = 'PASS fuzz'; cp -r target/rtp-fuzz-logs gate-out/ || true
+          # the number of inputs, for the figures on the release page
+          awk '/number_of_executed_units:/ {n += $NF} END {if (n) printf "release-figure: fuzz_inputs=%.0f\n", n}' gate-out/fuzz.log
       - name: CPUs and peak memory (information only)
         if: always()
         run: |
