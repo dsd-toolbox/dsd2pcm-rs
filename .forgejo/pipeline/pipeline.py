@@ -157,7 +157,9 @@ def lock_additions(diff):
                 hidden.add("unreadable:" + path)
             if not deleted and re.match(r"Binary files |GIT binary patch|new (file )?mode 1[26]0000", line):
                 hidden.add("unreadable:" + path)
-        if line.startswith(("+++", "---")) or line[:1] not in ("+", "-"):
+        # `+++` is a file header only before the first hunk; in a hunk it is an added line that starts with `++` (issue 3164). A removed line that
+        # starts with `--` stays unread: it could only cancel an addition, so leaving it out names more, never less.
+        if line[:1] not in ("+", "-") or line.startswith("---") or (line.startswith("+++") and not body):
             continue
         tgt = add if line[0] == "+" else rem
         for text in line[1:].splitlines() if tgt is add else [line[1:]]:
