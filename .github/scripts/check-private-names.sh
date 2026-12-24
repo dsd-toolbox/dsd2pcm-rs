@@ -16,6 +16,12 @@
 #   domain and fixed accounts (lab_identities below) are not private details and are removed from
 #   the log before matching (the local part of a noreply address is kept);
 #   names and every other address are still checked.
+# - No-reply addresses: with REQUIRE_NOREPLY=1 (the lab's CI, on pull requests; needs a
+#   BASE_SHA) the author and committer address of each of these commits must be a no-reply one
+#   (noreply@..., or a domain with a label "noreply"; in the lab's own domain only
+#   <name>-agent@) or the pipeline account. The publish
+#   mirror refuses any other, and after the merge no later commit can take it back. GitHub's CI
+#   leaves it unset: a contributor may use any address there. Prints the commit, not the address.
 # - Commit messages: the subject and body of every commit from $BASE_SHA (exclusive) to HEAD,
 #   against the same patterns. Only with a BASE_SHA: the old history keeps the messages it
 #   has, and the publish mirror refuses a message that names a private host (a merge commit
@@ -99,6 +105,26 @@ if git rev-parse --verify -q HEAD > /dev/null; then
         *) fail "grep exited with $rc" ;;
     esac
 fi
+
+case ${REQUIRE_NOREPLY:-} in
+    '' | 0) ;;
+    1)
+        [[ $range != HEAD ]] || fail "REQUIRE_NOREPLY needs a BASE_SHA: the old history keeps its addresses"
+        log=$(git log --format='%h author %ae%n%h committer %ce' "$range") || fail "git log exited with $?"
+        hits=$(printf '%s\n' "$log" | awk '
+            NF == 0 { next }
+            { a = tolower($0); sub(/^[^ ]+ [^ ]+ /, "", a) }
+            a ~ /@noreply\.home\.arpa$/ && a !~ /^[a-z0-9][a-z0-9-]*-agent@/ { print $1, $2; next }
+            a !~ /^(noreply@[a-z0-9.-]+|[^@ ]+@([a-z0-9-]+\.)*noreply\.[a-z0-9.-]+|pipeline@home\.arpa)$/ { print $1, $2 }
+        ') || fail "awk exited with $?"
+        if [[ -n "$hits" ]]; then
+            printf '%s\n' "$hits"
+            echo "::error::the commits above have an author or committer address that is not a no-reply one; the publish mirror would refuse main. Set user.email to a no-reply address and make these commits again on a new branch"
+            status=1
+        fi
+        ;;
+    *) fail "REQUIRE_NOREPLY must be 1, 0 or empty" ;;
+esac
 
 if [[ $range != HEAD ]] && git rev-parse --verify -q HEAD > /dev/null; then
     msgs=$(git log --format='%h %B' "$range") || fail "git log exited with $?"

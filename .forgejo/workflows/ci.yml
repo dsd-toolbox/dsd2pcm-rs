@@ -78,6 +78,8 @@ jobs:
         env:
           PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # A personal commit address must stop here: once merged, the publish mirror refuses main and no later commit clears it.
+          REQUIRE_NOREPLY: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: |
           if [[ -z "${PRIVATE_NAMES//[[:space:]]/}" ]]; then
               echo "::error::the PRIVATE_NAMES secret is not set for this repository; the scan would only use its built-in patterns"
