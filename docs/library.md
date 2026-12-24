@@ -13,7 +13,7 @@ example, the feature flags and the interface for players. The full reference is 
 cargo add dsd2pcm
 ```
 
-The crate needs Rust 1.83 or later. The licence is MIT OR Apache-2.0.
+The crate needs Rust 1.83 or later. The licence is MIT OR Apache-2.0, at your option.
 
 ## Convert a file
 
@@ -40,8 +40,10 @@ fn main() -> Result<(), dsd2pcm::Error> {
 - `Cutoff::Low` is the 30 kHz filter. `Filter::Fast` and `Filter::Pysacd` are the other
   filters ([user guide](user-guide.md#choose-the-rate-and-the-filter)).
 - `Threads` is `All`, `Single` or `Count(n)`. The output bytes are the same with each.
-- The `Report` gives the rates, the length, the clipped samples for each channel and, in
-  salvage mode, the gaps.
+- The `Report` has the fields `in_rate` and `out_rate` (Hz), `seconds`, `out_samples` (for
+  each channel), `clipped` (the clipped samples, one count for each channel) and `gaps` (the
+  damaged parts that salvage mode found; empty otherwise).
+- `PcmOptions`, `Report` and `Error` are `Send` and `Sync`.
 
 ## The other entry points
 
@@ -59,10 +61,31 @@ or a cancel, no partial file remains and an existing output file is as it was.
 ## Errors
 
 Functions return `dsd2pcm::Error`. `Error::Format`, `Error::Unsupported` and
-`Error::InvalidArgument` carry a kind to match on and a message for people. For example,
-`FormatErrorKind::Truncated` is a file that ends early and `FormatErrorKind::NotRecognised`
-is a file that is not audio. `Error`, the kinds and most structs are `#[non_exhaustive]`:
-match with a wildcard arm and build the structs with their constructors.
+`Error::InvalidArgument` carry a kind to match on (`kind()`) and a message for people. No
+function panics on bad input.
+
+```rust
+use dsd2pcm::{convert_file, Error, FormatErrorKind, PcmOptions, PcmRate};
+use std::path::Path;
+
+fn main() {
+    let options = PcmOptions::new(PcmRate::Hz176400);
+    match convert_file(Path::new("track.dsf"), Path::new("track.wav"), &options) {
+        Ok(report) => println!("clipped, by channel: {:?}", report.clipped),
+        Err(Error::Io(e)) => eprintln!("cannot read or write: {e}"),
+        Err(Error::Format(e)) if e.kind() == FormatErrorKind::Truncated => {
+            eprintln!("the file ends early: {e}")
+        }
+        Err(Error::Format(e)) => eprintln!("not a valid DSD file: {e}"),
+        Err(Error::Unsupported(e)) => eprintln!("valid, but not converted: {e}"),
+        Err(e) => eprintln!("{e}"),
+    }
+}
+```
+
+- `Error`, the kinds and most structs are `#[non_exhaustive]`: match with a wildcard arm, as
+  the last arm above does, and build the structs with their constructors.
+- With `convert_file_with`, a cancel gives `Error::Cancelled`.
 
 ## Feature flags
 
@@ -73,23 +96,47 @@ match with a wildcard arm and build the structs with their constructors.
 
 ## For players: frame runs
 
-`frames::Converter` converts SACD frames without a file. A frame holds 4704 bytes for each
-channel, with the channels interleaved byte by byte. You give the converter a run of frames
-together with the frames before and after it, and get interleaved 24-bit PCM and the count
-of clipped samples for each frame.
+`frames::Converter` converts SACD frames without a file. A frame is 1/75 of a second of
+DSD64: 4704 bytes for each channel, with the channels interleaved byte by byte. You pass a
+frame, or a run of frames, with one neighbour frame on each side: the frame before and the
+frame after. `None` marks the start or the end of the area. You get interleaved 24-bit PCM
+and the count of clipped samples.
+
+```rust
+use dsd2pcm::frames::{Converter, PcmConfig, FRAME_BYTES_PER_CHANNEL};
+use dsd2pcm::{Cutoff, PcmRate};
+
+fn main() -> Result<(), dsd2pcm::Error> {
+    let channels = 2;
+    let mut conv = Converter::new(PcmConfig::new(PcmRate::Hz176400, Cutoff::Standard, channels))?;
+    // Three frames of DSD silence (the byte 0x69): the one to convert and its neighbours.
+    let frame = vec![0x69u8; usize::from(channels) * FRAME_BYTES_PER_CHANNEL];
+    let mut pcm = vec![0i32; conv.samples_per_frame() * usize::from(channels)];
+    let stats = conv.convert_frame(Some(&frame), &frame, Some(&frame), &mut pcm)?;
+    println!("{} samples, clipped: {}", pcm.len(), stats.clipped_total());
+    Ok(())
+}
+```
+
+It prints `4704 samples, clipped: 0`. `convert_run` takes several frames in one buffer, and
+`convert` also writes packed 3-byte samples and a clipped count for each frame.
 
 - Any run, converted with its neighbours, gives the same bytes as that part of a conversion
   of the whole area. So a player can convert from any position.
-- Make one converter for each thread. It allocates its buffers when it is made; a call that
-  succeeds allocates nothing.
+- Make one converter for each thread: the calls take `&mut self`. A converter is `Send` and
+  `Sync`. It allocates its buffers when it is made; a call that succeeds allocates nothing.
 - With `Filter::Fast`, the interface and the output bytes are those of scarletbook-pcm 0.7.0.
 
 ## Output that does not change
 
 Within one release, the same input and options give the same bytes on every processor, at
 every SIMD level and with any number of threads. The bytes can change from one release to
-the next. If you store converted audio, store the crate version with it. The reasons are on
-the [quality](quality.md#how-it-works) page.
+the next. If you store converted audio, store the crate version with it.
+
+The `precise` and `fast` filters compute with integers only, so the order of the sums cannot
+change the result. `Filter::Pysacd` has a different basis: it computes in 64-bit floating
+point, in a fixed order and without fused multiply-add, and seeds its dither from the
+position of the frame. The [quality](quality.md#how-it-works) page has the details.
 
 ## See also
 
