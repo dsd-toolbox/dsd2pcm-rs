@@ -231,15 +231,23 @@ by 6 dB, and give up the identity with scarletbook-pcm, for the few that need it
 
 ## Output formats
 
-**Chosen.** The converter produces 24-bit integers. The frame-run API writes them as
+**Chosen.** The converter produces 24-bit integers by default, and floating-point samples on
+request. The frame-run API writes the integers as
 3-byte little-endian samples (`PcmOut::S24le`), ready for a WAV or FLAC writer, or as
-sign-extended `i32` (`PcmOut::I32`). Whole-file conversion writes 24-bit WAV
+sign-extended `i32` (`PcmOut::I32`), and the floats as `PcmOut::F32` and `PcmOut::F64`. Whole-file conversion writes 24-bit WAV
 (`WAVE_FORMAT_EXTENSIBLE`, as Microsoft's rules ask above 16 bits). The library's WAV writer also takes 16- and
 32-bit integers and 32- and 64-bit floats, for callers that write other PCM.
 
 **Why.** 24 bits holds the converter's precision. Writing S24le straight into the caller's
-buffer saves a copy and a packing pass per run. 32-bit or float output of the same samples
-would add bytes and no information.
+buffer saves a copy and a packing pass per run.
+
+**Floating point.** The last stage's samples lie on the 2^26 grid, finer than 24 bits. The float
+output is those samples times the gain, scaled to full scale 1.0 in `f64`, and for `f32` rounded
+once more: no 24-bit step, no dither, no clamping. So it is as deterministic as the 24-bit output, and the
+24-bit samples are the `f64` ones rounded (a test checks it for every rate). It shows what 24 bits
+hide with a very quiet source ([figures](pcm-quality.md#24-bits-against-32-bit-float)); it is
+not the default, because on recordings the 24-bit rounding is far below the noise. The pysacd
+preset's float output is its filter without its dithered quantiser.
 
 ## SIMD levels and dispatch
 

@@ -45,7 +45,7 @@ number of clipped samples, in all and per channel:
 
 ## Choose the rate and the filter
 
-The output is 24-bit PCM at 88.2, 176.4 or 352.8 kHz (`--rate`), through one of three
+The output is 24-bit PCM (or [32-bit float](#32-bit-float)) at 88.2, 176.4 or 352.8 kHz (`--rate`), through one of three
 linear-phase filters (`--cutoff`):
 
 | `--cutoff` | Passband | Stopband from | Rates |
@@ -105,6 +105,27 @@ If the tool warns, convert again with `--gain -3`; if it still warns, with `--ga
 
 In Rust the option is `PcmOptions::gain_db`, in C `gain_db`; both report the clipped samples per channel.
 
+## 32-bit float
+
+`--bits 32f` writes a WAV file of 32-bit float samples instead of 24-bit integers:
+
+<!-- docs-run: skip="the option is newer than the released 0.3.5 that these commands run with" -->
+```sh
+dsd2pcm --bits 32f "01 - Track.dsf" "01 - Track.wav"
+```
+
+The samples are the filter's own: not rounded to 24 bits, not dithered, and nothing above full
+scale (1.0) is cut, so the tool counts no clipped samples; a later volume control or an editor
+can bring such peaks back below full scale. With a very quiet source the measured SINAD is 1.6 to 4.2 dB
+higher at DSD64 and 7 to 10 dB higher at DSD128 and DSD256
+([figures](pcm-quality.md#24-bits-against-32-bit-float)). The file is a third larger. For
+listening 24 bits are enough: their rounding is far below the noise of a recording. Use 32-bit
+float when the file is processed further or measured. FLAC has no float samples, so
+`--bits 32f` with FLAC output is refused.
+
+In Rust, `OutputOptions::bits` set to `OutputBits::F32` does the same. The C library writes 24
+bits only.
+
 ## Output
 
 Within a release, the output is deterministic: every sample of `precise` and `fast` is an
@@ -154,7 +175,7 @@ dsd2pcm --format flac --compression 5 "01 - Track.dsf" out.flac # or say so
 The samples are the same as the WAV's: `flac -d` of the result equals the WAV data. The
 channel mask is stored as the tag `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, as the `flac` tool does.
 `--compression 0` to `8` trades speed for size (default 8, the smallest files); it does not change the audio.
-`--bits 24` is accepted and the only size: 16 is refused. A build without the feature `flac-encode`
+FLAC output is always 24-bit: `--bits 32f` and `--bits 16` are refused. A build without the feature `flac-encode`
 refuses `--format flac` and a name ending in `.flac` with exit status 2 and writes nothing.
 The interruption and no-clobber rules of [output files](#output-files-and-interruptions) hold.
 
@@ -266,7 +287,12 @@ scarletbook-pcm 0.7.0's `Converter::convert`, and with `Filter::Fast` so are its
 bytes; any run with its
 neighbours gives the bytes of that run in a whole-area conversion. One converter per
 thread; it sizes its buffers when it is made, so a call that succeeds allocates nothing,
-whatever the run.
+whatever the run. `PcmOut::F32` and `PcmOut::F64` give floating-point samples instead, as
+below.
+
+`dsd2pcm::convert::dsd_to_f32` and `dsd_to_f64` convert a DSF or DFF reader at any supported
+DSD rate and hand a player blocks of interleaved samples, with no file and no integers in
+between: full scale at 1.0, no dither, nothing clamped.
 
 `convert_file_with`, `convert_file_to` and `dsd_to_pcm_with` take a `progress: &mut impl
 prodash::Progress` and a `cancel: &AtomicBool` (the old `dsd64_to_pcm` and `dsd64_to_pcm_with`

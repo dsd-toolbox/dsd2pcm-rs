@@ -1,9 +1,9 @@
-//! DSD64, DSD128 and DSD256 to 24-bit PCM (WAV) with the precise filter by default ([`Filter::Precise`]),
+//! DSD64, DSD128 and DSD256 to 24-bit or floating-point PCM (WAV) with the precise filter by default ([`Filter::Precise`]),
 //! sample-identical to scarletbook-pcm 0.7.0 with [`Filter::Fast`], or with pysacd's filter
 //! ([`Filter::Pysacd`]).
 //!
 
-use crate::decimator::{self, Cutoff, PcmRate, Plan, Scratch};
+use crate::decimator::{self, Cutoff, PcmRate, Plan, Sample, Scratch};
 use crate::dff::DffReader;
 use crate::dsf::DsfReader;
 use crate::error::{ArgumentKind, Error, FormatErrorKind, Result, UnsupportedKind};
@@ -145,13 +145,29 @@ pub struct OutputOptions {
     /// ID3v2 tag in DSF; DSDIFF tags are not read) go into the FLAC file as Vorbis comments and
     /// PICTURE blocks. A WAV file never has them.
     pub no_tags: bool,
+    /// The sample encoding of the output (default: 24-bit integers). FLAC has 24 bits only:
+    /// [`OutputBits::F32`] with [`OutputFormat::Flac`] is refused with [`Error::Unsupported`]
+    /// before anything is written.
+    pub bits: OutputBits,
+}
+
+/// The sample encoding [`convert_file_to`] writes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OutputBits {
+    /// 24-bit integers, clamped to full scale.
+    #[default]
+    I24,
+    /// 32-bit IEEE float, full scale 1.0 (WAV only): the filter's samples, neither rounded to
+    /// 24 bits nor dithered, and samples above full scale are kept, so [`Report::clipped`] is 0.
+    F32,
 }
 
 /// The file format [`convert_file_to`] writes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum OutputFormat {
-    /// 24-bit WAV (RF64 above 4 GiB).
+    /// WAV, 24-bit or 32-bit float ([`OutputOptions::bits`]); RF64 above 4 GiB.
     #[default]
     Wav,
     /// 24-bit FLAC, written at the highest compression level and with the
@@ -179,6 +195,12 @@ impl OutputOptions {
         self
     }
 
+    /// [`OutputOptions::bits`] set to `bits`.
+    pub fn with_bits(mut self, bits: OutputBits) -> OutputOptions {
+        self.bits = bits;
+        self
+    }
+
     /// [`OutputOptions::no_clobber`] set to `on`.
     pub fn with_no_clobber(mut self, on: bool) -> OutputOptions {
         self.no_clobber = on;
@@ -198,7 +220,8 @@ pub struct Report {
     pub seconds: f64,
     /// Output samples per channel.
     pub out_samples: u64,
-    /// Samples clamped to 24 bits, per channel.
+    /// Samples clamped to 24 bits, per channel (0 with floating-point output, which clamps
+    /// nothing).
     pub clipped: Vec<u64>,
     /// The damaged stretches of the input that salvage mode found, in order (empty
     /// when the input was intact or salvage mode was off). Positions are in input
@@ -380,6 +403,12 @@ pub fn convert_file_to(
     let info = r.info();
     let mult = input_mult(info.sample_rate)?;
     check_options_in(opts, mult)?;
+    if out_opts.format == OutputFormat::Flac && out_opts.bits != OutputBits::I24 {
+        return Err(Error::unsupported(
+            UnsupportedKind::Encoding,
+            "FLAC has no floating-point samples: 32-bit float needs a WAV file",
+        ));
+    }
     // Before `check_output`, which would call the input only "a DSD file"; with `no_clobber`
     // that function refuses the input like anything else that exists.
     if !out_opts.no_clobber && same_file(input, output) {
@@ -432,11 +461,16 @@ pub fn convert_file_to(
             });
         }
     }
-    let data =
-        decimator::output_len_in(info.samples, opts.rate, mult) * u64::from(info.channels) * 3;
+    let format = match out_opts.bits {
+        OutputBits::I24 => WavFormat::I24,
+        OutputBits::F32 => WavFormat::F32,
+    };
+    let data = decimator::output_len_in(info.samples, opts.rate, mult)
+        * u64::from(info.channels)
+        * format.bytes() as u64;
     // The RIFF size: everything after its own 8 bytes. A file that would pass the 32-bit
     // limit is written as RF64; smaller files stay plain RIFF, byte for byte as before.
-    let header = crate::wav::header_len(WavFormat::I24, info.channels);
+    let header = crate::wav::header_len(format, info.channels);
     let rf64 = header - 8 + data + (data & 1) > u64::from(u32::MAX);
     let tmp = temp_in(output, replaced.is_some())?;
     let file = tmp.as_file().try_clone()?;
@@ -448,7 +482,7 @@ pub fn convert_file_to(
         .unwrap_or_else(|| crate::wav::channel_mask(info.channels));
     let mut w = WavWriter::with_options(
         out,
-        WavFormat::I24,
+        format,
         info.channels,
         opts.rate.hz(),
         &WavOptions::new().with_mask(mask).with_rf64(rf64),
@@ -759,8 +793,13 @@ pub fn check_options(opts: &PcmOptions) -> Result<()> {
     }
 }
 
-/// Converts DSD64, DSD128 or DSD256 to 24-bit PCM with `opts.filter` into `w` (for DSD64 sample-identical to
-/// scarletbook-pcm 0.7.0 with [`Filter::Fast`]). `w` is not finished.
+/// Converts DSD64, DSD128 or DSD256 to PCM with `opts.filter` into `w` (for DSD64 sample-identical to
+/// scarletbook-pcm 0.7.0 with [`Filter::Fast`] and 24 bits). `w` is not finished.
+///
+/// The samples have the encoding `w` was started with: [`WavFormat::I24`], or
+/// [`WavFormat::F32`] or [`WavFormat::F64`] for the filter's samples with full scale at 1.0,
+/// not rounded to a word length, not dithered and not clamped. Any other encoding is refused
+/// with [`Error::Unsupported`]. For blocks of samples instead of a file see [`dsd_to_f32`].
 ///
 /// Every output sample depends only on a fixed window of input bytes, so each block of
 /// input is cut into pieces (per channel and per range of outputs) that run on all cores;
@@ -796,12 +835,83 @@ pub fn dsd_to_pcm_with<W: Write + Seek, P: prodash::Progress>(
     convert_into(r, w, opts, progress, cancel)
 }
 
-/// Where the converter puts its packed 24-bit little-endian samples: a WAV or a FLAC writer.
+/// Converts DSD64, DSD128 or DSD256 to blocks of interleaved `f32` samples, for a player or
+/// any other program that wants no file: `block` gets them in order, on the calling thread. They are
+/// the samples of [`dsd_to_pcm_with`] into a [`WavFormat::F32`] file: full scale at 1.0, no
+/// rounding to integers, no dither, nothing clamped (a sample above full scale is above 1.0).
+///
+/// A block is a whole number of samples per channel; its length varies. An error from `block`
+/// ends the conversion and is returned. [`PcmOptions::threads`], `progress` and `cancel` act as
+/// in [`dsd_to_pcm_with`].
+pub fn dsd_to_f32<P: prodash::Progress>(
+    r: Box<dyn DsdRead + Send>,
+    opts: &PcmOptions,
+    progress: &mut P,
+    cancel: &AtomicBool,
+    block: impl FnMut(&[f32]) -> Result<()>,
+) -> Result<Report> {
+    let mut sink = Blocks {
+        format: WavFormat::F32,
+        decode: f32::from_le_bytes,
+        samples: Vec::new(),
+        block,
+    };
+    convert_into(r, &mut sink, opts, progress, cancel)
+}
+
+/// [`dsd_to_f32`] with `f64` samples.
+pub fn dsd_to_f64<P: prodash::Progress>(
+    r: Box<dyn DsdRead + Send>,
+    opts: &PcmOptions,
+    progress: &mut P,
+    cancel: &AtomicBool,
+    block: impl FnMut(&[f64]) -> Result<()>,
+) -> Result<Report> {
+    let mut sink = Blocks {
+        format: WavFormat::F64,
+        decode: f64::from_le_bytes,
+        samples: Vec::new(),
+        block,
+    };
+    convert_into(r, &mut sink, opts, progress, cancel)
+}
+
+/// The sink of [`dsd_to_f32`] and [`dsd_to_f64`]: `decode` reads a sample of `N` bytes.
+struct Blocks<T, F, const N: usize> {
+    format: WavFormat,
+    decode: fn([u8; N]) -> T,
+    samples: Vec<T>,
+    block: F,
+}
+
+impl<T, F: FnMut(&[T]) -> Result<()>, const N: usize> RawSink for Blocks<T, F, N> {
+    fn format(&self) -> WavFormat {
+        self.format
+    }
+    fn write_raw(&mut self, bytes: &[u8]) -> Result<()> {
+        let decode = self.decode;
+        self.samples.clear();
+        self.samples.extend(bytes.chunks_exact(N).map(|b| {
+            let mut a = [0; N];
+            a.copy_from_slice(b);
+            decode(a)
+        }));
+        (self.block)(&self.samples)
+    }
+}
+
+/// Where the converter puts its packed little-endian samples: a WAV or a FLAC writer, or
+/// [`Blocks`].
 pub(crate) trait RawSink {
+    /// The encoding of the samples the sink takes.
+    fn format(&self) -> WavFormat;
     fn write_raw(&mut self, bytes: &[u8]) -> Result<()>;
 }
 
 impl<W: Write + Seek> RawSink for WavWriter<W> {
+    fn format(&self) -> WavFormat {
+        WavWriter::format(self)
+    }
     fn write_raw(&mut self, bytes: &[u8]) -> Result<()> {
         WavWriter::write_raw(self, bytes)
     }
@@ -809,6 +919,9 @@ impl<W: Write + Seek> RawSink for WavWriter<W> {
 
 #[cfg(feature = "flac-encode")]
 impl<W: Write + Seek> RawSink for crate::flac_write::FlacWriter<W> {
+    fn format(&self) -> WavFormat {
+        WavFormat::I24
+    }
     fn write_raw(&mut self, bytes: &[u8]) -> Result<()> {
         self.write_s24le(bytes)
     }
@@ -816,6 +929,25 @@ impl<W: Write + Seek> RawSink for crate::flac_write::FlacWriter<W> {
 
 /// The conversion behind [`dsd_to_pcm_with`], for any [`RawSink`].
 pub(crate) fn convert_into<S: RawSink, P: prodash::Progress>(
+    r: Box<dyn DsdRead + Send>,
+    w: &mut S,
+    opts: &PcmOptions,
+    progress: &mut P,
+    cancel: &AtomicBool,
+) -> Result<Report> {
+    match w.format() {
+        WavFormat::I24 => convert_as::<i32, S, P>(r, w, opts, progress, cancel),
+        WavFormat::F32 => convert_as::<f32, S, P>(r, w, opts, progress, cancel),
+        WavFormat::F64 => convert_as::<f64, S, P>(r, w, opts, progress, cancel),
+        f => Err(Error::unsupported(
+            UnsupportedKind::Encoding,
+            format!("conversion to {f:?} samples (24-bit integers and 32 or 64-bit floats only)"),
+        )),
+    }
+}
+
+/// [`convert_into`] with samples of type `T`, the ones the sink takes.
+fn convert_as<T: Sample, S: RawSink, P: prodash::Progress>(
     mut r: Box<dyn DsdRead + Send>,
     w: &mut S,
     opts: &PcmOptions,
@@ -842,8 +974,8 @@ pub(crate) fn convert_into<S: RawSink, P: prodash::Progress>(
     let mut byte_start = 0i64;
     let mut done = 0u64;
     let mut eof = false;
-    // The 24-bit samples of a block, channel by channel, and interleaved as bytes; reused.
-    let mut q: Vec<i32> = Vec::new();
+    // The samples of a block, channel by channel, and interleaved as bytes; reused.
+    let mut q: Vec<T> = Vec::new();
     let mut bytes = Vec::new();
     let mut meter = Meter::new(progress, cancel, n_out);
     meter.report(0)?;
@@ -880,8 +1012,8 @@ pub(crate) fn convert_into<S: RawSink, P: prodash::Progress>(
         // Pieces: an even number of outputs each, about PIECE bytes of input, each writing
         // its samples straight into its part of `q` (channel `c` at `c keep ..`).
         let piece = ((PIECE / plan.bytes_per_output()) as usize).max(2);
-        q.resize(keep * ch, 0);
-        let pieces: Vec<(usize, i64, Mutex<&mut [i32]>)> = q
+        q.resize(keep * ch, T::default());
+        let pieces: Vec<(usize, i64, Mutex<&mut [T]>)> = q
             .chunks_exact_mut(keep)
             .enumerate()
             .flat_map(|(c, qc)| {
@@ -893,7 +1025,7 @@ pub(crate) fn convert_into<S: RawSink, P: prodash::Progress>(
         let counter = &meter.counter;
         let results = run_pieces(&pieces, &mut scratch, |(c, a, part), sc| {
             let mut part = part.lock().unwrap_or_else(|e| e.into_inner());
-            let clip = plan.run_quantised(&bufs[*c], byte_start, *a, gain, sc, &mut part);
+            let clip = plan.run_as(&bufs[*c], byte_start, *a, gain, sc, &mut part);
             if *c == 0 {
                 Meter::<P>::add(counter, part.len());
             }
@@ -903,9 +1035,9 @@ pub(crate) fn convert_into<S: RawSink, P: prodash::Progress>(
             clipped[c] += clip;
         }
         drop(pieces);
-        let per_ch: Vec<&[i32]> = q.chunks_exact(keep).collect();
-        bytes.resize(keep * ch * 3, 0);
-        decimator::pack24(plan.isa(), &per_ch, &mut bytes);
+        let per_ch: Vec<&[T]> = q.chunks_exact(keep).collect();
+        bytes.resize(keep * ch * T::BYTES, 0);
+        T::pack(plan.isa(), &per_ch, &mut bytes);
         w.write_raw(&bytes)?;
         done += keep as u64;
         meter.report(done)?;

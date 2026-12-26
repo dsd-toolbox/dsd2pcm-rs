@@ -556,7 +556,8 @@ fn format_bits_and_compression_values_are_checked() {
     for (args, word) in [
         (&["--format", "ogg"][..], "wav or flac"),
         (&["--bits", "16"], "not supported"),
-        (&["--bits", "32"], "24"),
+        (&["--bits", "32"], "24 or 32f"),
+        (&["--bits", "32F"], "24 or 32f"),
         (&["--compression", "5"], "FLAC output only"),
         (
             &["--format", "wav", "--compression", "5"],
@@ -577,6 +578,47 @@ fn format_bits_and_compression_values_are_checked() {
     );
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
     assert_eq!(&std::fs::read(d.join("a.flac")).unwrap()[..4], b"RIFF");
+}
+
+/// `--bits 32f` writes a float WAV; the default and `--bits 24` stay 24-bit.
+#[test]
+fn bits_choose_the_samples_of_a_wav() {
+    let (_t, d) = dir("bits");
+    small_dsf(&d.join("a.dsf"));
+    let mut len = Vec::new();
+    for (args, bits, code) in [
+        (&[][..], 24u16, 1u16),
+        (&["--bits", "24"], 24, 1),
+        (&["--bits", "32f"], 32, 3),
+    ] {
+        let mut a = os(args);
+        a.extend(os(&["a.dsf", "a.wav"]));
+        let o = run(&d, &a);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", stderr(&o));
+        let b = std::fs::read(d.join("a.wav")).unwrap();
+        let at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+        // The bits per sample and the sub-format of `WAVE_FORMAT_EXTENSIBLE`.
+        assert_eq!((at(34), at(44)), (bits, code), "{args:?}");
+        len.push(b.len() - 68);
+    }
+    assert_eq!(len[0], len[1]);
+    assert_eq!(len[0] / 3, len[2] / 4);
+}
+
+#[cfg(feature = "flac-encode")]
+#[test]
+fn float_flac_is_refused() {
+    let (_t, d) = dir("float-flac");
+    small_dsf(&d.join("a.dsf"));
+    for args in [
+        &["--bits", "32f", "a.dsf", "a.flac"][..],
+        &["--bits", "32f", "--format", "flac", "a.dsf", "a.out"],
+    ] {
+        let o = run(&d, &os(args));
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", stderr(&o));
+        assert!(stderr(&o).contains("WAV output only"), "{}", stderr(&o));
+    }
+    assert!(!d.join("a.flac").exists() && !d.join("a.out").exists());
 }
 
 #[cfg(feature = "flac-encode")]

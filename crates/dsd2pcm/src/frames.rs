@@ -10,8 +10,8 @@
 //! The input is DSD64 in Super Audio CD frames: [`FRAME_BYTES_PER_CHANNEL`] bytes per channel
 //! per frame (1/75 s), channels interleaved byte by byte (byte `k C + c` is byte `k` of
 //! channel `c`), the earliest sample in the most significant bit, 1 = +1. The output is
-//! 24-bit PCM, interleaved, as sign-extended `i32` or packed 3-byte little-endian
-//! ([`PcmOut`]).
+//! 24-bit PCM, interleaved, as sign-extended `i32` or packed 3-byte little-endian, or
+//! floating point ([`PcmOut`]).
 //!
 //! Every output sample is a function of the input bits around it, so converting frame `f`
 //! with frames `f - 1` and `f + 1` as neighbours gives exactly the bytes of frame `f` in a
@@ -46,7 +46,7 @@
 //! per worker thread. Its buffers hold a few frames of every channel; [`Converter::new`]
 //! sizes them for any run, so a call that succeeds allocates nothing, the first included.
 
-use crate::decimator::{self, Carry, Cutoff, PcmRate, Plan, Scratch, IDLE};
+use crate::decimator::{self, Carry, Cutoff, Float, PcmRate, Plan, Scratch, GRID_TO_UNIT, IDLE};
 use crate::error::{ArgumentKind, Error, Result};
 use crate::filters::{pysacd, Filter};
 
@@ -157,7 +157,8 @@ impl PcmConfig {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ConvertStats {
-    /// Samples clamped to the 24-bit range, per channel.
+    /// Samples clamped to the 24-bit range, per channel (0 with floating-point output, which
+    /// clamps nothing).
     pub clipped: [u64; MAX_CHANNELS as usize],
 }
 
@@ -300,6 +301,12 @@ pub enum PcmOut<'o> {
     /// 3-byte little-endian samples (24-bit WAV and FLAC): the bytes of [`pack_s24le`] of
     /// the `I32` output.
     S24le(&'o mut [u8]),
+    /// `f32` samples with full scale at 1.0: the filter's samples without rounding to 24
+    /// bits, without dither (also with [`Filter::Pysacd`]) and without clamping, so a sample
+    /// above full scale is above 1.0 and no clipped sample is counted.
+    F32(&'o mut [f32]),
+    /// As [`PcmOut::F32`], in `f64`.
+    F64(&'o mut [f64]),
 }
 
 /// A converter for one stream: one per worker thread.
@@ -428,7 +435,7 @@ impl Converter {
     }
 
     /// Converts a run of frames, in one buffer or one buffer per frame, into `out`:
-    /// `frames x samples_per_frame() x channels` interleaved samples in either layout.
+    /// `frames x samples_per_frame() x channels` interleaved samples in any layout.
     ///
     /// With `frame_clipped`, which must have one entry per frame of the run, each entry is
     /// set to the samples clamped in that frame (over all channels); the entries sum to the
@@ -462,20 +469,17 @@ impl Converter {
         }
         let spf = self.samples_per_frame();
         let expected = frames * spf * ch;
-        match &out {
-            PcmOut::I32(o) if o.len() != expected => {
-                return Err(Error::invalid(
-                    ArgumentKind::Buffer,
-                    format!("output of {} samples, {expected} expected", o.len()),
-                ));
-            }
-            PcmOut::S24le(o) if o.len() != 3 * expected => {
-                return Err(Error::invalid(
-                    ArgumentKind::Buffer,
-                    format!("output of {} bytes, {} expected", o.len(), 3 * expected),
-                ));
-            }
-            _ => {}
+        let (len, want, what) = match &out {
+            PcmOut::I32(o) => (o.len(), expected, "samples"),
+            PcmOut::S24le(o) => (o.len(), 3 * expected, "bytes"),
+            PcmOut::F32(o) => (o.len(), expected, "samples"),
+            PcmOut::F64(o) => (o.len(), expected, "samples"),
+        };
+        if len != want {
+            return Err(Error::invalid(
+                ArgumentKind::Buffer,
+                format!("output of {len} {what}, {want} expected"),
+            ));
         }
         if let Some(fc) = &mut frame_clipped {
             if fc.len() != frames {
@@ -514,6 +518,7 @@ impl Converter {
             bytes.resize(span * ch, 0);
             q.resize(block_out * ch, 0);
             fill(&run, frames, ch, lo, span, bytes);
+            let at = f0 * spf * ch;
             for (c, (src, qc)) in bytes
                 .chunks_exact(span)
                 .zip(q.chunks_exact_mut(block_out))
@@ -523,6 +528,19 @@ impl Converter {
                 let fc = &mut frame_clipped;
                 let cy = &mut carry[c];
                 cy.shift = shift;
+                match &mut out {
+                    PcmOut::F32(o) => {
+                        let o = &mut o[at..][..n * ch];
+                        floats(plan, src, lo, o0, gain, sc, cy, o, (c, ch));
+                        continue;
+                    }
+                    PcmOut::F64(o) => {
+                        let o = &mut o[at..][..n * ch];
+                        floats(plan, src, lo, o0, gain, sc, cy, o, (c, ch));
+                        continue;
+                    }
+                    PcmOut::I32(_) | PcmOut::S24le(_) => {}
+                }
                 plan.run_quantised_carry(
                     src,
                     lo,
@@ -541,7 +559,6 @@ impl Converter {
                 );
             }
             shift = 0;
-            let at = f0 * spf * ch;
             let per: [&[i32]; MAX_CHANNELS as usize] = std::array::from_fn(|c| {
                 if c < ch {
                     &q[c * block_out..][..n]
@@ -554,11 +571,32 @@ impl Converter {
                     decimator::pack24(isa, &per[..ch], &mut o[3 * at..][..3 * n * ch])
                 }
                 PcmOut::I32(o) => interleave(&per[..ch], &mut o[at..][..n * ch]),
+                // Written above, straight into the caller's buffer.
+                PcmOut::F32(_) | PcmOut::F64(_) => {}
             }
             f0 += nf;
         }
         Ok(stats)
     }
+}
+
+/// Converts channel `c` of `ch` into its places in the interleaved `out`, from output `o0` on.
+#[allow(clippy::too_many_arguments)]
+fn floats<T: Float>(
+    plan: &Plan,
+    src: &[u8],
+    src0: i64,
+    o0: i64,
+    gain: f64,
+    sc: &mut Scratch,
+    carry: &mut Carry,
+    out: &mut [T],
+    (c, ch): (usize, usize),
+) {
+    let n = out.len() / ch;
+    plan.run_each(src, src0, o0, n, sc, Some(carry), |at, v| {
+        T::write(v, gain * GRID_TO_UNIT, &mut out[at * ch + c..], ch);
+    });
 }
 
 fn input_len(len: usize, what: &str) -> Error {
