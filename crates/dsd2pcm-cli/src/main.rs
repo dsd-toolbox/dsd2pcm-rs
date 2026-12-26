@@ -1,7 +1,8 @@
 //! `dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav|OUT.flac` (WAV only in a build without the feature `flac-encode`)
 
 use dsd2pcm::{
-    convert_file_to, Cutoff, Filter, OutputFormat, OutputOptions, PcmOptions, PcmRate, Threads,
+    convert_file_to, Cutoff, Filter, OutputBits, OutputFormat, OutputOptions, PcmOptions, PcmRate,
+    Threads,
 };
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
@@ -26,7 +27,7 @@ macro_rules! usage_2 {
         "[--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
        dsd2pcm -V|--version
 
-Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (DSD512, DSD1024 and 48 kHz-family DSD, such as 3.072 MHz, are refused) to 24-bit PCM "
+Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (DSD512, DSD1024 and 48 kHz-family DSD, such as 3.072 MHz, are refused) to 24-bit or 32-bit float PCM "
     };
 }
 macro_rules! usage_3 {
@@ -66,13 +67,14 @@ File names may be in any encoding the system allows."
 const USAGE: &str = concat!(
     usage_1!(),
     "OUT.wav|OUT.flac
-options: [--format wav|flac] [--bits 24] [--compression 0-8] [--no-tags] ",
+options: [--format wav|flac] [--bits 24|32f] [--compression 0-8] [--no-tags] ",
     usage_2!(),
     "WAV or FLAC",
     usage_3!(),
     "--format wav|flac: the output file format (default: flac if OUT ends in .flac in any
 case, else wav; the ending of another audio format, such as .mp3, needs this option).
---bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
+--bits 24|32f: the samples, 24-bit integers (the default) or, in a WAV file only, 32-bit
+float: as the filter makes them, no rounding to 24 bits, no dither, nothing clipped.
 --compression 0-8: FLAC compression level (default 8, the smallest files); FLAC only.
 --no-tags: leave out the title, artist, cover and other tags of the DSF file, which a FLAC
 file gets otherwise. A WAV file never has them, and tags of a DFF file are not read.
@@ -84,14 +86,15 @@ file gets otherwise. A WAV file never has them, and tags of a DFF file are not r
 const USAGE: &str = concat!(
     usage_1!(),
     "OUT.wav
-options: [--format wav] [--bits 24] ",
+options: [--format wav] [--bits 24|32f] ",
     usage_2!(),
     "WAV",
     usage_3!(),
     "--format wav: the output file format, the only one this build writes. A name ending in
 .flac is refused. For FLAC output build the tool with its feature flac-encode, which
 is on by default.
---bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
+--bits 24|32f: the samples, 24-bit integers (the default) or 32-bit float: as the filter
+makes them, no rounding to 24 bits, no dither, nothing clipped.
 ",
     usage_4!()
 );
@@ -301,14 +304,23 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
                 .into(),
         );
     }
-    if let Some(v) = value("bits")? {
-        match v.as_str() {
-            "24" => {}
-            "16" => return Err("--bits 16: not supported, the converter writes 24 bits".into()),
-            v => return Err(format!("--bits {v:?}: 24")),
+    let bits = match value("bits")?.as_deref() {
+        None | Some("24") => OutputBits::I24,
+        Some("32f") if format == OutputFormat::Flac => {
+            return Err(
+                "--bits 32f is for WAV output only: FLAC has no floating-point samples".into(),
+            )
         }
-    }
-    let mut out_opts = out_opts.with_format(format);
+        Some("32f") => OutputBits::F32,
+        Some("16") => {
+            return Err(
+                "--bits 16: not supported, the converter writes 24 bits or 32f (32-bit float)"
+                    .into(),
+            )
+        }
+        Some(v) => return Err(format!("--bits {v:?}: 24 or 32f")),
+    };
+    let mut out_opts = out_opts.with_format(format).with_bits(bits);
     if let Some(v) = value("compression")? {
         if format != OutputFormat::Flac {
             return Err("--compression is for FLAC output only".into());
