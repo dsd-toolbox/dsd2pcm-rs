@@ -2,7 +2,7 @@
 """Standing candidate gate on a product's default branch (issue 364, point 4). Stdlib only, no model.
 
   nightly_gate.py run <api> <repo> <branch>   dispatch candidate-gate.yml with ref=<branch>, wait for its run, file "Nightly candidate gate red" when it ends red
-  nightly_gate.py armwatch <api> <repo>       candidates tagged since ARM_ADVISORY_SINCE with no `candidate-gate / arm` status after 48 h -> one "Lab anomaly" issue each
+  nightly_gate.py armwatch <api> <repo>       candidates tagged since ARM_ADVISORY_SINCE with no `candidate-gate / arm` status after 48 h -> one "Lab anomaly" issue for all of them
   nightly_gate.py arm <api> <repo>            judge the last scheduled ARM run (the product's ARM workflow, on the arm64 runner): red or missing -> issue "Nightly ARM run red"; green -> close it (issue 1198)
 Needs TOKEN (the repository's BOT_TOKEN secret). Exit 0: gate green or issue filed/already open; 1: the gate could not be started or followed.
 Not a gate itself: it posts no status on a pull request head. One open issue per product (title below), label `agent: go`.
@@ -420,7 +420,8 @@ ARM_STATUS = "candidate-gate / arm"
 ARM_ADVISORY_PRODUCTS = ("dsd-upsample-rs",)   # devsys issue 2076: only these candidate-gate.yml files post `candidate-gate / arm`; the arm-watch job is installed for them alone (dsd2pcm-work!246 review)
 ARM_RESULT_AFTER = 48 * 3600
 ARM_STATUS_REPOS = ("aclater/dsd-upsample-rs",)   # products whose candidate gate posts `candidate-gate / arm` (dsd2pcm-work does not yet: add it when it does); the watch judges no other (devsys issue 2068)
-ARM_ANOMALY = "Lab anomaly: no ARM result for %s after 48 h"
+ARM_ANOMALY = "Lab anomaly: no ARM result for %s after 48 h"      # titles until 27 Dec 2026, one issue per candidate: still read, so none of those candidates is named again
+ARM_LIST = "Lab anomaly: release candidates without an ARM result (standing list)"      # one issue per product (devsys issue 3356)
 
 
 def arm_overdue(tags, statuses_of, now, since=ARM_ADVISORY_SINCE, after=ARM_RESULT_AFTER):
@@ -466,15 +467,25 @@ def run_armwatch(api, repo, token, now=time.time):
             print("arm watch: candidate-gate.yml does not post", ARM_STATUS, "- nothing to judge"); return 0
         tags = all_tags(api, repo, token)
         over = arm_overdue(tags, lambda sha: call(api, token, "GET", f"/repos/{repo}/commits/{sha}/statuses?limit=50&page=1"), now())
-        titles = {i.get("title", "").strip() for i in open_issues(api, repo, token, "all")} if over else set()   # closed ones count: no new issue every night
-        for name, sha in over:
-            if ARM_ANOMALY % name in titles:
-                continue
-            body = (f"The candidate {name} ({sha}) has no `{ARM_STATUS}` status 48 h after the tag. ARM is advisory but must get done (owner decision 19 Dec 2026). "
-                    "Check the lab-arm64 runner and the arm64 job of the candidate-gate run.")
-            made = call(api, token, "POST", f"/repos/{repo}/issues", {"title": ARM_ANOMALY % name, "body": body})
-            add_label(api, repo, token, made["number"])
-            print("issue", made["number"])
+        if not over:
+            return 0
+        issues = open_issues(api, repo, token, "all")      # closed ones count: a candidate is named once, not every night
+        titles = {i.get("title", "").strip() for i in issues}
+        have = max((i for i in issues if i.get("title", "").strip() == ARM_LIST), key=lambda i: i["number"], default=None)
+        old = (have or {}).get("body") or ""
+        new = [f"- {name} ({sha})" for name, sha in over if ARM_ANOMALY % name not in titles and f"- {name} (" not in old]
+        if not new:
+            return 0
+        if have:
+            call(api, token, "PATCH", f"/repos/{repo}/issues/{have['number']}", {"state": "open", "body": old.rstrip() + "\n" + "\n".join(new)})
+            call(api, token, "POST", f"/repos/{repo}/issues/{have['number']}/comments", {"body": "New in the list:\n" + "\n".join(new)})
+            number = have["number"]
+        else:
+            body = (f"These candidates have no `{ARM_STATUS}` status 48 h after the tag. ARM is advisory but must get done (owner decision 19 Dec 2026). "
+                    "Check the lab-arm64 runner and the arm64 job of the candidate-gate run. One issue for all candidates: a new one is added here.\n\n" + "\n".join(new))
+            number = call(api, token, "POST", f"/repos/{repo}/issues", {"title": ARM_LIST, "body": body})["number"]
+        add_label(api, repo, token, number)
+        print("issue", number)
     except Exception as e:  # noqa: BLE001
         print("arm watch failed:", type(e).__name__, e); return 1
     return 0
