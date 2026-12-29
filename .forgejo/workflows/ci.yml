@@ -174,7 +174,7 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -190,7 +190,7 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && (!cancelled()) }}
     runs-on: lab-container
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 120
+    timeout-minutes: 45
     env: {TARGET: i686-unknown-linux-gnu}
     steps:
       - uses: actions/checkout@v4
