@@ -559,9 +559,9 @@ jobs:
   perf:
     runs-on: lab-perf
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
-    timeout-minutes: 300
-    # Time budget: the 300 minutes count from when perf starts (after every job it needs), covering the build, the drain wait (up to 4 h) and the
-    # quiet wait (up to 30 min); it is red, never a false pass, if they run out.
+    timeout-minutes: 120
+    # Time budget: the 120 minutes count from when perf starts (after every job it needs), covering the build, the drain wait and the
+    # quiet wait (up to 5 min); it is red, never a false pass, if they run out.
     # Last of the gate: the lab-container jobs (fuzz, soak, Miri shards, containers) would otherwise run beside the measurement.
     # `always()` so that a red job does not leave perf skipped without a result; it still needs a green `tests`.
     needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality]
@@ -600,7 +600,10 @@ jobs:
           else
             echo "no drain on this host"
           fi
-      - name: Performance against the previous release, same machine, waits up to 30 min for a quiet host (load recorded; never quiet = not measured, red)
+      - name: Performance against the previous release, same machine, waits up to 5 min for a quiet host (load recorded; never quiet = not measured, red)
+        env:
+          WAIT_MAX: "300"
+          WAIT_STEP: "15"
         run: |
           uname -a | tee gate-out/host.txt; grep -m1 'model name' /proc/cpuinfo | tee -a gate-out/host.txt
           .gate-src/.forgejo/gate/perf-prev.sh target/prev/bin/dsd2pcm target/release/dsd2pcm gate-out/perf-prev 5 2>&1 | tee gate-out/perf-prev.log
@@ -755,6 +758,7 @@ jobs:
           secs=$(( $(date +%s) - $(cat /tmp/leg-start) )); echo "arm-musl: $secs s"; echo "secs=$secs" >> "$GITHUB_OUTPUT"
   verdict:
     runs-on: lab-container
+    timeout-minutes: 10
     # never for a probe (input `only`): a partial run must not record a verdict on the commit
     if: ${{ always() && !inputs.only }}
     needs: [resolve, tests, fuzz, soak, miri, miri-shards, capi, quickstart, docs, safety, quality, perf]
@@ -838,6 +842,7 @@ jobs:
   # Advisory ARM result (owner decision 19 Dec 2026): own commit status, never part of `candidate-gate / verdict`.
   arm-report:
     runs-on: lab-container
+    timeout-minutes: 10
     if: ${{ !cancelled() && (needs.arm-test.result == 'success' || needs.arm-test.result == 'failure' || needs.arm-capi.result == 'success' || needs.arm-capi.result == 'failure' || needs.arm-musl.result == 'success' || needs.arm-musl.result == 'failure') }}
     needs: [resolve, arm-test, arm-capi, arm-musl]
     steps:
