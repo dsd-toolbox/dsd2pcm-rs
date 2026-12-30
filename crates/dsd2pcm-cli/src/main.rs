@@ -35,7 +35,7 @@ macro_rules! usage_3 {
         " (DSD128 and DSD256: --filter precise only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
 Cutoffs: 30 (pass 30 kHz, stop 36 kHz), 40 (pass 40 kHz, stop 48 kHz),
 wide (pass 80 kHz; 176.4 and 352.8 kHz only).
-Filters (figures from docs/pcm-quality.md and docs/performance.md):
+Filters (figures from docs/quality.md):
   precise  the default: 150 dB stopbands, every rate and cutoff; SINAD 142 to 145 dB
            with a quiet source. `default` is another name for it.
   fast     lower CPU, lower quality: scarletbook-pcm 0.7.0's filters, the same bytes

@@ -440,7 +440,7 @@ fn tone(x: &[f64]) -> f64 {
 /// modulator's noise in the output is far above a 24-bit step at DSD64 and above one at DSD128:
 /// it dithers the rounding, and a tone of 0.4 steps survives it. At DSD256 the noise is far
 /// below half a step: modulated silence becomes exact zeros and the tone is gone. The float
-/// output keeps both. (docs/pcm-quality.md, "24 bits against 32-bit float".)
+/// output keeps both. (docs/quality.md, "Very quiet DSD256 in 24 bits".)
 #[test]
 fn quiet_dsd256_vanishes_in_24_bits_and_not_in_float() {
     let peak = |x: &[f64]| x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
