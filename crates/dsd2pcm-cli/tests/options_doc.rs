@@ -2,15 +2,15 @@
 //!
 //! The help text is written by hand (`USAGE` in `src/main.rs`) and so is the page; this test
 //! fails when one names an option that the other does not. The help of a build without the
-//! feature `flac-encode` leaves `--compression` out, so that option is expected in the help
-//! only with that feature.
+//! feature `flac-encode` leaves `--compression` and `--no-tags` out, so those options are
+//! expected in the help only with that feature.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
 /// The options that only a build with `flac-encode` shows in its help.
-const FLAC_ONLY: [&str; 1] = ["--compression"];
+const FLAC_ONLY: [&str; 2] = ["--compression", "--no-tags"];
 
 /// Every `--name` in `text` (two dashes, then lower-case letters and dashes).
 fn long_options(text: &str) -> BTreeSet<String> {
@@ -53,13 +53,15 @@ fn page_options(page: &str) -> BTreeSet<String> {
 
 #[test]
 fn options_page_and_help_name_the_same_options() {
-    let page_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/options.md");
-    if !page_path.exists() {
+    let docs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+    if !docs_dir.is_dir() {
         // The packaged crate has no docs/ folder: the comparison runs in the repository.
-        eprintln!("docs/options.md is not here: not compared");
+        eprintln!("docs/ is not here: not compared");
         return;
     }
-    let page = std::fs::read_to_string(&page_path).unwrap();
+    let page_path = docs_dir.join("options.md");
+    let page = std::fs::read_to_string(&page_path)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", page_path.display()));
     let help = Command::new(env!("CARGO_BIN_EXE_dsd2pcm"))
         .arg("--help")
         .output()

@@ -177,6 +177,12 @@ typedef struct dsd2pcm_file_options {
   // are refused with `DSD2PCM_E_INVALID_ARGUMENT`. Appended in 0.3.1: a caller built
   // against an older header does not set it and gets WAV.
   uint32_t output_format;
+  // 0: a FLAC file gets the title, the artist, the pictures and the other tags of a DSF
+  // file. 1: it gets none. Other values are reserved. No effect on WAV, which never has
+  // them. Appended in 0.3.4: a caller built against an older header gets the tags.
+  uint32_t no_tags;
+  // Reserved: ignored (it is padding on 64-bit targets).
+  uint32_t reserved2;
 } dsd2pcm_file_options;
 
 // What `dsd2pcm_convert_file` did; written on success only. Start from
@@ -310,9 +316,10 @@ const char *dsd2pcm_status_str(int status);
 // the file system accepts), elsewhere UTF-8. The WAV is written to a temporary file in the
 // output's directory and renamed over `output_path` on success; on any error, including a
 // cancel, the temporary file is removed and an existing output file is left as it was. An
-// output that is the input file (also through a link), a directory, or an existing device,
-// FIFO or socket is refused before anything is written. `report` may be NULL; it is
-// written on success only.
+// output that is the input file (also through a link), a directory, an existing device,
+// FIFO or socket, or an existing DSF or DFF file (by its first four bytes, whatever its
+// name) is refused before anything is written. `report` may be NULL; it is written on
+// success only.
 // The progress callback in `options`, if any, is called on this thread.
 //
 // Returns `DSD2PCM_OK` or a `DSD2PCM_E_*` code; `dsd2pcm_last_error` gives the message.

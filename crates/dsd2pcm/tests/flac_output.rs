@@ -9,7 +9,10 @@
 
 use dsd2pcm::dsf::DsfWriter;
 use dsd2pcm::io::DsdWrite;
-use dsd2pcm::{convert_file_to, Cutoff, Filter, OutputFormat, OutputOptions, PcmOptions, PcmRate};
+use dsd2pcm::{
+    convert_file_to, Cutoff, Error, Filter, OutputFormat, OutputOptions, PcmOptions, PcmRate,
+    Report,
+};
 use md5::{Digest as _, Md5};
 use sha2::Sha256;
 use std::fs;
@@ -17,6 +20,8 @@ use std::io::{BufWriter, Cursor};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
+mod common;
+use common::Probe;
 
 const RATES: [PcmRate; 3] = [PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800];
 
@@ -305,4 +310,143 @@ fn the_same_bytes_on_every_platform() {
         got,
         "d3c2f427f0271547b62266baee3dcf807d570946b167e4777aa4531fd94bf172"
     );
+}
+
+/// The speakers that the input declares are in the FLAC file, the same ones as in the WAV.
+#[test]
+fn the_speakers_of_the_input_are_in_the_file() {
+    let d = tempfile::tempdir().unwrap();
+    let input = d.path().join("i.dsf");
+    let o = PcmOptions::new(PcmRate::Hz88200);
+    // (channels, DSF channel type, the mask); mono and stereo have no mask in FLAC, their
+    // order is fixed. Types 5 and 3 differ from what the count alone would give.
+    for (ch, kind, mask) in [
+        (1u16, 1u32, None),
+        (2, 2, None),
+        (3, 3, Some(0x07)),
+        (4, 4, Some(0x33)),
+        (4, 5, Some(0x0F)),
+        (5, 6, Some(0x37)),
+        (6, 7, Some(0x3F)),
+        // A type of four channels on six: the mask of the count.
+        (6, 5, Some(0x3F)),
+    ] {
+        dsf(&input, 1, ch, 64_000, 0.5);
+        let mut f = fs::read(&input).unwrap();
+        f[48..52].copy_from_slice(&kind.to_le_bytes());
+        fs::write(&input, f).unwrap();
+        let (pcm, flac, _) = both(d.path(), &input, &o, 8);
+        check(&pcm, &flac, ch, 88_200).unwrap_or_else(|e| panic!("type {kind}, {ch} ch: {e}"));
+        let r = dsd2pcm::flac::FlacReader::new(Cursor::new(flac)).unwrap();
+        assert_eq!(r.channel_mask(), mask, "type {kind}, {ch} channels");
+        if mask.is_some() {
+            let wav = fs::read(d.path().join("o.wav")).unwrap();
+            let r = dsd2pcm::wav::WavReader::new(Cursor::new(wav)).unwrap();
+            assert_eq!(r.channel_mask(), mask, "WAV: type {kind}, {ch} channels");
+        }
+    }
+}
+
+const PRECIOUS: &[u8] = b"an existing file that a failed conversion must not touch";
+
+/// Converts to FLAC under `probe`, which may cancel.
+fn to_flac(input: &Path, out: &Path, no_clobber: bool, mut probe: Probe) -> Result<Report, Error> {
+    let o = OutputOptions::default()
+        .with_format(OutputFormat::Flac)
+        .with_no_clobber(no_clobber);
+    let flag = probe.flag();
+    let opts = PcmOptions::new(PcmRate::Hz176400);
+    convert_file_to(input, out, &opts, &o, &mut probe, &flag)
+}
+
+/// The names in `d`, sorted.
+fn names(d: &Path) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+/// A cancelled conversion leaves an existing file as it was, and no partial or temporary file.
+#[test]
+fn a_cancelled_conversion_leaves_no_trace() {
+    let d = tempfile::tempdir().unwrap();
+    let (input, out) = (d.path().join("i.dsf"), d.path().join("o.flac"));
+    dsf(&input, 1, 2, 1_600_000, 0.5);
+    // At once, and after a block has gone through the encoder.
+    for after in [0, 1] {
+        let r = to_flac(&input, &out, false, Probe::cancelling(after));
+        assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
+        assert_eq!(names(d.path()), ["i.dsf"], "cancelled after {after}");
+    }
+    fs::write(&out, PRECIOUS).unwrap();
+    for after in [0, 1] {
+        let r = to_flac(&input, &out, false, Probe::cancelling(after));
+        assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
+        assert_eq!(fs::read(&out).unwrap(), PRECIOUS);
+        assert_eq!(names(d.path()), ["i.dsf", "o.flac"]);
+    }
+}
+
+/// `no_clobber` refuses a file that is there before the conversion, and one that appears
+/// while it runs; without it the file is replaced.
+#[test]
+fn no_clobber_keeps_a_file_that_is_there_or_appears() {
+    let refused = |r: Result<Report, Error>| {
+        assert!(
+            matches!(&r, Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists),
+            "{r:?}"
+        );
+    };
+    let d = tempfile::tempdir().unwrap();
+    let (input, out) = (d.path().join("i.dsf"), d.path().join("o.flac"));
+    dsf(&input, 1, 2, 1_600_000, 0.5);
+    let out2 = out.clone();
+    let appears = Probe::hooked(move |n, _| {
+        if n == 2 {
+            fs::write(&out2, PRECIOUS).unwrap();
+        }
+        false
+    });
+    refused(to_flac(&input, &out, true, appears));
+    assert_eq!(fs::read(&out).unwrap(), PRECIOUS);
+
+    let probe = Probe::new();
+    let seen = probe.seen.clone();
+    refused(to_flac(&input, &out, true, probe));
+    assert!(seen.lock().unwrap().is_empty(), "refused before converting");
+    assert_eq!(fs::read(&out).unwrap(), PRECIOUS);
+    assert_eq!(names(d.path()), ["i.dsf", "o.flac"]);
+
+    to_flac(&input, &out, false, Probe::new()).unwrap();
+    let replaced = fs::read(&out).unwrap();
+    fs::remove_file(&out).unwrap();
+    to_flac(&input, &out, true, Probe::new()).unwrap();
+    assert_eq!(fs::read(&out).unwrap(), replaced);
+    assert_eq!(names(d.path()), ["i.dsf", "o.flac"]);
+    // Neither call names a compression level: the default is 8.
+    let o = PcmOptions::new(PcmRate::Hz176400);
+    let (pcm, level8, _) = both(d.path(), &input, &o, 8);
+    assert_eq!(replaced, level8);
+    check(&pcm, &replaced, 2, 176_400).unwrap();
+}
+
+/// A replaced file keeps its permissions.
+#[cfg(unix)]
+#[test]
+fn a_replaced_file_keeps_its_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let (input, out) = (d.path().join("i.dsf"), d.path().join("o.flac"));
+    dsf(&input, 1, 2, 64_000, 0.5);
+    for mode in [0o640, 0o600, 0o664] {
+        fs::write(&out, PRECIOUS).unwrap();
+        fs::set_permissions(&out, fs::Permissions::from_mode(mode)).unwrap();
+        to_flac(&input, &out, false, Probe::new()).unwrap();
+        assert_eq!(&fs::read(&out).unwrap()[..4], b"fLaC");
+        let got = fs::metadata(&out).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(got, mode, "{got:o}, not {mode:o}");
+    }
 }

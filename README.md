@@ -10,9 +10,10 @@
 [![MSRV 1.83](https://img.shields.io/badge/MSRV-1.83-orange)](Cargo.toml)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence-and-credits)
 
-dsd2pcm turns DSD audio files (DSF and DFF) into 24-bit PCM files (WAV or FLAC) that players
-without DSD support can play. It is a command-line tool, and also a Rust crate and a C
-library for developers who convert DSD in their own program.
+dsd2pcm turns 44.1 kHz-family DSD audio files (DSF and DFF; DSD64, DSD128 and DSD256) into
+24-bit or 32-bit float PCM files (WAV or FLAC) that players without DSD support can play. It
+is a command-line tool, and also a Rust crate and a C library for developers who convert DSD
+in their own program.
 
 ## Platforms
 
@@ -39,9 +40,9 @@ On Linux x86_64, with a DSF file named `01 - Track.dsf` in the current directory
 
 <!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf'" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
 ```sh
-curl -fLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.3/dsd2pcm-0.3.3-x86_64-linux.tar.gz
-tar xzf dsd2pcm-0.3.3-x86_64-linux.tar.gz
-./dsd2pcm-0.3.3-x86_64-linux/dsd2pcm "01 - Track.dsf" "01 - Track.wav"
+curl -fLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.5/dsd2pcm-0.3.5-x86_64-linux.tar.gz
+tar xzf dsd2pcm-0.3.5-x86_64-linux.tar.gz
+./dsd2pcm-0.3.5-x86_64-linux/dsd2pcm "01 - Track.dsf" "01 - Track.wav"
 ```
 
 *You should see* one line that starts with `2822400 Hz -> 176400 Hz` and ends with
@@ -51,9 +52,10 @@ With Rust 1.85 or later installed, `cargo install dsd2pcm-cli` installs the same
 badge above says 1.83: that is for the library alone.) The other Linux files are listed under
 [install](docs/user-guide.md#install).
 
-For a FLAC file, name the output `01 - Track.flac`. FLAC and WAV files carry no title, artist
-or cover yet; the DSF file has them. To convert a whole folder, see
-[convert your music](docs/user-guide.md#convert-your-music).
+For a FLAC file, name the output `01 - Track.flac`. A FLAC file made from a DSF file carries
+its title, artist, cover and other tags (use `--no-tags` to leave them out); WAV files carry
+no tags, and tags in DFF files are not read. Add `--bits 32f` for a 32-bit float WAV file.
+To convert a whole folder, see [convert your music](docs/user-guide.md#convert-your-music).
 
 ## Documentation
 

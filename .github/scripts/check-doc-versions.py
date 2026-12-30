@@ -33,7 +33,6 @@ ARCH = r"(?:x86_64|aarch64|i686)"
 OS = r"(?:linux(?:-musl)?|macos|windows(?:-gnu)?)"
 # Every archive name the release publishes: per platform, and the two source archives.
 PLATFORMS = rf"(?:{ARCH}-{OS}|src)\b"
-ESC = r"((?:\d+\\\.){2}\d+)"  # a version written for a regular expression: 0\.2\.1
 
 # Release references in any doc.
 DOC_PATTERNS = [
@@ -48,6 +47,7 @@ DOC_PATTERNS = [
     re.compile(r"\bgit tag -a v" + V + r' -m "dsd2pcm ' + V + r'"'),  # both versions
     re.compile(r"gh release (?:download|view) v" + V),
     re.compile(r"git (?:tag -a|push origin) v" + V),
+    re.compile(r"dsd2pcm-rs --tag v" + V),
 ]
 # Files that must hold at least one release reference, so a reworded doc cannot slip out
 # of the check unnoticed.
@@ -99,7 +99,7 @@ def main() -> int:
         if newest != version:
             errors.append(f"CHANGELOG.md: newest version section is {newest!r}, not {version}")
 
-    docs = [root / "README.md", root / "SECURITY.md"] + sorted((root / "docs").rglob("*.md"))
+    docs = [root / "README.md", root / "CONTRIBUTING.md", root / "SECURITY.md"] + sorted((root / "docs").rglob("*.md"))
     found = {}
     for path in docs:
         if not path.exists():

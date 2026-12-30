@@ -4,7 +4,7 @@
 #   podman build -t localhost/lab/ci-dsd2pcm:1 -f .forgejo/dsd2pcm-gate.Containerfile .forgejo
 FROM quay.io/fedora/fedora:44
 RUN dnf -y install --setopt=install_weak_deps=False \
-      rustup clang compiler-rt gcc gcc-c++ make cmake pkgconf-pkg-config openssl-devel \
+      rustup clang compiler-rt gcc gcc-c++ make pkgconf-pkg-config openssl-devel \
       valgrind binutils diffutils git nodejs python3 python3-pip python3-numpy python3-scipy pipx \
       libatomic.x86_64 glibc-devel.i686 libgcc.i686 libatomic.i686 file gawk curl findutils tar gzip xz which ca-certificates \
       procps-ng jq util-linux-core flac \
@@ -21,6 +21,7 @@ RUN rustup-init -y --no-modify-path --profile minimal --default-toolchain none \
  && rustup default 1.100.0 \
  && cargo install --locked cargo-fuzz --version 0.13.2 \
  && cargo install --locked cbindgen --version 0.29.4 \
+ && cargo install --locked cargo-mutants --version 27.1.0 \
  && rm -rf /opt/cargo/registry /opt/cargo/git
 RUN n=lychee-x86_64-unknown-linux-gnu; curl -sSfL -o /tmp/l.tgz https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/$n.tar.gz \
  && echo "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  /tmp/l.tgz" | sha256sum -c - \

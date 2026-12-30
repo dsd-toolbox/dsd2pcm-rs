@@ -50,13 +50,17 @@ fn main() -> Result<(), dsd2pcm::Error> {
 | Function | Use it when |
 |---|---|
 | `convert_file_with` | You want progress and a way to cancel. It takes a `prodash::Progress` and an `AtomicBool` |
-| `convert_file_to` | You want output options: `no_clobber`, or FLAC output with the feature `flac-encode` |
-| `dsd_to_pcm`, `dsd_to_pcm_with` | You have your own reader and writer |
+| `convert_file_to` | You want output options: `no_clobber`, `no_tags`, `bits` (`OutputBits::I24` or `OutputBits::F32` for WAV), or FLAC output with the feature `flac-encode` |
+| `check_output_not_source` | You want to refuse an output that is the input or an existing DSF/DFF file before converting |
+| `dsd_to_pcm`, `dsd_to_pcm_with` | You have your own reader and writer (follows `WavWriter::format`: 24-bit integer, or 32- or 64-bit float; 16- and 32-bit integer writers return `Error::Unsupported`) |
+| `convert::dsd_to_f32`, `convert::dsd_to_f64` | You want blocks of floating-point samples for a player at DSD64, DSD128 or DSD256 |
 | `open_input` | You want to open a DSF, DFF, WAV or FLAC file and look at its format |
 | `frames::Converter` | You write a player or a file system for SACD: see below |
 
 A conversion writes to a temporary file and renames it when it is complete. After an error
-or a cancel, no partial file remains and an existing output file is as it was.
+or a cancel, no partial file remains and an existing output file is as it was. Existing DSF
+and DFF files (recognised by their first four bytes, including through a symbolic link) are
+refused with `Error::InvalidArgument`; the library does not judge the name of a new file.
 
 ## Errors
 
@@ -126,6 +130,15 @@ It prints `4704 samples, clipped: 0`. `convert_run` takes several frames in one 
 - Make one converter for each thread: the calls take `&mut self`. A converter is `Send` and
   `Sync`. It allocates its buffers when it is made; a call that succeeds allocates nothing.
 - With `Filter::Fast`, the interface and the output bytes are those of scarletbook-pcm 0.7.0.
+
+## Floating-point output
+
+For files, set `OutputOptions::bits` to `OutputBits::F32` (WAV only; refused with FLAC). For
+a player, `dsd2pcm::convert::dsd_to_f32` and `dsd2pcm::convert::dsd_to_f64` convert a DSF or
+DFF reader at any supported DSD rate and hand out blocks of interleaved samples: full scale at
+1.0, no rounding to 24 bits, no dither, and nothing clamped. `frames::Converter` also offers
+`PcmOut::F32` and `PcmOut::F64`. `WavWriter::format` reports the format a `WavWriter` was
+opened with.
 
 ## Output that does not change
 

@@ -120,11 +120,11 @@ CARGO
     ( cd "$t/repo" && : > "$t/lists" && env -u DEEP_DIR -u DEEP_OUT -u DEEP_PLAN -u DEEP_SHARD PATH="$t/bin:$PATH" CARGO_LISTS="$t/lists" \
         bash "$self" "$1" 2>/dev/null | sed -E 's/^([A-Z]+) .* (ok=[0-9]+) .* (of [0-9]+ units).*/\1 \2 \3/'; echo "lists=$(wc -l < "$t/lists")" ) | paste -sd' '
   }
-  want "plan: asan makes its own" "$(try_suite asan)" "PASS ok=1 of 1 units lists=2"
-  want "plan: tsan does not use the plan of asan" "$(try_suite tsan)" "PASS ok=2 of 2 units lists=2"
-  want "plan: tsan uses its own plan again" "$(try_suite tsan)" "PASS ok=2 of 2 units lists=0"
+  want "plan: asan makes its own" "$(try_suite asan)" "release-figure: tests=1 PASS ok=1 of 1 units lists=2"
+  want "plan: tsan does not use the plan of asan" "$(try_suite tsan)" "release-figure: tests=2 PASS ok=2 of 2 units lists=2"
+  want "plan: tsan uses its own plan again" "$(try_suite tsan)" "release-figure: tests=2 PASS ok=2 of 2 units lists=0"
   rm "$t/repo/deep-plan/suite"; echo "lib+tests	x::lib" > "$t/repo/deep-plan/units.txt"
-  want "plan: one without a suite's name is not used" "$(try_suite tsan)" "PASS ok=2 of 2 units lists=2"
+  want "plan: one without a suite's name is not used" "$(try_suite tsan)" "release-figure: tests=2 PASS ok=2 of 2 units lists=2"
   rm -rf "$t"
   exit "$rc"
 fi
@@ -250,6 +250,8 @@ finish_units() {
   [ "$failed" -eq 0 ] || { result FAIL "$sum"; exit 1; }
   [ "$open" -eq 0 ] || { result UNFINISHED "$sum"; exit 1; }
   [ "$rc" -eq 0 ] || { result FAIL "$sum"; exit 1; }
+  # The tests' own output goes to the log file, not to the job's log: this line is what the release page's figures are read from.
+  echo "release-figure: tests=$ok"
   result PASS "$sum"
 }
 MIRI_CORE="$TOP/.github/scripts/miri-core.sh"
@@ -333,6 +335,7 @@ case "$SUITE" in
     [ "$execs" -gt 0 ] || broken "fuzzing made 0 executions in total"
     mkdir -p "$OUT/artifacts"; cp -r artifacts/. "$OUT/artifacts/" 2>/dev/null || true
     if [ "$crashes" -gt 0 ]; then result FAIL "$crashes findings;$summary"; exit 1; fi
+    echo "release-figure: fuzz_inputs=$execs"   # as in finish_units
     result PASS "$execs execs;$summary"
     ;;
   miri)

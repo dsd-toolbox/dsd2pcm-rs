@@ -703,43 +703,57 @@ impl Plan {
         }
     }
 
-    /// Outputs `o0 .. o0 + q.len()` (`o0` even), times `gain` and rounded to 24 bits, into
+    /// Outputs `o0 .. o0 + q.len()` (`o0` even), times `gain`, as samples of type `T`, into
     /// `q`; returns the number clamped. `src` holds bytes `src0 ..`; all other bytes are the
     /// idle pattern.
-    pub(crate) fn run_quantised(
+    pub(crate) fn run_as<T: Sample>(
         &self,
         src: &[u8],
         src0: i64,
         o0: i64,
         gain: f64,
         sc: &mut Scratch,
-        q: &mut [i32],
+        q: &mut [T],
     ) -> u64 {
         let mut clipped = 0;
-        self.run_quantised_segs(src, src0, o0, gain, sc, q, usize::MAX, |_, n| clipped += n);
+        self.run_each(src, src0, o0, q.len(), sc, None, |at, v| {
+            clipped += T::from_grid(self.isa, v, gain, &mut q[at..][..v.len()]);
+        });
         clipped
     }
 
-    /// As [`run_quantised`](Self::run_quantised), but counts the clamped samples per segment
-    /// of `seg` outputs of `q`: `clip(i, n)` adds `n` to segment `i` (called at least once
-    /// per pass and segment, possibly with 0).
+    /// Outputs `o0 .. o0 + n` (`o0` even) on the 2^26 grid, a pass at a time: `each(at, v)`
+    /// gets outputs `o0 + at ..`, in order. `carry` holds S1 values of the channel's previous
+    /// pass, reused where they can be.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn run_quantised_segs(
+    pub(crate) fn run_each(
         &self,
         src: &[u8],
         src0: i64,
         o0: i64,
-        gain: f64,
+        n: usize,
         sc: &mut Scratch,
-        q: &mut [i32],
-        seg: usize,
-        clip: impl FnMut(usize, u64),
+        mut carry: Option<&mut Carry>,
+        mut each: impl FnMut(usize, &[f64]),
     ) {
-        self.run_quantised_carry(src, src0, o0, gain, sc, q, seg, clip, None)
+        debug_assert!(o0 % 2 == 0);
+        let mut at = 0;
+        while at < n {
+            let len = self.pass.min(n - at);
+            let m = len.next_multiple_of(2);
+            self.pass_carry(src, src0, o0 + at as i64, m, sc, carry.as_deref_mut());
+            if let Some(c) = carry.as_deref_mut() {
+                // Later passes continue on the same timeline.
+                c.shift = 0;
+            }
+            each(at, &sc.a[..len]);
+            at += len;
+        }
     }
 
-    /// As [`run_quantised_segs`](Self::run_quantised_segs), reusing S1 values of the
-    /// channel's previous pass (`carry`) where it can.
+    /// As [`run_as`](Self::run_as) with 24-bit samples and a [`Carry`], but counts the clamped
+    /// samples per segment of `seg` outputs of `q`: `clip(i, n)` adds `n` to segment `i`
+    /// (called at least once per pass and segment, possibly with 0).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_quantised_carry(
         &self,
@@ -751,29 +765,23 @@ impl Plan {
         q: &mut [i32],
         seg: usize,
         mut clip: impl FnMut(usize, u64),
-        mut carry: Option<&mut Carry>,
+        carry: Option<&mut Carry>,
     ) {
-        debug_assert!(o0 % 2 == 0 && seg > 0);
-        for (i, q) in q.chunks_mut(self.pass).enumerate() {
-            let m = q.len().next_multiple_of(2);
-            let at = i * self.pass;
-            self.pass_carry(src, src0, o0 + at as i64, m, sc, carry.as_deref_mut());
-            if let Some(c) = carry.as_deref_mut() {
-                // Later passes continue on the same timeline.
-                c.shift = 0;
-            }
+        debug_assert!(seg > 0);
+        self.run_each(src, src0, o0, q.len(), sc, carry, |at, v| {
+            let q = &mut q[at..][..v.len()];
             let mut done = 0;
             while done < q.len() {
                 let s = (at + done) / seg;
                 let end = ((s + 1).saturating_mul(seg) - at).min(q.len());
-                let n = dispatch::quantise(self.isa, &sc.a[done..end], gain, &mut q[done..end]);
+                let n = dispatch::quantise(self.isa, &v[done..end], gain, &mut q[done..end]);
                 clip(s, n);
                 done = end;
             }
-        }
+        });
     }
 
-    /// The bytes that [`run_quantised`](Self::run_quantised) reads for outputs
+    /// The bytes that [`run_as`](Self::run_as) reads for outputs
     /// `o0 .. o0 + n` (`o0` even), padding included: `(first, len)`. Bytes outside the
     /// unpadded window of each output only reach outputs that are discarded.
     pub(crate) fn span(&self, o0: i64, n: usize) -> (i64, usize) {
@@ -1218,6 +1226,78 @@ pub(crate) fn pack24(isa: Isa, q: &[&[i32]], out: &mut [u8]) {
 
 /// The scale from the 2^26 grid to full scale 1.0.
 pub const GRID_TO_UNIT: f64 = 1.0 / 67_108_864.0;
+
+/// A type of output sample: what a conversion computes per channel and packs into bytes.
+pub(crate) trait Sample: Copy + Default + Send + Sync {
+    /// Bytes of a packed sample.
+    const BYTES: usize;
+    /// Samples `v` on the 2^26 grid times `gain`, into `out` (the same length); returns the
+    /// number clamped.
+    fn from_grid(isa: Isa, v: &[f64], gain: f64, out: &mut [Self]) -> u64;
+    /// Interleaves the channels `q` (equal lengths) as little-endian samples into `out`.
+    fn pack(isa: Isa, q: &[&[Self]], out: &mut [u8]);
+}
+
+/// 24-bit integers, rounded half to even and clamped.
+impl Sample for i32 {
+    const BYTES: usize = 3;
+    fn from_grid(isa: Isa, v: &[f64], gain: f64, out: &mut [i32]) -> u64 {
+        dispatch::quantise(isa, v, gain, out)
+    }
+    fn pack(isa: Isa, q: &[&[i32]], out: &mut [u8]) {
+        pack24(isa, q, out)
+    }
+}
+
+/// A floating-point output sample, full scale 1.0: not rounded to a word length, not dithered
+/// and never clamped.
+pub(crate) trait Float: Sample {
+    /// `v` times `scale` in this type. A zero is always +0.0, so that the bytes do not depend
+    /// on how a zero came about.
+    fn scaled(v: f64, scale: f64) -> Self;
+
+    /// Writes the sample's little-endian bytes to `d` (`BYTES` long).
+    fn put(self, d: &mut [u8]);
+
+    /// Writes `v` times `scale` to every `stride`th sample of `out`, from its first on.
+    fn write(v: &[f64], scale: f64, out: &mut [Self], stride: usize) {
+        for (d, &v) in out.iter_mut().step_by(stride).zip(v) {
+            *d = Self::scaled(v, scale);
+        }
+    }
+}
+
+macro_rules! float {
+    ($t:ty) => {
+        impl Float for $t {
+            #[inline(always)]
+            fn scaled(v: f64, scale: f64) -> $t {
+                (v * scale + 0.0) as $t
+            }
+            #[inline(always)]
+            fn put(self, d: &mut [u8]) {
+                d.copy_from_slice(&self.to_le_bytes());
+            }
+        }
+        impl Sample for $t {
+            const BYTES: usize = std::mem::size_of::<$t>();
+            fn from_grid(_: Isa, v: &[f64], gain: f64, out: &mut [$t]) -> u64 {
+                <$t>::write(v, gain * GRID_TO_UNIT, out, 1);
+                0
+            }
+            fn pack(_: Isa, q: &[&[$t]], out: &mut [u8]) {
+                let frame = Self::BYTES * q.len();
+                for (c, q) in q.iter().enumerate() {
+                    for (d, v) in out.chunks_exact_mut(frame).zip(*q) {
+                        v.put(&mut d[c * Self::BYTES..][..Self::BYTES]);
+                    }
+                }
+            }
+        }
+    };
+}
+float!(f32);
+float!(f64);
 
 #[cfg(test)]
 mod tests {

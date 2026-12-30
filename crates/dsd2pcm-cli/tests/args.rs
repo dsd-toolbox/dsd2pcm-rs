@@ -104,6 +104,205 @@ fn usage_errors_exit_2() {
     }
 }
 
+/// A usage error is the reason and where the help is, not the whole help.
+#[test]
+fn a_usage_error_is_short() {
+    let (_t, d) = dir("short");
+    for args in [&[][..], &["in.dsf"], &["in.dsf", "out.wav", "--rate", "x"]] {
+        let o = run(&d, &os(args));
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+        let e = stderr(&o);
+        assert_eq!(e.lines().count(), 2, "{args:?}: {e}");
+        assert!(e.ends_with("See dsd2pcm --help for all options.\n"), "{e}");
+    }
+}
+
+/// `dsd2pcm *.dsf`: the message says that one input goes to one output and shows a loop.
+#[test]
+fn several_inputs_are_explained() {
+    let (_t, d) = dir("several");
+    let o = run(&d, &os(&["a.dsf", "b.dsf", "c.dsf"]));
+    assert_eq!(o.status.code(), Some(2));
+    let e = stderr(&o);
+    assert!(e.contains("3 file names given"), "{e}");
+    assert!(e.contains("one input and one output"), "{e}");
+    assert!(
+        e.contains(if cfg!(windows) {
+            "ForEach-Object"
+        } else {
+            "for f in *.dsf"
+        }),
+        "{e}"
+    );
+}
+
+/// The loop that the message shows converts every file of a folder, also names with spaces
+/// and names that start with '-'.
+#[test]
+fn the_loop_in_the_message_works() {
+    let (_t, d) = dir("loop");
+    for n in ["a b.dsf", "-c.dsf", "e.dsf"] {
+        small_dsf(&d.join(n));
+    }
+    let e = stderr(&run(&d, &os(&["1", "2", "3"])));
+    let line = e.lines().find(|l| l.contains("dsd2pcm --")).unwrap().trim();
+    let bin = Path::new(env!("CARGO_BIN_EXE_dsd2pcm")).parent().unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(bin.to_path_buf())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    );
+    // On Windows the line is for PowerShell; the hint that says so is not part of it.
+    let line = line.split("   (in").next().unwrap();
+    let mut shell = if cfg!(windows) {
+        let mut c = Command::new("powershell");
+        c.args(["-NoProfile", "-NonInteractive", "-Command", line]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", line]);
+        c
+    };
+    let o = shell.current_dir(&d).env("PATH", path.unwrap()).output();
+    let o = o.unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    for n in ["a b.wav", "-c.wav", "e.wav"] {
+        assert!(d.join(n).is_file(), "{n}");
+    }
+}
+
+/// The ending of the output's name picks the format. That of another audio format is refused
+/// unless --format says what to write; any other ending gets a WAV file, with a note.
+#[test]
+fn the_ending_picks_the_format() {
+    let (_t, d) = dir("endings");
+    small_dsf(&d.join("a.dsf"));
+    for name in ["a.mp3", "b.Ogg", "a.wav.aiff", "c.DSF"] {
+        let o = run(&d, &os(&["a.dsf", name]));
+        assert_eq!(o.status.code(), Some(2), "{name}: {}", stderr(&o));
+        let e = stderr(&o);
+        assert!(
+            e.contains(&format!("{name:?}")) && e.contains(".wav"),
+            "{e}"
+        );
+        assert!(!d.join(name).exists(), "{name}");
+    }
+    for (args, name) in [
+        (&["a.dsf", "a.wav"][..], "a.wav"),
+        (&["a.dsf", "b.WAVE"], "b.WAVE"),
+        (&["a.dsf", "plain"], "plain"),
+        (&["--format", "wav", "a.dsf", "a.mp3"], "a.mp3"),
+        (&["a.dsf", "a.wav.part"], "a.wav.part"),
+        (&["a.dsf", "a.falc"], "a.falc"),
+    ] {
+        let o = run(&d, &os(args));
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", stderr(&o));
+        assert_eq!(&std::fs::read(d.join(name)).unwrap()[..4], b"RIFF");
+        let odd = matches!(name, "a.wav.part" | "a.falc");
+        assert_eq!(stderr(&o).contains("gets a WAV file"), odd, "{args:?}");
+    }
+}
+
+/// `dsd2pcm --format wav *.dsf` in a folder with two files: the second recording is never the
+/// output, with and without `--format`, in any case of the ending. Up to 0.3.4 `--format`
+/// replaced it and reported success.
+#[test]
+fn a_source_file_name_is_never_the_output() {
+    let (_t, d) = dir("two-sources");
+    for name in ["01.dsf", "02.dsf", "03.DSF", "04.dff", "05.Dff"] {
+        small_dsf(&d.join(name));
+    }
+    let original = std::fs::read(d.join("01.dsf")).unwrap();
+    let options = [
+        &["--format", "wav"][..],
+        &["--format", "flac"],
+        &[],
+        &["-n", "--format", "wav"],
+    ];
+    for opts in options {
+        for name in ["02.dsf", "03.DSF", "04.dff", "05.Dff", "new.dsf"] {
+            let o = run(&d, &os(&[opts, &["01.dsf", name]].concat()));
+            let e = stderr(&o);
+            assert_eq!(o.status.code(), Some(2), "{opts:?} {name}: {e}");
+            assert!(e.contains(&format!("{name:?}")), "{e}");
+            assert!(e.contains("source file"), "{e}");
+        }
+    }
+    for name in ["01.dsf", "02.dsf", "03.DSF", "04.dff", "05.Dff"] {
+        assert_eq!(std::fs::read(d.join(name)).unwrap(), original, "{name}");
+    }
+    assert_eq!(std::fs::read_dir(&d).unwrap().count(), 5);
+}
+
+/// A recording under another name is not replaced either: the first bytes decide.
+#[test]
+fn a_dsd_file_under_another_name_is_not_replaced() {
+    let (_t, d) = dir("renamed-source");
+    small_dsf(&d.join("a.dsf"));
+    small_dsf(&d.join("b.wav"));
+    let original = std::fs::read(d.join("b.wav")).unwrap();
+    for opts in [&[][..], &["--format", "wav"]] {
+        let o = run(&d, &os(&[opts, &["a.dsf", "b.wav"]].concat()));
+        let e = stderr(&o);
+        assert_eq!(o.status.code(), Some(2), "{opts:?}: {e}");
+        assert!(e.contains("\"b.wav\"") && e.contains("DSD file"), "{e}");
+        assert_eq!(std::fs::read(d.join("b.wav")).unwrap(), original);
+    }
+}
+
+/// Every message about a file names it.
+#[test]
+fn file_errors_name_the_file() {
+    let (_t, d) = dir("names");
+    small_dsf(&d.join("a.dsf"));
+    std::fs::write(d.join("bad.dsf"), b"not DSD at all").unwrap();
+    for (args, want) in [
+        (
+            &["missing.dsf", "o.wav"][..],
+            &["cannot open", "missing.dsf"][..],
+        ),
+        (&["bad.dsf", "o.wav"], &["bad.dsf"]),
+        (
+            &["a.dsf", "no-such-folder/o.wav"],
+            &["a.dsf", "no-such-folder"],
+        ),
+        (&["-n", "a.dsf", "a.dsf.wav"], &["a.dsf.wav", "exists"]),
+    ] {
+        std::fs::write(d.join("a.dsf.wav"), b"x").unwrap();
+        let o = run(&d, &os(args));
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", stderr(&o));
+        for w in want {
+            assert!(stderr(&o).contains(w), "{args:?}: {}", stderr(&o));
+        }
+    }
+}
+
+/// Control characters in a file name reach the terminal escaped in every message that names it.
+#[cfg(unix)]
+#[test]
+fn control_characters_in_names_are_escaped() {
+    let (_t, d) = dir("control");
+    let evil = "x\u{1b}[2J\u{7}\r";
+    small_dsf(&d.join("a.dsf"));
+    std::fs::write(d.join(format!("{evil}bad.dsf")), b"not DSD").unwrap();
+    std::fs::write(d.join(format!("{evil}old.wav")), b"x").unwrap();
+    for (inp, out, extra) in [
+        (format!("{evil}missing.dsf"), "o.wav".into(), None),
+        (format!("{evil}bad.dsf"), "o.wav".into(), None),
+        ("a.dsf".into(), format!("{evil}/o.wav"), None),
+        ("a.dsf".into(), format!("{evil}old.wav"), Some("-n")),
+        ("a.dsf".into(), format!("{evil}.mp3"), None),
+        ("a.dsf".into(), format!("{evil}/a.x"), None),
+    ] {
+        let mut a = os(&[inp.as_str(), out.as_str()]);
+        a.extend(extra.map(OsString::from));
+        let o = run(&d, &a);
+        assert!(matches!(o.status.code(), Some(1 | 2)), "{a:?}");
+        let e = stderr(&o);
+        assert!(e.contains("\\u{1b}[2J"), "the name is missing: {e:?}");
+        assert!(e.chars().all(|c| c == '\n' || !c.is_control()), "{e:?}");
+    }
+}
+
 /// File names that are not UTF-8 (Linux file names are bytes) convert; option values that
 /// are not UTF-8 give a usage error, never a panic (exit status 101).
 #[cfg(unix)]
@@ -357,7 +556,8 @@ fn format_bits_and_compression_values_are_checked() {
     for (args, word) in [
         (&["--format", "ogg"][..], "wav or flac"),
         (&["--bits", "16"], "not supported"),
-        (&["--bits", "32"], "24"),
+        (&["--bits", "32"], "24 or 32f"),
+        (&["--bits", "32F"], "24 or 32f"),
         (&["--compression", "5"], "FLAC output only"),
         (
             &["--format", "wav", "--compression", "5"],
@@ -378,6 +578,47 @@ fn format_bits_and_compression_values_are_checked() {
     );
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
     assert_eq!(&std::fs::read(d.join("a.flac")).unwrap()[..4], b"RIFF");
+}
+
+/// `--bits 32f` writes a float WAV; the default and `--bits 24` stay 24-bit.
+#[test]
+fn bits_choose_the_samples_of_a_wav() {
+    let (_t, d) = dir("bits");
+    small_dsf(&d.join("a.dsf"));
+    let mut len = Vec::new();
+    for (args, bits, code) in [
+        (&[][..], 24u16, 1u16),
+        (&["--bits", "24"], 24, 1),
+        (&["--bits", "32f"], 32, 3),
+    ] {
+        let mut a = os(args);
+        a.extend(os(&["a.dsf", "a.wav"]));
+        let o = run(&d, &a);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", stderr(&o));
+        let b = std::fs::read(d.join("a.wav")).unwrap();
+        let at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+        // The bits per sample and the sub-format of `WAVE_FORMAT_EXTENSIBLE`.
+        assert_eq!((at(34), at(44)), (bits, code), "{args:?}");
+        len.push(b.len() - 68);
+    }
+    assert_eq!(len[0], len[1]);
+    assert_eq!(len[0] / 3, len[2] / 4);
+}
+
+#[cfg(feature = "flac-encode")]
+#[test]
+fn float_flac_is_refused() {
+    let (_t, d) = dir("float-flac");
+    small_dsf(&d.join("a.dsf"));
+    for args in [
+        &["--bits", "32f", "a.dsf", "a.flac"][..],
+        &["--bits", "32f", "--format", "flac", "a.dsf", "a.out"],
+    ] {
+        let o = run(&d, &os(args));
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", stderr(&o));
+        assert!(stderr(&o).contains("WAV output only"), "{}", stderr(&o));
+    }
+    assert!(!d.join("a.flac").exists() && !d.join("a.out").exists());
 }
 
 #[cfg(feature = "flac-encode")]

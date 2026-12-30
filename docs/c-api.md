@@ -112,7 +112,8 @@ Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precis
 calling thread only, n: at most n threads, up to 256; values above 1 since 0.2.0; the
 output is the same with any value), `no_clobber` (0: replace an existing output, 1: refuse
 it; since 0.2.0), `salvage` (0: damaged input is refused; 1: salvage mode, see
-[Salvage mode](#salvage-mode); since 0.3.0), `output_format` (`DSD2PCM_OUTPUT_WAV`, 0, the default, or `DSD2PCM_OUTPUT_FLAC`, 1; since 0.3.1) and an optional progress callback:
+[Salvage mode](#salvage-mode); since 0.3.0), `output_format` (`DSD2PCM_OUTPUT_WAV`, 0, the default, or `DSD2PCM_OUTPUT_FLAC`, 1; since 0.3.1), `no_tags` (0: carry DSF tags into FLAC, 1: leave them
+out; since 0.3.4) and an optional progress callback:
 
 ```c
 typedef int (*dsd2pcm_progress_fn)(uint64_t done, uint64_t total, void *user_data);
@@ -125,15 +126,17 @@ the output samples per channel done and in all; a non-zero return stops the conv
 The input, its rate, the options, the output size and the output path are checked before
 anything is written. Refused with `DSD2PCM_E_INVALID_ARGUMENT`: an output that is the input
 file (the same path, a symbolic link to it, or on Unix a hard link), a directory or a path
-ending in a separator, and an existing device, FIFO or socket. An existing output file that
-is not writable, or an output directory that is not, gives `DSD2PCM_E_IO`.
+ending in a separator, an existing device, FIFO or socket, and, after 0.3.4, an existing DSF or
+DFF file, recognised by its first four bytes whatever its name. The name alone is not judged: a
+new file may be called `x.dsf`. An existing output file that is not readable and writable, or an
+output directory that is not writable, gives `DSD2PCM_E_IO`.
 
 The WAV is then written to a new temporary file `.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's
 directory (created exclusively), synced, given the permissions of the file it replaces, and
 renamed over `output_path` only on success; on Unix the directory is then synced too. On
 any error, including a cancel, the temporary file is removed and an existing output file is
 left as it was, so a partial WAV never appears under `output_path`. A symbolic link at
-`output_path` is replaced by the new file, not followed. The owner, ACLs and extended
+`output_path` is replaced by the new file, not followed, unless it points to a DSF or DFF file, which is refused. The owner, ACLs and extended
 attributes of a replaced file are not kept. If the process is killed (SIGKILL, power loss),
 a `.dsd2pcm-XXXXXX.tmp` file may remain; it is safe to delete. The library installs no
 signal handlers.
@@ -247,7 +250,10 @@ Both run without arguments.
 - The ABI version goes up on any incompatible change: a field removed, moved or retyped, a
   changed function signature, a changed meaning of a value.
 - Compatible changes only append: new fields go at the end of a struct, new functions,
-  constants and status codes are added. Zero in a new field means the old behaviour.
+  constants and status codes are added. Zero in a new field means the old behaviour,
+  with one exception: with `no_tags` (0.3.4) zero, FLAC files made from DSF files carry the tags of the
+  input, also for a program built against an older header. The bytes of these files change, their audio
+  does not.
 - `struct_size` makes this work both ways. The library never reads or writes a byte past
   the caller's `struct_size`, and checks everything before reading or writing a field:
   - below the struct's 0.1.0 size, or above 4096: refused (`DSD2PCM_E_INVALID_ARGUMENT`);
@@ -293,6 +299,15 @@ Both run without arguments.
   `DSD2PCM_E_NOT_BUILT` (11) is new; the library returns it only for
   `DSD2PCM_OUTPUT_FLAC` in a build without FLAC output. A caller built against an older header
   never sets `output_format` and gets WAV. The ABI version stays 1.
+- Appended in 0.3.4: `dsd2pcm_file_options.no_tags` (`uint32_t`; 0 carries the tags of a DSF file into a
+  FLAC file, 1 leaves them out) and `reserved2` (ignored), which make the struct 72 bytes on 64-bit
+  targets, 60 on i686 Linux and 64 on other 32-bit targets. A caller built against an older header
+  never sets `no_tags` and gets the tags. The ABI version stays 1.
+- `tests/struct_size.c` checks this from C, under AddressSanitizer and
+  UndefinedBehaviorSanitizer too: a `dsd2pcm_file_options` of the 0.1.0 size (a heap block
+  of exactly that size, and one followed by a set `no_clobber` that must not be read), of
+  the current size, larger with the extra bytes 0 and larger with one of them set, and
+  the same for the other structs.
 
 ## FLAC output
 
@@ -302,6 +317,8 @@ comment `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` (as the `flac` tool writes it), the 
 compression level, and the STREAMINFO total and MD5. The temporary file, the rename into
 place, `no_clobber`, progress and cancellation work as for WAV; FLAC has no 4 GiB limit.
 `flac -d` of the result gives the WAV's sample data exactly.
+Since 0.3.4 the file also has the title, artist, cover and other tags of a DSF file
+([which ones](options.md#tags-in-flac-files)), unless `no_tags` is 1.
 
 The released library writes FLAC from 0.3.3 on. It is a build option, on by default (Rust
 alone, no C code): `--no-default-features` leaves it out. A library built without it, as the
@@ -332,18 +349,18 @@ library). `--features flac` adds `claxon` back. Build it on its own
 (`-p dsd2pcm-capi`): a workspace build (`cargo build --workspace`) turns the feature on for
 it too, through the command-line tool, and its libraries then hold claxon's code.
 
-Each release has the source as an attested archive,
-`dsd2pcm-0.3.3-src.tar.gz` for this version: the tagged commit's whole tree, made with
-`git archive --format=tar --prefix=dsd2pcm-0.3.3/ v0.3.3 | gzip -n -9` (the same command
+From 0.2.0 on, each release has the source as an attested archive,
+`dsd2pcm-0.3.5-src.tar.gz` for this version: the tagged commit's whole tree, made with
+`git archive --format=tar --prefix=dsd2pcm-0.3.5/ v0.3.5 | gzip -n -9` (the same command
 gives the same tar, and with GNU gzip the same bytes). To pin and check it:
 
 <!-- docs-run: skip="needs a GitHub login for gh release download and gh attestation verify, then builds with Rust" -->
 ```sh
-gh release download v0.3.3 -R dsd-toolbox/dsd2pcm-rs -p 'dsd2pcm-0.3.3-src.tar.gz*'
-sha256sum -c dsd2pcm-0.3.3-src.tar.gz.sha256
-gh attestation verify dsd2pcm-0.3.3-src.tar.gz -R dsd-toolbox/dsd2pcm-rs --signer-workflow dsd-toolbox/dsd2pcm-rs/.github/workflows/release.yml --source-ref refs/tags/v0.3.3 --deny-self-hosted-runners
-tar -xzf dsd2pcm-0.3.3-src.tar.gz
-cd dsd2pcm-0.3.3
+gh release download v0.3.5 -R dsd-toolbox/dsd2pcm-rs -p 'dsd2pcm-0.3.5-src.tar.gz*'
+sha256sum -c dsd2pcm-0.3.5-src.tar.gz.sha256
+gh attestation verify dsd2pcm-0.3.5-src.tar.gz -R dsd-toolbox/dsd2pcm-rs --signer-workflow dsd-toolbox/dsd2pcm-rs/.github/workflows/release.yml --source-ref refs/tags/v0.3.5 --deny-self-hosted-runners
+tar -xzf dsd2pcm-0.3.5-src.tar.gz
+cd dsd2pcm-0.3.5
 cargo build --release --locked -p dsd2pcm-capi
 ```
 
@@ -357,7 +374,7 @@ cc -std=c11 -I crates/dsd2pcm-capi/include crates/dsd2pcm-capi/tests/minimal.c t
 ./minimal
 ```
 
-It prints `dsd2pcm 0.3.3: 2352 samples per channel, first byte 0`. To link the shared
+It prints `dsd2pcm 0.3.5: 2352 samples per channel, first byte 0`. To link the shared
 library instead (its SONAME is `libdsd2pcm.so.1`, so it needs that name at run time):
 
 <!-- docs-run: checkout=1 expect="2352 samples per channel, first byte 0" -->
@@ -369,8 +386,8 @@ LD_LIBRARY_PATH=target/release ./minimal
 
 ## Offline source build
 
-Each release also has the C library's own source archive,
-`libdsd2pcm-0.3.3-src.tar.gz` for this version, with a `.sha256` file and a build provenance
+From 0.2.0 on, each release also has the C library's own source archive,
+`libdsd2pcm-0.3.5-src.tar.gz` for this version, with a `.sha256` file and a build provenance
 attestation. It is for building the C library where there is no network and no crates.io
 index, for example inside another project's source distribution. It holds the crates
 `dsd2pcm` and `dsd2pcm-capi` as a workspace of their own: their `src/` (and `build.rs`) as
@@ -399,11 +416,11 @@ To download, check and build a release's archive, with Rust 1.85 or later:
 
 <!-- docs-run: skip="needs a GitHub login for gh release download and gh attestation verify, and a release from 0.2.0 on" -->
 ```sh
-gh release download v0.3.3 -R dsd-toolbox/dsd2pcm-rs -p 'libdsd2pcm-0.3.3-src.tar.gz*'
-sha256sum -c libdsd2pcm-0.3.3-src.tar.gz.sha256
-gh attestation verify libdsd2pcm-0.3.3-src.tar.gz -R dsd-toolbox/dsd2pcm-rs --signer-workflow dsd-toolbox/dsd2pcm-rs/.github/workflows/release.yml --source-ref refs/tags/v0.3.3 --deny-self-hosted-runners
-tar -xzf libdsd2pcm-0.3.3-src.tar.gz
-cd libdsd2pcm-0.3.3
+gh release download v0.3.5 -R dsd-toolbox/dsd2pcm-rs -p 'libdsd2pcm-0.3.5-src.tar.gz*'
+sha256sum -c libdsd2pcm-0.3.5-src.tar.gz.sha256
+gh attestation verify libdsd2pcm-0.3.5-src.tar.gz -R dsd-toolbox/dsd2pcm-rs --signer-workflow dsd-toolbox/dsd2pcm-rs/.github/workflows/release.yml --source-ref refs/tags/v0.3.5 --deny-self-hosted-runners
+tar -xzf libdsd2pcm-0.3.5-src.tar.gz
+cd libdsd2pcm-0.3.5
 cargo build --offline --locked --release -p dsd2pcm-capi
 ```
 
@@ -414,15 +431,15 @@ the example against the static library:
 <!-- docs-run: checkout=1 group=capi-offline image=fedora-net timeout=3600 setup="dnf -y -q --setopt=install_weak_deps=False install gcc git-core tar gzip python3 && .github/scripts/rust-setup.sh 1.100.0 && mkdir -p ~/.local && ln -s ~/.cargo/bin ~/.local/bin && git init -q && git add -A && git -c user.name=docs-run -c user.email=docs-run@localhost commit -q -m checkout" expect="2352 samples per channel, first byte 0" -->
 ```sh
 .github/scripts/make-capi-src.sh dist
-tar -C dist -xzf dist/libdsd2pcm-0.3.3-src.tar.gz
-cd dist/libdsd2pcm-0.3.3
+tar -C dist -xzf dist/libdsd2pcm-0.3.5-src.tar.gz
+cd dist/libdsd2pcm-0.3.5
 mkdir /tmp/empty-cargo-home
 CARGO_HOME=/tmp/empty-cargo-home cargo build --offline --locked --release -p dsd2pcm-capi
 cc -std=c11 -I include examples/minimal.c target/release/libdsd2pcm.a -lpthread -ldl -lm -o minimal
 ./minimal
 ```
 
-It prints `dsd2pcm 0.3.3: 2352 samples per channel, first byte 0`.
+It prints `dsd2pcm 0.3.5: 2352 samples per channel, first byte 0`.
 
 ## Binary releases
 
@@ -435,15 +452,15 @@ there, the release notes say so.
 
 | Archive | Platform |
 |---|---|
-| `libdsd2pcm-0.3.3-x86_64-linux.tar.gz` | Linux x86_64, glibc 2.17 or later |
-| `libdsd2pcm-0.3.3-aarch64-linux.tar.gz` | Linux aarch64, glibc 2.17 or later |
-| `libdsd2pcm-0.3.3-i686-linux.tar.gz` | Linux 32-bit x86, glibc 2.17 or later |
-| `libdsd2pcm-0.3.3-x86_64-linux-musl.tar.gz` | Linux x86_64, musl 1.2.3 or later (Alpine 3.17 or later) |
-| `libdsd2pcm-0.3.3-aarch64-linux-musl.tar.gz` | Linux aarch64, musl 1.2.3 or later |
-| `libdsd2pcm-0.3.3-aarch64-macos.tar.gz` | macOS 11 or later, Apple silicon |
-| `libdsd2pcm-0.3.3-x86_64-macos.tar.gz` | macOS 11 or later, Intel |
-| `libdsd2pcm-0.3.3-x86_64-windows.zip` | Windows x86_64, for MSVC |
-| `libdsd2pcm-0.3.3-x86_64-windows-gnu.zip` | Windows x86_64, for MinGW-w64 gcc (MSYS2 MINGW64, msvcrt) |
+| `libdsd2pcm-0.3.5-x86_64-linux.tar.gz` | Linux x86_64, glibc 2.17 or later |
+| `libdsd2pcm-0.3.5-aarch64-linux.tar.gz` | Linux aarch64, glibc 2.17 or later |
+| `libdsd2pcm-0.3.5-i686-linux.tar.gz` | Linux 32-bit x86, glibc 2.17 or later |
+| `libdsd2pcm-0.3.5-x86_64-linux-musl.tar.gz` | Linux x86_64, musl 1.2.3 or later (Alpine 3.17 or later) |
+| `libdsd2pcm-0.3.5-aarch64-linux-musl.tar.gz` | Linux aarch64, musl 1.2.3 or later |
+| `libdsd2pcm-0.3.5-aarch64-macos.tar.gz` | macOS 11 or later, Apple silicon |
+| `libdsd2pcm-0.3.5-x86_64-macos.tar.gz` | macOS 11 or later, Intel |
+| `libdsd2pcm-0.3.5-x86_64-windows.zip` | Windows x86_64, for MSVC |
+| `libdsd2pcm-0.3.5-x86_64-windows-gnu.zip` | Windows x86_64, for MinGW-w64 gcc (MSYS2 MINGW64, msvcrt) |
 
 An archive holds:
 
@@ -469,23 +486,23 @@ shown):
 <!-- docs-run: skip="needs a GitHub login for gh attestation verify, and the archive downloaded as the text above says" -->
 <!-- docs-lint: ignore placeholder -- pkg-config prints the flags for wherever the archive is unpacked, and '$ORIGIN' is the linker's token for the program's folder, passed on unexpanded -->
 ```sh
-sha256sum -c libdsd2pcm-0.3.3-x86_64-linux.tar.gz.sha256
-gh attestation verify libdsd2pcm-0.3.3-x86_64-linux.tar.gz -R dsd-toolbox/dsd2pcm-rs
-tar -xzf libdsd2pcm-0.3.3-x86_64-linux.tar.gz
-export PKG_CONFIG_PATH=libdsd2pcm-0.3.3-x86_64-linux/lib/pkgconfig
-cc libdsd2pcm-0.3.3-x86_64-linux/examples/minimal.c $(pkg-config --cflags --libs dsd2pcm) -Wl,-rpath,'$ORIGIN/libdsd2pcm-0.3.3-x86_64-linux/lib' -o minimal
+sha256sum -c libdsd2pcm-0.3.5-x86_64-linux.tar.gz.sha256
+gh attestation verify libdsd2pcm-0.3.5-x86_64-linux.tar.gz -R dsd-toolbox/dsd2pcm-rs
+tar -xzf libdsd2pcm-0.3.5-x86_64-linux.tar.gz
+export PKG_CONFIG_PATH=libdsd2pcm-0.3.5-x86_64-linux/lib/pkgconfig
+cc libdsd2pcm-0.3.5-x86_64-linux/examples/minimal.c $(pkg-config --cflags --libs dsd2pcm) -Wl,-rpath,'$ORIGIN/libdsd2pcm-0.3.5-x86_64-linux/lib' -o minimal
 ./minimal
 ```
 
 The musl archives work the same way on Alpine (`apk add gcc musl-dev pkgconf`). On macOS
 the same with the `aarch64-macos` or `x86_64-macos` archive, `shasum -a 256 -c` in place of
-`sha256sum -c`, and `-Wl,-rpath,@executable_path/libdsd2pcm-0.3.3-aarch64-macos/lib`.
+`sha256sum -c`, and `-Wl,-rpath,@executable_path/libdsd2pcm-0.3.5-aarch64-macos/lib`.
 Static linking instead (Linux):
 
 <!-- docs-run: skip="continues the block above, in the unpacked archive" -->
 <!-- docs-lint: ignore placeholder -- pkg-config prints the flags and the static library's system libraries for this platform -->
 ```sh
-cc libdsd2pcm-0.3.3-x86_64-linux/examples/minimal.c $(pkg-config --cflags dsd2pcm) libdsd2pcm-0.3.3-x86_64-linux/lib/libdsd2pcm.a $(pkg-config --libs-only-l --static dsd2pcm | sed 's/-ldsd2pcm//') -o minimal
+cc libdsd2pcm-0.3.5-x86_64-linux/examples/minimal.c $(pkg-config --cflags dsd2pcm) libdsd2pcm-0.3.5-x86_64-linux/lib/libdsd2pcm.a $(pkg-config --libs-only-l --static dsd2pcm | sed 's/-ldsd2pcm//') -o minimal
 ```
 
 To install system-wide, copy `include/` and `lib/` under a prefix such as `/usr/local`; the
@@ -501,14 +518,14 @@ minimal.exe
 
 With MinGW-w64, in an MSYS2 MINGW64 shell (`pacman -S mingw-w64-x86_64-gcc
 mingw-w64-x86_64-pkgconf`), in the folder holding the unpacked
-`libdsd2pcm-0.3.3-x86_64-windows-gnu` folder:
+`libdsd2pcm-0.3.5-x86_64-windows-gnu` folder:
 
 <!-- docs-run: skip="Windows, in an MSYS2 MINGW64 shell" -->
 <!-- docs-lint: ignore placeholder -- pkg-config prints the flags for wherever the archive is unpacked -->
 ```sh
-export PKG_CONFIG_PATH=libdsd2pcm-0.3.3-x86_64-windows-gnu/lib/pkgconfig
-gcc libdsd2pcm-0.3.3-x86_64-windows-gnu/examples/minimal.c $(pkg-config --cflags --libs dsd2pcm) -o minimal.exe
-cp libdsd2pcm-0.3.3-x86_64-windows-gnu/bin/dsd2pcm.dll .
+export PKG_CONFIG_PATH=libdsd2pcm-0.3.5-x86_64-windows-gnu/lib/pkgconfig
+gcc libdsd2pcm-0.3.5-x86_64-windows-gnu/examples/minimal.c $(pkg-config --cflags --libs dsd2pcm) -o minimal.exe
+cp libdsd2pcm-0.3.5-x86_64-windows-gnu/bin/dsd2pcm.dll .
 ./minimal.exe
 ```
 
@@ -533,7 +550,7 @@ module, a plug-in) without exporting them, and without clashing with another Rus
 in the same process, hide its symbols:
 
 - GNU ld and lld: `-Wl,--exclude-libs,libdsd2pcm.a`, for example
-  `cc -shared -fPIC -o myext.so myext.c libdsd2pcm-0.3.3-x86_64-linux/lib/libdsd2pcm.a -Wl,--exclude-libs,libdsd2pcm.a -lpthread -ldl -lm`
+  `cc -shared -fPIC -o myext.so myext.c libdsd2pcm-0.3.5-x86_64-linux/lib/libdsd2pcm.a -Wl,--exclude-libs,libdsd2pcm.a -lpthread -ldl -lm`
   (or a version script that lists your own exports);
 - MinGW-w64: `-static-libgcc -Wl,--exclude-libs,ALL`: without `-static-libgcc` your DLL
   needs `libgcc_s_seh-1.dll`, and `ALL` keeps both libdsd2pcm's and the static libgcc's

@@ -483,7 +483,7 @@ jobs:
     outputs:
       measured: ${{ steps.compare.outputs.measured }}
     env:
-      AUDIOPROOF_COMMIT: 9a7e011334e3efca22c4ad223bcd0552970d01ff   # v0.2.0
+      AUDIOPROOF_COMMIT: fd42228816264bc35f65a458556aaa401154e29b   # v0.2.1
     steps:
       - uses: actions/checkout@v4
         with:

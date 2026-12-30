@@ -1,4 +1,5 @@
-//! ID3v2 tags: a reader for versions 2.2, 2.3 and 2.4 and a minimal v2.4 writer.
+//! ID3v2 tags: a reader of the text and the pictures of versions 2.2, 2.3 and 2.4, and a
+//! minimal v2.4 writer.
 //!
 //! Written from "ID3 tag version 2.4.0 - Main Structure", "- Native Frames" and the 2.3.0
 //! and 2.2 informal standards (id3.org). The reader is for untrusted input: every length
@@ -27,6 +28,37 @@ pub struct Frame {
     pub text: Vec<String>,
 }
 
+/// Most pictures [`read_pictures`] returns.
+pub const MAX_PICTURES: usize = 64;
+
+/// An attached picture (`APIC`, in v2.2 `PIC`) read from a tag.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Picture {
+    /// The kind of picture, 0 to 20 by the list that ID3v2 and FLAC share: 3 is the front
+    /// cover, 4 the back cover, 0 any other.
+    pub kind: u8,
+    /// The media type, such as `image/jpeg`: the tag's own, or by the first bytes of the
+    /// data where the tag has none that is usable (v2.2 has three letters there).
+    pub mime: String,
+    /// The description, often empty.
+    pub description: String,
+    /// The image file, byte for byte.
+    pub data: Vec<u8>,
+}
+
+impl Picture {
+    /// A picture from its parts, for a writer.
+    pub fn new(kind: u8, mime: &str, description: &str, data: Vec<u8>) -> Picture {
+        Picture {
+            kind,
+            mime: mime.into(),
+            description: description.into(),
+            data,
+        }
+    }
+}
+
 fn v22_id(id: &[u8]) -> Option<&'static str> {
     Some(match id {
         b"TT1" => "TIT1",
@@ -46,6 +78,33 @@ fn v22_id(id: &[u8]) -> Option<&'static str> {
         b"TPB" => "TPUB",
         b"TXX" => "TXXX",
         b"COM" => "COMM",
+        b"TP4" => "TPE4",
+        b"TBP" => "TBPM",
+        b"TCR" => "TCOP",
+        b"TEN" => "TENC",
+        b"TFT" => "TFLT",
+        b"TIM" => "TIME",
+        b"TKE" => "TKEY",
+        b"TLA" => "TLAN",
+        b"TLE" => "TLEN",
+        b"TMT" => "TMED",
+        b"TDY" => "TDLY",
+        b"TOA" => "TOPE",
+        b"TOF" => "TOFN",
+        b"TOL" => "TOLY",
+        b"TOR" => "TORY",
+        b"TOT" => "TOAL",
+        b"TRC" => "TSRC",
+        b"TRD" => "TRDA",
+        b"TSI" => "TSIZ",
+        b"TSS" => "TSSE",
+        b"TCP" => "TCMP",
+        b"TST" => "TSOT",
+        b"TSP" => "TSOP",
+        b"TSA" => "TSOA",
+        b"TS2" => "TSO2",
+        b"TSC" => "TSOC",
+        b"ULT" => "USLT",
         _ => return None,
     })
 }
@@ -160,7 +219,7 @@ fn decode_frame(id: &str, body: &[u8]) -> Option<Frame> {
                 text: t,
             })
         }
-        "COMM" => {
+        "COMM" | "USLT" => {
             let rest = rest.get(3..)?; // language
             let (d, used) = take_string(enc, rest);
             let (t, _) = take_string(enc, &rest[used..]);
@@ -180,21 +239,105 @@ fn decode_frame(id: &str, body: &[u8]) -> Option<Frame> {
     }
 }
 
+/// The media type of a picture: what the tag says when that is one, else by the data.
+fn picture_mime(said: &str, data: &[u8]) -> String {
+    let said = said.trim().to_ascii_lowercase();
+    let known = match said.as_str() {
+        "image/jpg" | "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        _ => None,
+    };
+    let by_data = || match data {
+        [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
+        [0x89, b'P', b'N', b'G', ..] => "image/png",
+        [b'G', b'I', b'F', b'8', ..] => "image/gif",
+        [b'B', b'M', ..] => "image/bmp",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
+        _ => "application/octet-stream",
+    };
+    match known {
+        Some(m) => m.into(),
+        None if said.len() > "image/".len()
+            && said.contains('/')
+            && said.bytes().all(|b| (0x21..=0x7E).contains(&b)) =>
+        {
+            said
+        }
+        None => by_data().into(),
+    }
+}
+
+fn decode_picture(id: &str, body: &[u8]) -> Option<Picture> {
+    let (&enc, rest) = body.split_first()?;
+    if enc > 3 {
+        return None;
+    }
+    let (mime, rest) = if id == "PIC" {
+        (take_string(0, rest.get(..3)?).0, &rest[3..])
+    } else {
+        let (m, used) = take_string(0, rest);
+        (m, &rest[used..])
+    };
+    let (&kind, rest) = rest.split_first()?;
+    let (description, used) = take_string(enc, rest);
+    let data = &rest[used..];
+    // "-->" says that the data is an address, not a picture.
+    if data.is_empty() || mime.trim() == "-->" {
+        return None;
+    }
+    Some(Picture {
+        kind: if kind <= 20 { kind } else { 0 },
+        mime: picture_mime(&mime, data),
+        description,
+        data: data.to_vec(),
+    })
+}
+
+/// The pictures of the ID3v2 tag in `tag`, which starts with its 10-byte header, in the order
+/// of the tag, at most [`MAX_PICTURES`]. What cannot be read is skipped, as in [`read_frames`];
+/// a link in place of a picture is skipped too.
+pub fn read_pictures(tag: &[u8]) -> Vec<Picture> {
+    let mut out = Vec::new();
+    walk(tag, &mut |id, data| {
+        if matches!(id, "APIC" | "PIC") {
+            out.extend(decode_picture(id, data));
+        }
+        out.len() < MAX_PICTURES
+    });
+    out
+}
+
 /// The text frames (`T***`, `TXXX`, `COMM`) of the ID3v2 tag in `tag`, which starts with its
 /// 10-byte header. Other frames, frames that are compressed or encrypted, and frames that
 /// do not fit are skipped; a slice that is not a tag, or is cut short, gives what could be
 /// read (nothing for a bad header). At most [`MAX_FRAMES`] frames are returned.
 pub fn read_frames(tag: &[u8]) -> Vec<Frame> {
+    let mut out = read_frames_and_lyrics(tag);
+    out.retain(|f| f.id != "USLT");
+    out
+}
+
+/// [`read_frames`] with the lyrics (`USLT`, laid out like `COMM`).
+pub(crate) fn read_frames_and_lyrics(tag: &[u8]) -> Vec<Frame> {
     let mut out = Vec::new();
-    let Some(h) = tag.get(..10) else { return out };
+    walk(tag, &mut |id, data| {
+        out.extend(decode_frame(id, data));
+        out.len() < MAX_FRAMES
+    });
+    out
+}
+
+/// Calls `f` with the ID and the body of each frame that can be read, until it returns false.
+fn walk(tag: &[u8], f: &mut dyn FnMut(&str, &[u8]) -> bool) {
+    let Some(h) = tag.get(..10) else { return };
     let header: [u8; 10] = h.try_into().unwrap_or([0; 10]);
     let Some(total) = tag_len(&header) else {
-        return out;
+        return;
     };
     let version = header[3];
     let flags = header[5];
     if !(2..=4).contains(&version) {
-        return out;
+        return;
     }
     let footer = if version == 4 && flags & 0x10 != 0 {
         10
@@ -209,27 +352,27 @@ pub fn read_frames(tag: &[u8]) -> Vec<Frame> {
     let mut at = 0usize;
     if version >= 3 && flags & 0x40 != 0 {
         // Extended header: its size is synchsafe in 2.4, plain in 2.3 (not counting itself).
-        let Some(sz) = body.get(..4) else { return out };
+        let Some(sz) = body.get(..4) else { return };
         let n = if version == 4 {
             match synchsafe_in(sz) {
                 Some(n) => n,
-                None => return out,
+                None => return,
             }
         } else {
             // Done in u64 so a size near 2^32 cannot wrap on 32-bit targets.
             let n = 4 + u64::from(u32::from_be_bytes([sz[0], sz[1], sz[2], sz[3]]));
             match usize::try_from(n) {
                 Ok(n) => n,
-                Err(_) => return out,
+                Err(_) => return,
             }
         };
         if n > body.len() {
-            return out;
+            return;
         }
         at = n;
     }
     let (idlen, hdr) = if version == 2 { (3, 6) } else { (4, 10) };
-    while out.len() < MAX_FRAMES && at.checked_add(hdr).is_some_and(|e| e <= body.len()) {
+    while at.checked_add(hdr).is_some_and(|e| e <= body.len()) {
         let idb = &body[at..at + idlen];
         if idb[0] == 0 {
             break; // padding
@@ -289,11 +432,10 @@ pub fn read_frames(tag: &[u8]) -> Vec<Frame> {
             owned = unsync(data);
             data = &owned;
         }
-        if let Some(f) = decode_frame(&id, data) {
-            out.push(f);
+        if !f(&id, data) {
+            return;
         }
     }
-    out
 }
 
 /// The frame for a common key (case-insensitive), or `None` for a TXXX frame.

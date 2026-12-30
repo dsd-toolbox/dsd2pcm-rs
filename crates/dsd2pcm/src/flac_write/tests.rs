@@ -246,33 +246,42 @@ fn bad_arguments_are_errors_and_write_nothing() {
     assert!(w.write_i32(&[8_388_608, 0]).is_err());
 }
 
-/// A sink that fails after some bytes: the error comes back as `Io`, with no panic.
+/// A sink that fails after `left` bytes, or at the first seek back when `no_seek_back` is set.
+struct Flaky {
+    inner: Cursor<Vec<u8>>,
+    left: usize,
+    no_seek_back: bool,
+}
+
+impl Write for Flaky {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        if self.left < b.len() {
+            return Err(std::io::Error::other("disk full"));
+        }
+        self.left -= b.len();
+        self.inner.write(b)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl Seek for Flaky {
+    fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> {
+        if self.no_seek_back && matches!(p, std::io::SeekFrom::Start(_)) {
+            return Err(std::io::Error::other("cannot seek"));
+        }
+        self.inner.seek(p)
+    }
+}
+
+/// The error comes back as `Io`, with no panic.
 #[test]
 fn a_failing_sink_is_an_io_error() {
-    struct Flaky {
-        inner: Cursor<Vec<u8>>,
-        left: usize,
-    }
-    impl Write for Flaky {
-        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-            if self.left < b.len() {
-                return Err(std::io::Error::other("disk full"));
-            }
-            self.left -= b.len();
-            self.inner.write(b)
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            self.inner.flush()
-        }
-    }
-    impl Seek for Flaky {
-        fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> {
-            self.inner.seek(p)
-        }
-    }
     let sink = Flaky {
         inner: Cursor::new(Vec::new()),
         left: 6_000,
+        no_seek_back: false,
     };
     let s = samples(24, 2, 50_000);
     let mut w = FlacWriter::new(sink, FlacBits::B24, 2, 44_100).unwrap();
@@ -284,6 +293,7 @@ fn a_failing_sink_is_an_io_error() {
     let sink = Flaky {
         inner: Cursor::new(Vec::new()),
         left: 10,
+        no_seek_back: false,
     };
     assert!(matches!(
         FlacWriter::new(sink, FlacBits::B24, 2, 44_100),
@@ -482,4 +492,116 @@ fn the_output_need_not_start_at_zero() {
 fn verify_mode_finds_a_planted_fault() {
     let s = samples(24, 2, 9_000);
     assert!(enc::planted_fault_is_found(&s));
+}
+
+/// After a failure the stream is broken for good: later writes and `finish` fail as well, even
+/// when the output has room again, so a file with a hole is never reported as finished.
+#[test]
+fn a_failed_writer_stays_failed() {
+    let s = samples(24, 2, 50_000);
+    let sink = Flaky {
+        inner: Cursor::new(Vec::new()),
+        left: 6_000,
+        no_seek_back: false,
+    };
+    let mut w = FlacWriter::new(sink, FlacBits::B24, 2, 44_100).unwrap();
+    assert!(matches!(w.write_i32(&s), Err(Error::Io(_))));
+    assert_eq!(w.frames(), 0, "a failed write is not counted");
+    w.enc.writer_mut().left = usize::MAX;
+    assert!(matches!(w.write_i32(&[1, 2]), Err(Error::Io(_))));
+    assert!(matches!(w.write_s24le(&[0; 6]), Err(Error::Io(_))));
+    for _ in 0..2 {
+        assert!(matches!(w.finish(), Err(Error::Io(_))));
+    }
+}
+
+/// The header cannot be patched: `finish` fails, and a second call does not hide that.
+#[test]
+fn a_header_that_cannot_be_patched_is_an_error() {
+    let sink = Flaky {
+        inner: Cursor::new(Vec::new()),
+        left: usize::MAX,
+        no_seek_back: true,
+    };
+    let mut w = FlacWriter::new(sink, FlacBits::B24, 2, 44_100).unwrap();
+    w.write_i32(&samples(24, 2, 5_000)).unwrap();
+    for _ in 0..2 {
+        assert!(matches!(w.finish(), Err(Error::Io(_))));
+    }
+}
+
+/// The metadata after STREAMINFO is one comment block, the last one: the vendor string, the
+/// channel mask, then the tags in the order given. The first frame follows it.
+#[test]
+fn the_comment_block_holds_mask_and_tags_in_order() {
+    let o = FlacOptions {
+        mask: Some(0x0F),
+        tags: vec![
+            ("TITLE".into(), "Gr\u{fc}n = 1".into()),
+            ("ARTIST".into(), "B".into()),
+            ("ARTIST".into(), String::new()),
+        ],
+        ..FlacOptions::default()
+    };
+    let f = encode(FlacBits::B24, 4, 88_200, &samples(24, 4, 100), &o);
+    assert_eq!(f[4..8], [0, 0, 0, 34], "STREAMINFO, not the last block");
+    assert_eq!(f[42], 0x84, "comments, the last block");
+    let len = u32::from_be_bytes([0, f[43], f[44], f[45]]) as usize;
+    let (mut body, frames) = f[46..].split_at(len);
+    // Takes one length-prefixed text off the front.
+    let text = |n: &mut &[u8]| {
+        let (len, rest) = n.split_at(4);
+        let (a, b) = rest.split_at(u32::from_le_bytes(len.try_into().unwrap()) as usize);
+        *n = b;
+        String::from_utf8(a.to_vec()).unwrap()
+    };
+    // The vendor string names the version that the manifest pins.
+    let vendor = text(&mut body);
+    let version = vendor.strip_prefix("rusty_flac ").unwrap();
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let manifest = std::fs::read_to_string(manifest).unwrap();
+    assert!(
+        [
+            format!("rusty_flac = {{ version = \"={version}\""),
+            // As `cargo package` writes it.
+            format!("[dependencies.rusty_flac]\nversion = \"={version}\""),
+        ]
+        .iter()
+        .any(|pin| manifest.replace("\r\n", "\n").contains(pin)),
+        "the manifest does not pin {vendor}"
+    );
+    let (count, rest) = body.split_at(4);
+    assert_eq!(count, 4u32.to_le_bytes());
+    body = rest;
+    for want in [
+        "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x000f",
+        "TITLE=Gr\u{fc}n = 1",
+        "ARTIST=B",
+        "ARTIST=",
+    ] {
+        assert_eq!(text(&mut body), want);
+    }
+    assert!(body.is_empty());
+    assert_eq!(frames[..2], [0xFF, 0xF8], "a frame of fixed block size");
+}
+
+/// The documented three steps of the compression level (docs/options.md): 0 to 2, 3 to 5 and
+/// 6 to 8 each give the same file, and the highest gives the smallest.
+#[test]
+fn the_compression_levels_have_three_steps() {
+    let s = samples(24, 2, 20_000);
+    let files: Vec<Vec<u8>> = (0..=8)
+        .map(|compression| {
+            let o = FlacOptions {
+                compression,
+                ..FlacOptions::default()
+            };
+            encode(FlacBits::B24, 2, 88_200, &s, &o)
+        })
+        .collect();
+    for (level, f) in files.iter().enumerate() {
+        assert!(*f == files[level / 3 * 3], "level {level}");
+    }
+    assert!(files[8].len() < files[0].len());
+    assert!(files[8].len() <= files[3].len());
 }

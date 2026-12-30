@@ -11,6 +11,7 @@ crates/dsd2pcm-capi/build.rs      # runs at build time
 # Release artefacts users install (publishing and signature check)
 .github/scripts/check-macos-signature.sh # checks the Apple signature
 .github/scripts/publish-crates.sh # publishes to crates.io
+.github/scripts/tested-before-release.sh # reads job logs in the release run
 # Promises to users
 SECURITY.md                       # supported versions, scope, reporting
 .github/workflows/release.yml     # builds, signs, notarises, attests and publishes (holds Apple signing secrets)

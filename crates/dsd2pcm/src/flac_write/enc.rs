@@ -1,5 +1,5 @@
 //! The native FLAC stream around the frames of `rusty_flac`: the stream header with
-//! STREAMINFO and the Vorbis comments, the frames as they are encoded, and at the end the
+//! STREAMINFO, the Vorbis comments and the pictures, the frames as they are encoded, and at the end the
 //! final STREAMINFO written over the first one.
 
 use rusty_flac::{EncodeError, EncodedFrame, FrameDecoder, StreamInfo};
@@ -40,6 +40,8 @@ pub(super) struct Config<'a> {
     pub verify: bool,
     /// `KEY=value` entries, in order.
     pub comments: &'a [Vec<u8>],
+    /// The bodies of the PICTURE blocks, in order.
+    pub pictures: &'a [Vec<u8>],
 }
 
 /// Verify mode: the samples given and not yet compared, one queue for each channel.
@@ -119,10 +121,14 @@ impl<W: Write + Seek> Encoder<W> {
         head.extend_from_slice(b"fLaC");
         head.extend_from_slice(&block_header(0, false, 34));
         head.extend_from_slice(&info.to_bytes());
-        head.extend_from_slice(&block_header(4, true, comment.len()));
+        head.extend_from_slice(&block_header(4, cfg.pictures.is_empty(), comment.len()));
         head.extend_from_slice(&comment);
         let start = w.stream_position()?;
         w.write_all(&head)?;
+        for (i, p) in cfg.pictures.iter().enumerate() {
+            w.write_all(&block_header(6, i + 1 == cfg.pictures.len(), p.len()))?;
+            w.write_all(p)?;
+        }
         let ch = cfg.channels as usize;
         let verify = if cfg.verify {
             Some(Verify {
@@ -204,6 +210,7 @@ pub(super) fn planted_fault_is_found(stereo: &[i32]) -> bool {
         compression: 8,
         verify: true,
         comments: &[],
+        pictures: &[],
     };
     let mut e = Encoder::new(io::Cursor::new(Vec::new()), &cfg).unwrap();
     e.process(&stereo[..200]).unwrap();

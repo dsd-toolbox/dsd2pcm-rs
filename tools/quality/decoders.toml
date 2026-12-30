@@ -84,6 +84,32 @@ settings = [
   { name = "352k8-wide", rate = 352800, cutoff = "wide", gain = "0" },
 ]
 
+[decoder.dsd2pcm-word24]
+desc = "dsd2pcm --filter precise --bits 24: 24-bit integers, every DSD rate, 40 kHz filter"
+command = ["{tool:dsd2pcm}", "{input}", "{output}", "--rate", "{rate}", "--bits", "24"]
+input = "dsf"
+output = "wav"
+dsd_rates = [64, 128, 256]
+signals = ["quiet_sine1k"]
+settings = [
+  { name = "88k2", rate = 88200 },
+  { name = "176k4", rate = 176400 },
+  { name = "352k8", rate = 352800 },
+]
+
+[decoder.dsd2pcm-word32f]
+desc = "dsd2pcm --filter precise --bits 32f: 32-bit float, every DSD rate, 40 kHz filter"
+command = ["{tool:dsd2pcm}", "{input}", "{output}", "--rate", "{rate}", "--bits", "32f"]
+input = "dsf"
+output = "wav"
+dsd_rates = [64, 128, 256]
+signals = ["quiet_sine1k"]
+settings = [
+  { name = "88k2", rate = 88200 },
+  { name = "176k4", rate = 176400 },
+  { name = "352k8", rate = 352800 },
+]
+
 [decoder.ffmpeg]
 desc = "ffmpeg's DSD decoder (352.8 kHz, 32-bit float; 176.4 kHz through its default resampler)"
 command = ["{tool:ffmpeg}", "-v", "error", "-y", "-i", "{input}", "-ar", "{rate}", "-c:a", "pcm_f32le", "{output}"]

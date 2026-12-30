@@ -81,7 +81,46 @@ Also measured then, at every rate and cutoff:
 - The output is rounded to 24 bits, not dithered. The rounding noise is -153 dBFS from
   20 Hz to 20 kHz at 176.4 kHz.
 
-Not measured: the whole filter for DSD128 and DSD256 input.
+Not measured: the whole filter for DSD128 and DSD256 input (below is the SINAD comparison
+against 32-bit float only).
+
+### 24 bits against 32-bit float
+
+`--bits 32f` writes the filter's samples without the 24-bit rounding. The same 1 kHz tone at
+0 dB SACD from the 8th-order modulator, at three DSD rates, converted with the precise filter
+(40 kHz) both ways:
+
+| Source | Output (kHz) | SINAD of the source (dB) | SINAD, 24 bits (dB) | SINAD, 32-bit float (dB) | Noise and distortion, 24 bits (dBFS) | Noise and distortion, 32-bit float (dBFS) |
+|---|---:|---:|---:|---:|---:|---:|
+| DSD64 | 88.2 | 146.9 | 141.8 | 146.0 | -147.8 | -152.0 |
+| DSD64 | 176.4 | 146.9 | 143.6 | 146.4 | -149.6 | -152.4 |
+| DSD64 | 352.8 | 146.9 | 144.9 | 146.5 | -150.9 | -152.5 |
+| DSD128 | 88.2 | 165.5 | 143.4 | 153.2 | -149.4 | -159.2 |
+| DSD128 | 176.4 | 165.5 | 146.4 | 155.2 | -152.4 | -161.3 |
+| DSD128 | 352.8 | 165.5 | 148.9 | 156.1 | -154.9 | -162.1 |
+| DSD256 | 88.2 | 168.0 | 143.4 | 153.1 | -149.4 | -159.1 |
+| DSD256 | 176.4 | 168.0 | 146.3 | 154.9 | -152.3 | -160.9 |
+| DSD256 | 352.8 | 168.0 | 148.7 | 155.8 | -154.8 | -161.8 |
+
+At DSD64 the float output comes within 0.4 to 0.9 dB of the source itself. At DSD128 and
+DSD256 the source is quieter than any output here, and the float output gains 7 to 10 dB. The
+24-bit output itself has not changed.
+
+Measured on 2026-12-26 with dsd2pcm at commit `b9abf83`, the signal `quiet_sine1k`, the
+decoders `dsd2pcm-word24` and `dsd2pcm-word32f` of `tools/quality`, and `analyse.py` (20 Hz
+to 20 kHz), Python 3.14.10, NumPy 2.5.5, SciPy 1.18.1. The modulator's loop ran as a C
+transcription of `modulator.py` for speed; its DSD64 file matches the SHA-256 recorded for
+the Python one.
+
+CPU time on one core (`--single-thread`, reading and writing the file included; 300 s of
+DSD64 stereo, user and system time, median of 7 interleaved runs, on an AMD Ryzen 9 5950X
+shared with other jobs; compare within a row only):
+
+| Output (kHz) | 24 bits, before the option | 24 bits | 32-bit float |
+|---|---:|---:|---:|
+| 88.2 | 0.616 % of real time | 0.604 % | 0.625 % |
+| 176.4 | 0.721 % | 0.734 % | 0.752 % |
+| 352.8 | 0.921 % | 0.907 % | 0.948 % |
 
 ### The three filters side by side
 
@@ -135,10 +174,11 @@ takes two to three times the processor time for a whole conversion. Against the 
 | When | What |
 |---|---|
 | Every pull request | Formatting and lints. The tests at every SIMD level and on 32-bit x86. The C interface under sanitizers. The oldest supported Rust (1.83 for the library, 1.85 for the tool and the C library). The documentation checks, with this repository's README quick start. Licences and advisories of the dependencies. A short Miri run and ten seconds of fuzzing for each target also run; their result is reported and does not block the merge |
-| Every night, on GitHub's machines | The tests on Linux x86_64 and aarch64, macOS and Windows. Miri and ThreadSanitizer. Fuzzing (ClusterFuzzLite). CodeQL |
+| Every push to `main` (GitHub) | `lint`, `private-names`, and the Windows tests |
+| Every night, on GitHub's machines | The tests on Linux x86_64 and aarch64, macOS (`macos.yml`, Apple silicon) and Windows. Miri and ThreadSanitizer. Fuzzing (ClusterFuzzLite). CodeQL |
 | Every week | A longer fuzzing run |
 | Every release candidate | The checks under [Checked for every release](#checked-for-every-release). The tests also run on an ARM board; a failure there is reported and does not stop the release |
-| Every release | Each release file is built on its own system and the tests run there: Linux x86_64, aarch64 and 32-bit x86 with glibc, x86_64 and aarch64 with musl, macOS on Apple silicon and Intel, Windows (Server 2025) with MSVC and with MinGW-w64. The macOS files are checked for signature and notarisation on a fresh machine, and the build fails when a macOS file needs a system newer than macOS 11.0 |
+| Every release | Each release file is built on its own system and the tests run there: Linux x86_64, aarch64 and 32-bit x86 with glibc, x86_64 and aarch64 with musl, macOS on Apple silicon and Intel, Windows (Server 2025) with MSVC and with MinGW-w64. Since 0.3.4 the macOS files follow after the others (usually within hours) and nothing waits for them; they are checked for signature, notarisation and macOS 11.0 compatibility on a fresh machine before being added. Release notes begin with the version's `CHANGELOG.md` section |
 
 Not tested by any job: Windows 10 and Windows 11 desktop systems, macOS versions before 15,
 and real recordings (the test signals are synthetic; tests on real files are run by hand).

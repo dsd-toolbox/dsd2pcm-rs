@@ -2,7 +2,7 @@
 # still builds every crate's library and binaries: what a user of the crates compiles. Not the
 # tests: a dev-dependency (scarletbook-pcm, edition 2024) needs Rust 1.85, so the last step
 # builds them with 1.85. The C library's source archive (.github/scripts/make-capi-src.sh)
-# also builds offline with it: its README promises that Rust.
+# also builds offline with 1.85: its README promises that Rust.
 name: msrv
 
 on:
@@ -57,12 +57,6 @@ jobs:
       # The command-line tool (clap) and the C library (FLAC output) declare rust-version 1.85: the 1.85 step below builds them.
       - run: cargo check -p dsd2pcm --locked
       - run: cargo build -p dsd2pcm --locked --release
-      # In a container, without unshare -rn: offline by --offline and an empty CARGO_HOME. The
-      # ci.yml job capi-src also takes the network away.
-      - name: The C library's source archive builds offline (.github/scripts/check-capi-src.sh)
-        run: |
-          .github/scripts/make-capi-src.sh "$RUNNER_TEMP/dist"
-          .github/scripts/check-capi-src.sh "$RUNNER_TEMP"/dist/libdsd2pcm-*-src.tar.gz
       # The tests need a newer Rust than the crates: the test-only dependency
       # scarletbook-pcm 0.7.0 declares edition 2024 and rust-version 1.85. Build them with
       # that version, so a dependency update that raises it is noticed (docs/development.md).
@@ -71,6 +65,14 @@ jobs:
           rustup toolchain install 1.85.0 --profile minimal
           cargo +1.85.0 build --workspace --locked --release
           cargo +1.85.0 test --workspace --locked --no-run
+      # In a container, without unshare -rn: offline by --offline and an empty CARGO_HOME. The
+      # ci.yml job capi-src also takes the network away.
+      - name: The C library's source archive builds offline (.github/scripts/check-capi-src.sh)
+        env:
+          RUSTUP_TOOLCHAIN: 1.85.0  # the C library's minimum (rust-version in its Cargo.toml), installed above
+        run: |
+          .github/scripts/make-capi-src.sh "$RUNNER_TEMP/dist"
+          .github/scripts/check-capi-src.sh "$RUNNER_TEMP"/dist/libdsd2pcm-*-src.tar.gz
 
   # The default features are the msrv job and the test jobs in ci.yml. These four jobs are
   # the other combinations: the minimum Rust still checks and release-builds with the

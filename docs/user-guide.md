@@ -31,10 +31,10 @@ part is all a listener needs. Every option is listed in [options](options.md).
    every DSF file in the current folder; the new files appear beside the old ones, and an
    existing output file is overwritten. On Linux and macOS:
 
-   <!-- docs-run: skip="needs a folder of DSF files; run by hand with the 0.3.3 build on a folder with spaces in the names" -->
+   <!-- docs-run: skip="needs a folder of DSF files; run with care, an existing output file is overwritten" -->
    <!-- docs-lint: ignore placeholder -- the loop variable stands for each file name in turn; nothing to type in its place -->
    ```sh
-   for f in *.dsf; do dsd2pcm "$f" "${f%.dsf}.flac"; done
+   for f in *.dsf; do dsd2pcm -- "$f" "${f%.dsf}.flac"; done
    ```
 
    On Windows, in PowerShell (not run by us):
@@ -49,9 +49,11 @@ part is all a listener needs. Every option is listed in [options](options.md).
 
 What to know:
 
-- **FLAC or WAV.** Both hold the same samples, 24-bit. A FLAC file is smaller.
-- **Tags are not copied.** FLAC and WAV files carry no title, artist or cover yet; the DSF
-  file has them. The new files have the names of the old ones. Tag them with your tag editor.
+- **FLAC or WAV.** Both hold the same 24-bit samples. A FLAC file is smaller. Add
+  `--bits 32f` for a [32-bit float](#32-bit-float) WAV file.
+- **Tags are copied from DSF to FLAC.** Since 0.3.4, a FLAC file made from a DSF file carries
+  its title, artist, cover and other tags ([which ones](options.md#tags-in-flac-files)),
+  unless you pass `--no-tags`. Tags in DFF files are not read, and WAV files carry no tags.
 - **If your player refuses the file, add `--rate 88200`.** The default is 176.4 kHz, which
   not every player or DAC plays. `--rate 352800` is the third choice.
 - **Size.** One minute of stereo as WAV is about 32 MB at 88.2 kHz, 64 MB at 176.4 kHz and
@@ -83,11 +85,12 @@ run it in a terminal: a window in which you type commands.
 
 The `PATH` is the list of folders in which the system looks for a program when you type its
 name. With the tool in one of those folders, you type `dsd2pcm`. Without that, you type where
-it is, for example `./dsd2pcm-0.3.3-x86_64-linux/dsd2pcm`. The commands on this page use the
+it is, for example `./dsd2pcm-0.3.5-x86_64-linux/dsd2pcm`. The commands on this page use the
 short form.
 
-The macOS tool is signed with a Developer ID and notarised by Apple. The Windows tool is not
-code-signed.
+The macOS files of a release follow after the others, usually within hours; until they are
+there, the release page says so. The macOS tool is signed with a Developer ID and notarised
+by Apple. The Windows tool is not code-signed.
 
 Check the install:
 
@@ -101,7 +104,7 @@ the tool uses on your processor, for example `simd: avx2fma`. Put both lines in 
 
 ## What the output line says
 
-<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.3/dsd2pcm-0.3.3-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.3.3-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.3.3-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
+<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.5/dsd2pcm-0.3.5-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.3.5-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.3.5-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
 ```sh
 dsd2pcm "01 - Track.dsf" "01 - Track.wav"
 ```
@@ -116,7 +119,8 @@ file is overwritten, and only when the conversion succeeds. Add `-n` to stop tha
 
 ## Rate, cutoff and filter
 
-The output is 24-bit PCM at 88.2, 176.4 or 352.8 kHz (`--rate`).
+The output is 24-bit PCM (or [32-bit float](#32-bit-float) WAV) at 88.2, 176.4 or 352.8 kHz
+(`--rate`).
 
 `--cutoff` sets how much of the range above 20 kHz the filter keeps. A DSD64 file holds
 strong noise above the audio band; a lower cutoff removes more of it.
@@ -167,29 +171,57 @@ If the tool warns, convert again with `--gain -3`. If it still warns, use `--gai
 one gain for all tracks of an album, so that the tracks keep their loudness against each
 other.
 
+## 32-bit float
+
+`--bits 32f` writes a WAV file of 32-bit float samples instead of 24-bit integers:
+
+<!-- docs-run: skip="the option is newer than the released 0.3.5 that these commands run with" -->
+```sh
+dsd2pcm --bits 32f "01 - Track.dsf" "01 - Track.wav"
+```
+
+The samples are the filter's own: not rounded to 24 bits, not dithered (also with
+`--filter pysacd`), and nothing above full scale (1.0) is cut, so the tool counts no clipped
+samples; a later volume control or an editor can bring such peaks back below full scale. With
+a very quiet source the measured SINAD is 1.6 to 4.2 dB higher at DSD64 and 7 to 10 dB higher
+at DSD128 and DSD256 ([figures](quality.md#24-bits-against-32-bit-float)). The file is a
+third larger. For listening 24 bits are enough: their rounding is far below the noise of a
+recording. Use 32-bit float when the file is processed further or measured. FLAC has no float
+samples, so `--bits 32f` with FLAC output is refused (exit status 2).
+
+In Rust, `OutputOptions::bits` set to `OutputBits::F32` does the same. The C library writes
+24 bits only.
+
 ## FLAC output
 
-A FLAC file holds the samples of the WAV file, 24-bit. FLAC files carry no title, artist or
-cover yet; the DSF file has them. The same is true of WAV files. A FLAC
-file with more than two channels has one tag, `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, the channel
-layout. `--compression 0` to
-`8` changes the size and the time, not the audio; the default, 8, gives the smallest file.
-`--format flac` chooses FLAC whatever the name of the output.
+A FLAC file holds the 24-bit samples of the WAV file. Since 0.3.4, a FLAC file made from a
+DSF file carries its title, artist, cover and other tags
+([which ones](options.md#tags-in-flac-files)), unless `--no-tags` is given. Tags in DFF files
+are not read, and WAV files carry no tags. A FLAC file with more than two channels also has
+`WAVEFORMATEXTENSIBLE_CHANNEL_MASK` for the channel layout. `--compression 0` to `8` changes
+the size and the time, not the audio; the default, 8, gives the smallest file. `--format flac`
+chooses FLAC whatever the name of the output, except a name ending in `.dsf` or `.dff`.
+`--bits 32f` is refused with FLAC output.
 
 ## Output
 
-- **WAV, 24-bit.** A WAV file larger than 4 GiB is written as RF64, the form of WAV for
-  large files. Files with more than two channels carry the channel layout of the input.
+- **WAV, 24-bit or 32-bit float.** A WAV file larger than 4 GiB is written as RF64, the form
+  of WAV for large files. Files with more than two channels carry the channel layout of the
+  input.
 - **The same bytes everywhere.** Within one release, the same input and options give the same
   bytes on every processor, with any number of threads. The bytes can change from one
   release to the next; the [changelog](../CHANGELOG.md) names each such change.
 - **Silence stays silence.** With `precise` and `fast`, DSD silence converts to exact digital
-  zero. The `pysacd` filter adds dither of ±1 LSB.
+  zero. The `pysacd` filter adds dither of ±1 LSB (except with `--bits 32f`).
+- **Source files are protected.** Since 0.3.5, the tool refuses any output name that ends in
+  `.dsf` or `.dff` (any case), with or without `--format`, and refuses an existing output that
+  is a DSF or DFF file by its first four bytes or is the input file itself (exit status 2).
 - **No half-written files.** The tool writes to a hidden file named `.dsd2pcm-XXXXXX.tmp`,
   with other characters in place of the Xs, beside the output, and renames it only when the
-  conversion succeeded. After an error or Ctrl-C an existing output file is as it was. If
-  the process is killed or the power fails, such a hidden file can remain; it is safe to
-  delete.
+  conversion succeeded. After an error or Ctrl-C an existing output file is as it was. A
+  symbolic link at the output path is replaced, not followed, unless it points to a DSF or
+  DFF file, which is refused. If the process is killed or the power fails, such a hidden file
+  can remain; it is safe to delete.
 
 ## Salvage mode
 
@@ -223,7 +255,7 @@ through these steps on a desktop ourselves.
    <!-- docs-run: skip="Windows" -->
    ```powershell
    cd "D:\Music\My Album"
-   & "C:\Tools\dsd2pcm-0.3.3-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.flac"
+   & "C:\Tools\dsd2pcm-0.3.5-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.flac"
    ```
 
 *You should see* one line that starts with `2822400 Hz -> 176400 Hz`, and the FLAC file in
@@ -268,8 +300,8 @@ file with them. We have not walked through these steps on a Mac by hand.
    <!-- docs-run: skip="macOS" -->
    ```sh
    cd ~/Downloads
-   tar xzf dsd2pcm-0.3.3-aarch64-macos.tar.gz
-   ./dsd2pcm-0.3.3-aarch64-macos/dsd2pcm "/path/to/01 - Track.dsf" "/path/to/01 - Track.flac"
+   tar xzf dsd2pcm-0.3.5-aarch64-macos.tar.gz
+   ./dsd2pcm-0.3.5-aarch64-macos/dsd2pcm "/path/to/01 - Track.dsf" "/path/to/01 - Track.flac"
    ```
 
 *You should see* one line that starts with `2822400 Hz -> 176400 Hz`.
@@ -281,9 +313,11 @@ file with them. We have not walked through these steps on a Mac by hand.
 - Refused, with an error and no output: DSD512, DSD1024, DSD of the 48 kHz family
   (3.072 MHz and its multiples), and DFF files compressed with DST. This is not planned to
   change.
-- Output: 24-bit only. `--bits 16` is refused.
+- Output: 24-bit PCM (default), or 32-bit float WAV with `--bits 32f`. FLAC is 24-bit only.
+  `--bits 16` is refused.
 - One input file for each run: for a folder, see [Convert your music](#convert-your-music).
-- Tags of the input file are not copied to the output.
+- Tags: copied from DSF files into FLAC files unless `--no-tags` is given. DFF tags are not
+  read, and WAV files carry no tags.
 
 ## Troubleshooting
 
@@ -297,7 +331,7 @@ file with them. We have not walked through these steps on a Mac by hand.
 | `unsupported: only the precise filter converts DSD128 and DSD256` | `--filter fast` needs DSD64 input; use `--filter precise` (the default). |
 | `unsupported: the pysacd filter converts DSD64 only` | Use `--filter precise`, or DSD64 input. |
 | `unsupported: DST-compressed DSDIFF; decompress it first` | The DFF file is DST-compressed; decompress it to plain DFF or DSF first. |
-| `invalid argument: output is the input file` | The output path names the input file (also through a link). |
+| `...: output is the input file. The usual cause is a wildcard ...` | The output path names the input file (also through a link); the tool exits with status 2 and shows the command for a folder. |
 | `invalid argument: output path names a directory, not a file` | Give a file name, not a folder. |
 | `I/O error: No such file or directory (os error 2)` | The input file is not there. Check the name and the folder you are in. When the message ends in `at path` and a name, the folder for the output does not exist: make it first. The text after `I/O error:` comes from the system, so it differs on Windows. |
 | `invalid file: not a DSF, DFF, WAV or FLAC file` | The input is not an audio file that the tool reads, whatever its name ends in. |

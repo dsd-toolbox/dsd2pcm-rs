@@ -113,6 +113,8 @@ fn file_opts(rate_hz: u32) -> dsd2pcm_file_options {
         reserved: 0,
         salvage: 0,
         output_format: 0,
+        no_tags: 0,
+        reserved2: 0,
     }
 }
 
@@ -1520,9 +1522,9 @@ fn no_clobber() {
 #[test]
 fn current_sizes() {
     let want = match (size_of::<usize>(), std::mem::align_of::<u64>()) {
-        (8, _) => 64,
-        (4, 4) => 52,
-        _ => 56,
+        (8, _) => 72,
+        (4, 4) => 60,
+        _ => 64,
     };
     assert_eq!(size_of::<dsd2pcm_file_options>(), want);
 }
@@ -1586,6 +1588,34 @@ fn salvage() {
     );
 }
 
+/// An existing DSF file at the output path is refused and kept, for WAV and FLAC.
+#[test]
+#[cfg_attr(miri, ignore = "file I/O")]
+fn an_existing_dsd_output_is_refused() {
+    let d = TempDir::new("dsdout");
+    let (inp, out) = (d.path("in.dsf"), d.path("other.dsf"));
+    write_dsf(&inp, 2, 4);
+    write_dsf(&out, 2, 3);
+    let original = std::fs::read(&out).unwrap();
+    let mut formats = vec![DSD2PCM_OUTPUT_WAV];
+    if cfg!(feature = "flac-encode") {
+        formats.push(DSD2PCM_OUTPUT_FLAC);
+    }
+    for output_format in formats {
+        let o = dsd2pcm_file_options {
+            output_format,
+            ..file_opts(88_200)
+        };
+        // SAFETY: valid strings and options; no report.
+        let rc = unsafe {
+            dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), &o, null_mut())
+        };
+        assert_eq!(rc, DSD2PCM_E_INVALID_ARGUMENT, "{}", last_error());
+        assert!(last_error().contains("DSD file"), "{}", last_error());
+        assert_eq!(std::fs::read(&out).unwrap(), original);
+    }
+}
+
 /// `output_format`: 0 is WAV, 1 is FLAC (a FLAC stream, or `DSD2PCM_E_NOT_BUILT` and no
 /// file in a build without `flac-encode`), anything else is refused.
 #[test]
@@ -1623,6 +1653,53 @@ fn output_format() {
     };
     assert_eq!(call(&bad), DSD2PCM_E_INVALID_ARGUMENT);
     assert!(last_error().contains("output_format 2"), "{}", last_error());
+}
+
+/// `no_tags`: 0 carries the title of the DSF file into the FLAC file, also for a caller whose
+/// struct ends before the field; 1 leaves it out; anything else is refused.
+#[test]
+#[cfg(feature = "flac-encode")]
+#[cfg_attr(miri, ignore = "file I/O")]
+fn no_tags() {
+    let d = TempDir::new("notags");
+    let (inp, out) = (d.path("in.dsf"), d.path("out.flac"));
+    write_dsf(&inp, 2, 4);
+    let mut f = std::fs::read(&inp).unwrap();
+    let at = f.len() as u64;
+    let tag = dsd2pcm::id3::write_v24_utf8(&[("title".into(), "Blue in Green".into())]).unwrap();
+    f.extend(&tag);
+    f[20..28].copy_from_slice(&at.to_le_bytes());
+    let len = f.len() as u64;
+    f[12..20].copy_from_slice(&len.to_le_bytes());
+    std::fs::write(&inp, f).unwrap();
+    let has_title = |o: &dsd2pcm_file_options| {
+        // SAFETY: valid strings and options; no report.
+        let r = unsafe {
+            dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), o, null_mut())
+        };
+        assert_eq!(r, DSD2PCM_OK, "{}", last_error());
+        let f = std::fs::read(&out).unwrap();
+        f.windows(19).any(|w| w == b"TITLE=Blue in Green")
+    };
+    let on = dsd2pcm_file_options {
+        output_format: DSD2PCM_OUTPUT_FLAC,
+        ..file_opts(88_200)
+    };
+    assert!(has_title(&on));
+    let off = dsd2pcm_file_options { no_tags: 1, ..on };
+    assert!(!has_title(&off));
+    // Built against 0.3.3: the field is past the end of the caller's struct and not read.
+    let old = std::mem::offset_of!(dsd2pcm_file_options, no_tags) as u32;
+    assert!(has_title(&dsd2pcm_file_options {
+        struct_size: old,
+        ..off
+    }));
+    let bad = dsd2pcm_file_options { no_tags: 2, ..on };
+    // SAFETY: as above.
+    let r =
+        unsafe { dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), &bad, null_mut()) };
+    assert_eq!(r, DSD2PCM_E_INVALID_ARGUMENT);
+    assert!(last_error().contains("no_tags 2"), "{}", last_error());
 }
 
 /// The wide-character variant takes a path with characters outside the ANSI code page
