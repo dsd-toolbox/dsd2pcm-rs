@@ -2,7 +2,8 @@
 
 # Quality measurement tools
 
-The scripts behind [docs/pcm-quality.md](../../docs/pcm-quality.md). They measure DSD to
+The scripts behind the figures of 2026-11-23 on the
+[quality](../../docs/quality.md#measured-quality) page. They measure DSD to
 PCM decoders as black boxes: test signals are generated, encoded to DSD, decoded by each
 decoder's own command and analysed from the output files. Nothing here links to the
 dsd2pcm crate; the decoders are run by path.

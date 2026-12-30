@@ -1826,9 +1826,9 @@ mod tests {
         high_rate_plans_are_exact(4, true);
     }
 
-    /// The precise plans written out from `docs/design.md`, independently of
-    /// `precise_ops`: S1's taps, and per stage its kind, taps (by table) and the power of two
-    /// it scales by (taps scaled by 2^22, F80 by 2^21; a stage on S1's 2^29 grid scales by 3
+    /// The precise plans written out from `docs/design.md` (44.1 kHz: `docs/quality.md`),
+    /// independently of `precise_ops`: S1's taps, and per stage its kind, taps (by table) and
+    /// the power of two it scales by (taps scaled by 2^22, F80 by 2^21; a stage on S1's 2^29 grid scales by 3
     /// more to return to 2^26).
     fn precise_literal(rate: PcmRate, cutoff: Cutoff) -> (&'static [i32], Vec<Op>) {
         use tables_precise as t;

@@ -36,7 +36,7 @@ macro_rules! usage_3 {
 Cutoffs: 30 (pass 30 kHz, stop 36 kHz), 40 (pass 40 kHz, stop 48 kHz),
 wide (pass 80 kHz; 176.4 and 352.8 kHz only). --rate 44100, for players that take no more
 than 48 kHz, has one response (pass 20 kHz) and --filter precise only: leave --cutoff out.
-Filters (figures from docs/pcm-quality.md and docs/performance.md):
+Filters (figures from docs/quality.md):
   precise  the default: 150 dB stopbands, every rate and cutoff; SINAD 142 to 145 dB
            with a quiet source. `default` is another name for it.
   fast     lower CPU, lower quality: scarletbook-pcm 0.7.0's filters, the same bytes

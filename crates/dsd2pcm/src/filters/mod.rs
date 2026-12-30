@@ -18,14 +18,13 @@ pub enum Filter {
     /// stopband wherever ultrasonic content would fold into the passband (scarletbook-pcm's
     /// filters: about 110 dB) and less passband ripple. SINAD with a quiet source 142 to
     /// 145 dB, against about 122 dB for [`Filter::Fast`]; it costs about 1.8 times the CPU
-    /// time of [`Filter::Fast`] on one core (1.5 to 2.3 times). See `docs/pcm-quality.md`
-    /// and `docs/performance.md`.
+    /// time of [`Filter::Fast`] on one core (1.5 to 2.3 times). See `docs/quality.md`.
     #[default]
     Precise,
     /// Lower CPU, lower quality: scarletbook-pcm 0.7.0's filters (every rate from
     /// 88.2 kHz and every [`crate::Cutoff`]), rounded without dither, the same bytes as scarletbook-pcm. The
     /// default of 0.1.x. Its stopband (about 110 dB) limits SINAD to about 122 dB with a
-    /// quiet source (116 dB with the wide cutoff); see `docs/pcm-quality.md`.
+    /// quiet source (116 dB with the wide cutoff); see `docs/quality.md`.
     Fast,
     /// pysacd's filter: its three Kaiser-windowed FIR stages and TPDF-dithered 24-bit
     /// quantiser, computed in `f64` (pysacd computes in `f32`), the same bytes at every SIMD

@@ -1,5 +1,4 @@
-# Settings for the shared DSD Toolbox docs tools (dsd-toolbox/dsd-toolbox, tools/docs and
-# docs/docs-tooling.md), run by .github/workflows/docs.yml and docs-audit.yml.
+# Settings for the shared DSD Toolbox docs tools (dsd-toolbox/dsd-toolbox, tools/docs), run by .github/workflows/docs.yml and docs-audit.yml.
 name = "dsd2pcm-rs"
 kind = "library"            # a Rust crate on crates.io: the README carries a docs.rs badge
 default_branch = "main"
@@ -10,12 +9,14 @@ default_branch = "main"
 badges = ["ci", "codeql", "scorecard", "version", "docsrs", "msrv", "licence"]
 
 [lint]
-# The release steps live in docs/release.md, and the post-release audit block with them. The
-# release test plan is the gate before the tag, so the after-release step does not belong there.
-release_files = ["docs/release.md"]
-# "RightMark Audio Analyzer" is a product name (docs/pcm-quality.md).
-allow_words = ["analyzer"]
+# The after-release docs audit block is in CONTRIBUTING.md.
+release_files = ["CONTRIBUTING.md"]
 
+[[links.allow]]
+# The shared links check counts HTTP 429 as a broken link. The `external links` job (lychee) of
+# docs.yml still fetches these pages on every run, takes 429 as "exists", and fails on a 404.
+url = "https://archimago.blogspot.com/"
+reason = "answers 429 to CI runners; the external links job (lychee) checks these pages"
 
 [touched]
 # Code, options and behaviour: the crates (sources, C header, manifests), the measurement suite
