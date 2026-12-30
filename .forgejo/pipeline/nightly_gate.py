@@ -330,28 +330,47 @@ def file_issue(api, repo, token, branch, run, kind):
     print("issue filed", made["number"])
 
 
-KNOWN_AGE = 36 * 3600   # a verdict on this very commit counts for 36 h: the next night skips, the one after runs again (a lab fault or fix on an unchanged tip is seen within two nights)
+KNOWN_AGE = 36 * 3600   # a red verdict on this very commit counts for 36 h: the next night skips, the one after runs again (its issue waits for a green nightly, so a lab fix must show soon)
+GREEN_AGE = 156 * 3600   # a green one counts for 6.5 days: a branch nobody changes is gated once a week, not every second night (devsys issue 3304)
 
 
-def known_verdict(runs, sha, now, max_age=KNOWN_AGE, workflow=WORKFLOW):
-    """The newest finished run of the candidate gate on commit `sha` (any trigger: nightly, release candidate tag, by hand), not older than `max_age`.
-    -> 'pass', 'fail' or None (no such run, still going, cancelled or skipped). Pure. Same commit, same checks: a second run of it only repeats the answer."""
+def full_gate(r, sha):
+    """False for a hand-started gate run whose answer is not the whole gate of commit `sha`: a probe (`only`), a dry run, or a run that tested another `ref` than its own.
+    Inputs that cannot be read are no full gate; a run without inputs (a tag push) is one. Pure."""
+    try:
+        d = json.loads(r.get("event_payload") or "{}")
+        inp = d.get("inputs") or {}
+        ref = str(inp.get("ref") or "")
+        for pre in ("refs/heads/", "refs/tags/"):
+            ref = ref[len(pre):] if ref.startswith(pre) else ref
+        return not inp.get("only") and str(inp.get("dry") or "false").lower() == "false" and ref in ("", sha, r.get("prettyref"))
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def known_verdict(runs, sha, now, max_age=KNOWN_AGE, workflow=WORKFLOW, green_age=GREEN_AGE):
+    """The newest finished run of the candidate gate on commit `sha` (any trigger: nightly, release candidate tag, by hand), not older than `green_age` when it
+    is green, `max_age` when it is not.
+    A run that was not the full gate of this commit (full_gate) is passed over. -> 'pass', 'fail' or None (no such run, still going, cancelled or skipped). Pure. Same commit, same checks: a second run of it only repeats the answer."""
     best = None
     for r in runs or []:
         if not isinstance(r, dict) or not isinstance(r.get("id"), int) or (r.get("commit_sha") or r.get("head_sha")) != sha:
             continue
         if not (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow)):
             continue
+        if not full_gate(r, sha):
+            continue
         if best is None or r["id"] > best["id"]:
             best = r
     if best is None:
         return None
     t = _epoch(best.get("created") or best.get("started") or best.get("created_at"))
-    if t is None or now - t > max_age:  # an unreadable time is not known: the age bound is what makes a stale answer run again
+    if t is None or now - t > max(max_age, green_age):  # an unreadable time is not known: the age bound is what makes a stale answer run again
         return None
     if (best.get("conclusion") or best.get("status")) in ("cancelled", "canceled", "skipped"):
         return None  # the gate never answered for this commit
-    return outcome(best)
+    verdict = outcome(best)
+    return verdict if now - t <= (green_age if verdict == "pass" else max_age) else None
 
 
 def skip_dispatch(verdict, red_issue_open):
