@@ -123,8 +123,8 @@ listening 24 bits are enough: their rounding is far below the noise of a recordi
 float when the file is processed further or measured. FLAC has no float samples, so
 `--bits 32f` with FLAC output is refused.
 
-In Rust, `OutputOptions::bits` set to `OutputBits::F32` does the same. The C library writes 24
-bits only.
+In Rust, `OutputOptions::bits` set to `OutputBits::F32` does the same, in C `output_bits` set to
+`DSD2PCM_BITS_F32`.
 
 ## Output
 

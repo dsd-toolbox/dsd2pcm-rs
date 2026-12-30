@@ -64,12 +64,12 @@ int dsd2pcm_convert_file(const char *input_path, const char *output_path,
                          dsd2pcm_file_report *report /* may be NULL */);
 ```
 
-Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a 24-bit WAV file, or with `output_format` set to `DSD2PCM_OUTPUT_FLAC` to a 24-bit FLAC file (see [FLAC output](#flac-output)). `options` holds the rate (88200,
+Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a 24-bit WAV file, with `output_bits` set to `DSD2PCM_BITS_F32` to a WAV file of 32-bit floats (see [32-bit float](#32-bit-float)), or with `output_format` set to `DSD2PCM_OUTPUT_FLAC` to a 24-bit FLAC file (see [FLAC output](#flac-output)). `options` holds the rate (88200,
 176400, 352800), cutoff, filter, gain (-120 to +24 dB), `threads` (0: all cores, 1: the
 calling thread only, n: at most n threads, up to 256; values above 1 since 0.2.0; the
 output is the same with any value), `no_clobber` (0: replace an existing output, 1: refuse
 it; since 0.2.0), `salvage` (0: damaged input is refused; 1: salvage mode, see
-[Salvage mode](#salvage-mode); since 0.3.0), `output_format` (`DSD2PCM_OUTPUT_WAV`, 0, the default, or `DSD2PCM_OUTPUT_FLAC`, 1; since 0.3.1) and an optional progress callback:
+[Salvage mode](#salvage-mode); since 0.3.0), `output_format` (`DSD2PCM_OUTPUT_WAV`, 0, the default, or `DSD2PCM_OUTPUT_FLAC`, 1; since 0.3.1), `output_bits` (`DSD2PCM_BITS_24`, 0, the default, or `DSD2PCM_BITS_F32`, 1; after 0.3.5) and an optional progress callback:
 
 ```c
 typedef int (*dsd2pcm_progress_fn)(uint64_t done, uint64_t total, void *user_data);
@@ -147,7 +147,7 @@ The Windows leg of the tests (`convert_file_w_takes_paths_outside_the_code_page`
 
 The C counterpart of `dsd2pcm::frames::Converter`: SACD frames (`channels x 4704`
 bytes, channels interleaved byte by byte, earliest sample in the most significant bit) to
-interleaved 24-bit PCM, a run at a time, with the frames before and after the run as
+interleaved 24-bit or 32-bit float PCM, a run at a time, with the frames before and after the run as
 context. Any run with its neighbours gives the bytes of that run in a whole-area
 conversion, and those equal `dsd2pcm_convert_file`'s.
 
@@ -175,6 +175,8 @@ dsd2pcm_frames_free(conv);
   frame each) instead of `frames`/`frames_len`. Setting both is an error.
 - `DSD2PCM_FORMAT_S24LE`: 3-byte little-endian samples, ready for a WAV or FLAC writer.
   `DSD2PCM_FORMAT_I32`: sign-extended `int32_t`; `out` must be 4-byte aligned.
+  `DSD2PCM_FORMAT_F32` (after 0.3.5): `float`, see [32-bit float](#32-bit-float); `out` must be
+  4-byte aligned.
 - `dsd2pcm_frames_frame_bytes`, `_samples_per_frame` (1176, 2352 or 4704),
   `_context_bytes` (the neighbour bytes the output depends on) and `_output_bytes` size the
   buffers; each returns 0 for a NULL handle.
@@ -258,6 +260,11 @@ Both run without arguments.
   FLAC file, 1 leaves them out) and `reserved2` (ignored), which make the struct 72 bytes on 64-bit
   targets, 60 on i686 Linux and 64 on other 32-bit targets. A caller built against an older header
   never sets `no_tags` and gets the tags. The ABI version stays 1.
+- Appended after 0.3.5: `dsd2pcm_file_options.output_bits` (`uint32_t`; `DSD2PCM_BITS_24` 0,
+  `DSD2PCM_BITS_F32` 1) and `reserved3` (ignored), which make the struct 80 bytes on 64-bit targets,
+  68 on i686 Linux and 72 on other 32-bit targets. `DSD2PCM_FORMAT_F32` (2) is a new value of
+  `format`, which older libraries refuse. A caller built against an older header never sets
+  `output_bits` and gets 24 bits. The ABI version stays 1.
 - `tests/struct_size.c` checks this from C, under AddressSanitizer and
   UndefinedBehaviorSanitizer too: a `dsd2pcm_file_options` of the 0.1.0 size (a heap block
   of exactly that size, and one followed by a set `no_clobber` that must not be read), of
@@ -282,6 +289,16 @@ written; any other value of `output_format` is `DSD2PCM_E_INVALID_ARGUMENT`. The
 [`examples/convert_flac.c`](../crates/dsd2pcm-capi/examples/convert_flac.c) converts a file and
 reports the missing feature; `check.sh` runs it against both builds and verifies the FLAC with
 `flac -t` when `flac` is installed.
+
+## 32-bit float
+
+With `dsd2pcm_file_options.output_bits` set to `DSD2PCM_BITS_F32` (after 0.3.5), `dsd2pcm_convert_file`
+writes a WAV file of 32-bit floats; `dsd2pcm_frames_convert` gives the same samples as native-endian
+`float` with the format `DSD2PCM_FORMAT_F32`. Full scale is 1.0. The samples are the filter's own: not
+rounded to 24 bits, not dithered (with `DSD2PCM_FILTER_PYSACD` neither), and not clamped, so a sample
+above full scale stays above 1.0 and every clip count is 0. The bytes are those of the Rust library
+and of the tool's `--bits 32f`. FLAC has no float samples: with `DSD2PCM_OUTPUT_FLAC` the setting is
+refused with `DSD2PCM_E_UNSUPPORTED`. [What it is good for](user-guide.md#32-bit-float).
 
 ## Salvage mode
 

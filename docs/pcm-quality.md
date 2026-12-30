@@ -384,9 +384,11 @@ specification.
   constant offset of half an LSB (-144 dBFS of DC) and an error correlated with the signal.
   Measured DC on modulated silence: -175 dBFS with the 30 and 40 kHz filters.
 - **No dither, and why.** Dither makes rounding error behave like noise when the signal is
-  too clean to do that itself. DSD never is: the noise it brings into the output (-70 dBFS
+  too clean to do that itself. DSD64 never is: the noise it brings into the output (-70 dBFS
   above 20 kHz on silence with the 40 kHz filter) is about 1 900 times the size of one
-  24-bit step, so the rounding error is already random. Dither would add noise (TPDF dither
+  24-bit step, so the rounding error is already random. DSD256 from a quiet modulator can be
+  too clean ([below](#very-quiet-dsd256-in-24-bits)); for that there is the 32-bit float
+  output. Dither would add noise (TPDF dither
   as the pysacd preset uses it measures -144.9 dBFS in 20 Hz-20 kHz at 88.2 kHz and
   -147.9 dBFS at 176.4 kHz on DSD silence) and would turn DSD silence, which converts to
   exact zero today, into hiss. And it would make the output depend on a random

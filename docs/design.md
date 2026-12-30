@@ -191,9 +191,14 @@ conversions between `f64`, `f32` and integers, `clamp` and `round_ties_even`. No
 transcendental function (`powf`, `powi`, `exp`, `log2`, ...) runs on the output path, so
 musl, glibc, macOS and Windows builds give the same bytes.
 
-**No dither in `precise` and `fast`.** The 24-bit rounding error is far below the noise
-floor of DSD itself, so dither would only add noise. It would also need a seeded random
-generator in every frame, DSD silence would no longer convert to exact zero, and `fast`'s
+**No dither in `precise` and `fast`.** At DSD64 the noise that DSD itself leaves in the output is
+many 24-bit steps high, so it dithers the rounding, and more dither would only add noise. That does
+not hold for every source: a quiet DSD256 modulator leaves less than half a step, and what is
+smaller than that becomes exact zero in 24 bits
+([figures](pcm-quality.md#24-bits-against-32-bit-float)). The remedy is the 32-bit float
+output, not a dither option: it keeps those samples and adds nothing, while dither would put
+noise at about -145 dBFS (88.2 kHz) into every file that uses it. Dither would also need a seeded
+random generator in every frame, DSD silence would no longer convert to exact zero, and `fast`'s
 output would no longer equal scarletbook-pcm's. The pysacd preset keeps pysacd's TPDF
 dither, because that preset is pysacd's filter and quantiser
 ([below](#the-pysacd-preset)).

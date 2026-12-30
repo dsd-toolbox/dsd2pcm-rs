@@ -3,6 +3,7 @@
 """Markdown tables for docs/pcm-quality.md from the JSON of filters.py and analyse.py.
 
     python report.py --filters filters.json --results results.json [--runs runs.json] > tables.md
+    python report.py --word-length --results results.json
 """
 
 import argparse
@@ -184,6 +185,33 @@ def folding_table(R):
     return "\n".join(out)
 
 
+def word_length_tables(R):
+    """24 bits against 32-bit float (decoders dsd2pcm-word24 and dsd2pcm-word32f), by DSD rate."""
+    rows = [(d, s) for d in (64, 128, 256) for s in ("88k2", "88k2-30", "176k4", "352k8")]
+    lab = lambda d, s: f"| DSD{d} | {NAMES[s.split('-')[0]]}{', 30 kHz filter' if s.endswith('-30') else ''}"
+    out = []
+    for sid, title, fields in (
+            ("quiet_sine1k", "0 dB SACD: SINAD (dB)", [("thdn_db", -1)]),
+            ("quiet_sine1k_m60", "-60 dB SACD: dynamic range (dB), the same A-weighted, noise and distortion beside the tone (dBFS)",
+             [("dynamic_range_db", 1), ("dynamic_range_a_db", 1), ("residual_dbfs", 1)])):
+        out += [f"1 kHz at {title}; each as source / 24 bits / 32-bit float", "",
+                "| Source | Output (kHz) |" + " |" * len(fields), "|---|---:|" + "---:|" * len(fields)]
+        for d, st in rows:
+            cells = []
+            for k, sign in fields:
+                v = [g(R, key + f"/{sid}-dsd-dsd{d}-ref", k) for key in ("source", f"dsd2pcm-word24/{st}", f"dsd2pcm-word32f/{st}")]
+                cells.append(" / ".join(f(None if x is None else sign * x) for x in v))
+            out.append(lab(d, st) + " | " + " | ".join(cells) + " |")
+        out.append("")
+    out += ["Modulated silence, in steps of 24 bits", "",
+            "| Source | Output (kHz) | RMS, 32-bit float | Peak, 32-bit float | Peak, 24 bits |", "|---|---:|---:|---:|---:|"]
+    for d, st in rows:
+        a, b = (R.get(f"dsd2pcm-word{w}/{st}/quiet_silence-dsd-dsd{d}-ref") for w in ("32f", "24"))
+        out.append(lab(d, st) + f" | {f(g(R, a and a['key'], 'rms_steps24'), '{:.3g}')} | {f(g(R, a and a['key'], 'peak_steps24'), '{:.3g}')} | "
+                   f"{f(g(R, b and b['key'], 'peak_steps24'), '{:.0f}')} |")
+    return "\n".join(out)
+
+
 def identity(R):
     same = differ = 0
     bad = []
@@ -203,9 +231,15 @@ def identity(R):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--filters", required=True)
+    ap.add_argument("--filters", help="needed for every table but --word-length")
     ap.add_argument("--results", required=True)
+    ap.add_argument("--word-length", action="store_true", help="only the tables of 24 bits against 32-bit float")
     a = ap.parse_args()
+    if a.word_length:
+        print(word_length_tables(json.load(open(a.results))))
+        return
+    if not a.filters:
+        ap.error("--filters is required")
     F = json.load(open(a.filters))
     R = json.load(open(a.results))
     print("## Filter table\n")
