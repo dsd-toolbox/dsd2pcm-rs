@@ -462,6 +462,7 @@ pub struct WavWriter<W: Write + Seek> {
     /// Offset of the `fact` chunk's frame count, in the plain style with floats.
     fact_at: Option<u64>,
     frame_bytes: u64,
+    format: WavFormat,
     finished: bool,
 }
 
@@ -606,8 +607,14 @@ impl<W: Write + Seek> WavWriter<W> {
             junk_at,
             fact_at,
             frame_bytes: u64::from(channels) * u64::from(bs),
+            format,
             finished: false,
         })
+    }
+
+    /// The sample encoding the file was started with.
+    pub fn format(&self) -> WavFormat {
+        self.format
     }
 
     /// The size of the file if it ended after `data_len` bytes of samples.

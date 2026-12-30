@@ -1588,6 +1588,34 @@ fn salvage() {
     );
 }
 
+/// An existing DSF file at the output path is refused and kept, for WAV and FLAC.
+#[test]
+#[cfg_attr(miri, ignore = "file I/O")]
+fn an_existing_dsd_output_is_refused() {
+    let d = TempDir::new("dsdout");
+    let (inp, out) = (d.path("in.dsf"), d.path("other.dsf"));
+    write_dsf(&inp, 2, 4);
+    write_dsf(&out, 2, 3);
+    let original = std::fs::read(&out).unwrap();
+    let mut formats = vec![DSD2PCM_OUTPUT_WAV];
+    if cfg!(feature = "flac-encode") {
+        formats.push(DSD2PCM_OUTPUT_FLAC);
+    }
+    for output_format in formats {
+        let o = dsd2pcm_file_options {
+            output_format,
+            ..file_opts(88_200)
+        };
+        // SAFETY: valid strings and options; no report.
+        let rc = unsafe {
+            dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), &o, null_mut())
+        };
+        assert_eq!(rc, DSD2PCM_E_INVALID_ARGUMENT, "{}", last_error());
+        assert!(last_error().contains("DSD file"), "{}", last_error());
+        assert_eq!(std::fs::read(&out).unwrap(), original);
+    }
+}
+
 /// `output_format`: 0 is WAV, 1 is FLAC (a FLAC stream, or `DSD2PCM_E_NOT_BUILT` and no
 /// file in a build without `flac-encode`), anything else is refused.
 #[test]

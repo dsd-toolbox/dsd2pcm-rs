@@ -21,6 +21,7 @@ RUN rustup-init -y --no-modify-path --profile minimal --default-toolchain none \
  && rustup default 1.100.0 \
  && cargo install --locked cargo-fuzz --version 0.13.2 \
  && cargo install --locked cbindgen --version 0.29.4 \
+ && cargo install --locked cargo-mutants --version 27.1.0 \
  && rm -rf /opt/cargo/registry /opt/cargo/git
 RUN n=lychee-x86_64-unknown-linux-gnu; curl -sSfL -o /tmp/l.tgz https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/$n.tar.gz \
  && echo "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  /tmp/l.tgz" | sha256sum -c - \

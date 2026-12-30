@@ -231,15 +231,23 @@ by 6 dB, and give up the identity with scarletbook-pcm, for the few that need it
 
 ## Output formats
 
-**Chosen.** The converter produces 24-bit integers. The frame-run API writes them as
+**Chosen.** The converter produces 24-bit integers by default, and floating-point samples on
+request. The frame-run API writes the integers as
 3-byte little-endian samples (`PcmOut::S24le`), ready for a WAV or FLAC writer, or as
-sign-extended `i32` (`PcmOut::I32`). Whole-file conversion writes 24-bit WAV
+sign-extended `i32` (`PcmOut::I32`), and the floats as `PcmOut::F32` and `PcmOut::F64`. Whole-file conversion writes 24-bit WAV
 (`WAVE_FORMAT_EXTENSIBLE`, as Microsoft's rules ask above 16 bits). The library's WAV writer also takes 16- and
 32-bit integers and 32- and 64-bit floats, for callers that write other PCM.
 
 **Why.** 24 bits holds the converter's precision. Writing S24le straight into the caller's
-buffer saves a copy and a packing pass per run. 32-bit or float output of the same samples
-would add bytes and no information.
+buffer saves a copy and a packing pass per run.
+
+**Floating point.** The last stage's samples lie on the 2^26 grid, finer than 24 bits. The float
+output is those samples times the gain, scaled to full scale 1.0 in `f64`, and for `f32` rounded
+once more: no 24-bit step, no dither, no clamping. So it is as deterministic as the 24-bit output, and the
+24-bit samples are the `f64` ones rounded (a test checks it for every rate). It shows what 24 bits
+hide with a very quiet source ([figures](pcm-quality.md#24-bits-against-32-bit-float)); it is
+not the default, because on recordings the 24-bit rounding is far below the noise. The pysacd
+preset's float output is its filter without its dithered quantiser.
 
 ## SIMD levels and dispatch
 
@@ -672,6 +680,11 @@ file the user had, nor leave a partial WAV that a reader would take as complete.
   are refused (writing a WAV into a device node or a pipe is never what was meant, and
   replacing one would break the system). An existing regular file must be writable (it is
   opened for writing, without truncating, as a probe), as in 0.1.1 where it was overwritten.
+- An existing DSF or DFF file is never replaced, whatever its name: its first four bytes are
+  read, as for an input. It is a recording and cannot be an earlier output, which is WAV or
+  FLAC. The check runs before converting; only `no_clobber` also covers a file that appears
+  during the conversion. The library does not judge the name of a new file; the command-line
+  tool also refuses every output name that ends in `.dsf` or `.dff`.
 - The output is the input if both name the same file: on Unix by device and inode, which
   also catches hard links; elsewhere by canonical path. Converting a file onto itself is
   refused rather than left to the rename, which would replace the input.
@@ -684,7 +697,7 @@ file the user had, nor leave a partial WAV that a reader would take as complete.
 - On success: flush, `fsync`, rename over the output (atomic on one file system), then a
   best-effort `fsync` of the directory on Unix. On any error, cancel or panic, the temporary
   file is removed by its drop guard. A symbolic link at the output path is replaced by the
-  new file, not followed: the rename acts on the directory entry.
+  new file, not followed (a link to a DSF or DFF file is refused): the rename acts on the directory entry.
 - The command-line tool turns SIGINT and SIGTERM (Ctrl-C and Ctrl-Break on Windows) into a
   cancel through the cancel flag, so the same cleanup runs, and exits with 128 + the
   signal number; a second signal ends it at once. Only SIGKILL, a crash or a power loss can

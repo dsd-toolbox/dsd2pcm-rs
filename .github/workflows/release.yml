@@ -79,6 +79,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-preflight.sh
+      - name: The changelog has the section for the release page
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: .github/scripts/release-notes.sh changelog
       - name: The crates package and verify (cargo publish --dry-run)
         if: ${{ inputs.part != 'arm' && inputs.part != 'macos' }}
         run: .github/scripts/publish-crates.sh --dry-run
@@ -975,7 +979,8 @@ jobs:
         env:
           GITHUB_SHA: ${{ github.sha }}
         run: |
-          .github/scripts/release-notes.sh main > release-notes.md
+          # The version's section of CHANGELOG.md, then the text that is the same for every release.
+          .github/scripts/release-notes.sh page > release-notes.md
           # "Tested before release", from the job `tested`; without it a warning, and the release goes on.
           .github/scripts/tested-block.sh append release-notes.md tested/tested.md
           pre=()

@@ -55,7 +55,7 @@ At every rate and filter:
 - **`fast` is byte-identical with scarletbook-pcm 0.7.0**: 272 of 272 test outputs have the same samples.
 - **DSD silence converts to exact digital zero**; the polarity is preserved; identical channels give identical samples.
 - **No clipping at 0 dB gain** up to +4.5 dB SACD, past the +3.1 dB SACD peak level the Scarlet Book allows.
-- **24-bit output, rounded, not dithered.** The rounding noise (-153 dBFS in 20 Hz-20 kHz at 176.4 kHz) is 30 dB below the DSD64 test signal's own noise.
+- **24-bit output by default, rounded, not dithered.** The rounding noise (-153 dBFS in 20 Hz-20 kHz at 176.4 kHz) is 30 dB below the DSD64 test signal's own noise.
 - **Filter floor:** with a very quiet DSD64 source the filters themselves limit the audio band to about -128 dBFS (-122 dBFS with `wide`): a stopband limit, measured and explained [below](#filter-floor-with-very-quiet-sources).
 - **The precise filter**, the default from 0.2.0, removes that floor: 150 dB and more of stopband wherever content folds into the passband, SINAD 142 to 145 dB with that source (the 24-bit output's limit), about half the passband ripple, at about twice the CPU time ([details](#the-precise-filter)).
 - **Against the foobar2000 SACD plug-in** (2.0.27), on the 5th-order test signals and with `fast`: the plug-in's in-band noise is 0.6 dB lower; dsd2pcm keeps DSD silence and timing exact and passes -70.2 dBFS of ultrasonic noise above 20 kHz at 352.8 kHz, against -35.1 dBFS from the plug-in's default mode. The plug-in was not run on the very quiet source, so its filter floor is not known ([details](#comparisons)).
@@ -110,7 +110,8 @@ modulated silence (15 s, Welch-averaged) rather than 60 s of the modulator's idl
 the frequency response comes from the taps and stepped tones, with no swept-sine
 deconvolution; level and frequency steps last 2.5 s rather than 10 s; the 15 kHz test is
 Archimago's single tone, not a two-tone composite; and the dsd2pcm figures here are of DSD64 input
-(dsd2pcm's conversion of DSD128 and DSD256 is not measured on this page).
+(of dsd2pcm's conversion of DSD128 and DSD256 this page has only the SINAD of
+[24 bits against 32-bit float](#24-bits-against-32-bit-float)).
 
 - **PCM test signals** at 24/88.2 and 24/96 (TPDF-dithered, fixed seed) are interpolated
   to the DSD rate (a linear-phase filter with a 120 dB stopband) and encoded by the
@@ -159,8 +160,8 @@ Archimago's single tone, not a two-tone composite; and the dsd2pcm figures here 
 
 Most signals exist as DSD64, DSD128 and DSD256. The dsd2pcm figures on this page are of the
 DSD64 versions, and the pysacd preset converts DSD64 only, so the DSD128 and DSD256 versions
-serve the other decoders and the source analysis (dsd2pcm's own DSD128 and DSD256
-conversion is not measured here). Analysis settings (`ANALYSIS` in [`analyse.py`](../tools/quality/analyse.py), copied into every results file as `_analysis`): a 7-term
+serve the other decoders and the source analysis (dsd2pcm's own conversion of DSD128 and DSD256
+is measured with one signal only, `quiet_sine1k`). Analysis settings (`ANALYSIS` in [`analyse.py`](../tools/quality/analyse.py), copied into every results file as `_analysis`): a 7-term
 Blackman-Harris window, 2^18-point FFTs for tones (2^20 for the multitone, rectangular, as
 its tones sit exactly on bins), Welch averaging of 8 for noise, the first 0.5 s of every
 steady part skipped, and tones moved to exact FFT bins (multiples of 352 800 / 2^18 Hz).
@@ -343,7 +344,7 @@ at 352.8 kHz output (`fast`) is:
   keeps it out of the file (-72.2 dBFS in 40-96 kHz) for playback chains that should not
   receive it. With DSD128 or
   DSD256 sources the 40-96 kHz band is 17 to 50 dB quieter, which is where a wide filter
-  starts to make sense. dsd2pcm converts DSD128 and DSD256 since 0.3.1 (`precise` only); this page has no
+  starts to make sense. dsd2pcm converts DSD128 and DSD256 since 0.3.1 (`precise` only); this page has no ultrasonic
   measurements of them.
 - **In-band noise above the source's.** With the 30 and 40 kHz filters the in-band noise
   is 0.6 dB above the source's (-121.9 against -122.5 dBFS), with the wide filter 3.7 dB
@@ -688,7 +689,49 @@ shows most with sources quieter than `fast`'s -128 dBFS, and in measurements.
   amounts above); it is exact and identical on every CPU and SIMD level, pinned by its own
   golden hashes.
 - **Word length:** with the 24-bit output the audio-band floor is the rounding's, about
-  -150 dBFS. A floating-point output would be needed to show the last 3 dB.
+  -150 dBFS. The 32-bit float output shows the rest ([below](#24-bits-against-32-bit-float)).
+
+### 24 bits against 32-bit float
+
+`--bits 32f` writes the filter's samples without the 24-bit rounding. The same 1 kHz tone at 0 dB SACD
+from the 8th-order modulator, at three DSD rates, converted with the precise filter (40 kHz)
+both ways:
+
+| Source | Output (kHz) | SINAD of the source (dB) | SINAD, 24 bits (dB) | SINAD, 32-bit float (dB) | Noise and distortion, 24 bits (dBFS) | Noise and distortion, 32-bit float (dBFS) |
+|---|---:|---:|---:|---:|---:|---:|
+| DSD64 | 88.2 | 146.9 | 141.8 | 146.0 | -147.8 | -152.0 |
+| DSD64 | 176.4 | 146.9 | 143.6 | 146.4 | -149.6 | -152.4 |
+| DSD64 | 352.8 | 146.9 | 144.9 | 146.5 | -150.9 | -152.5 |
+| DSD128 | 88.2 | 165.5 | 143.4 | 153.2 | -149.4 | -159.2 |
+| DSD128 | 176.4 | 165.5 | 146.4 | 155.2 | -152.4 | -161.3 |
+| DSD128 | 352.8 | 165.5 | 148.9 | 156.1 | -154.9 | -162.1 |
+| DSD256 | 88.2 | 168.0 | 143.4 | 153.1 | -149.4 | -159.1 |
+| DSD256 | 176.4 | 168.0 | 146.3 | 154.9 | -152.3 | -160.9 |
+| DSD256 | 352.8 | 168.0 | 148.7 | 155.8 | -154.8 | -161.8 |
+
+At DSD64 the float output comes within 0.4 to 0.9 dB of the source itself. At DSD128 and DSD256
+the source is quieter than any output here, and the float output gains 7 to 10 dB. The 24-bit
+output itself has not changed (golden hashes pin its samples), so its column is also the figure
+before the option existed.
+
+Measured with: dsd2pcm at commit `b9abf83`, the signal `quiet_sine1k` and the decoders
+`dsd2pcm-word24` and `dsd2pcm-word32f` of tools/quality, `analyse.py`'s tone figures
+(20 Hz to 20 kHz), Python 3.14.10, NumPy 2.5.5, SciPy 1.18.1; dsd-measure not used. The modulator's loop ran as
+a C transcription of `modulator.py`, for speed; its DSD64 file has the SHA-256 recorded for
+the Python one.
+
+**CPU time** on one core (`--single-thread`, reading and writing the file included; 300 s of
+DSD64 stereo, user and system time, median of 7 interleaved runs, on an AMD Ryzen 9 5950X that
+other jobs were using too, so compare within a row and not with other pages):
+
+| Output (kHz) | 24 bits, before the option | 24 bits | 32-bit float |
+|---|---:|---:|---:|
+| 88.2 | 0.616 % of real time | 0.604 % | 0.625 % |
+| 176.4 | 0.721 % | 0.734 % | 0.752 % |
+| 352.8 | 0.921 % | 0.907 % | 0.948 % |
+
+The 24-bit times differ by less than 2 % either way, which is this machine's noise; the float output took
+1 to 3 % more than the old 24-bit output at 88.2 and 352.8 kHz and 4 % more at 176.4 kHz.
 
 ## The 30 kHz filter against a separate low-pass
 

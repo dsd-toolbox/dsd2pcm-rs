@@ -83,7 +83,7 @@ The jobs of the public `ci.yml` that run on a push of `main` have `timeout-minut
 
 ## Fast tier of a pull request
 
-Every job of the lab `ci.yml` on a pull request is part of the fast tier. The job `fast-ok` sums them up and is meant to become the single required check; it needs all of them: `private-names`, `lint`, `filter-tables`, `test-x86_64`, `test-i686`, `capi`, `capi-src`, `msrv`, `deny`, `docs`, `differential-readers` and `cross-check` (`fuzz-smoke` and `miri-short` run on every code pull request but stay advisory, as before) (cargo check of `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`). A job added to `ci.yml` is gated by adding it to the `needs` of `fast-ok`. Jobs that usually take about 3 minutes or less run on `lab-fast`; the test legs stay on `lab-container`. A pull request whose files are all Markdown skips the compile jobs (`doc-only.sh`); any other change, including `Cargo.lock`, toolchain files, workflows and build scripts, runs everything. `.github/scripts/ci-cache.sh` turns on sccache when the job image has it; the current image does not, so every job builds cold. The long tier (full Miri, fuzz, soak, perf, ARM, sanitizers) is the candidate gate and the nightly gate.
+Every job of the lab `ci.yml` on a pull request is part of the fast tier. The job `fast-ok` sums them up and is meant to become the single required check; it needs all of them: `private-names`, `lint`, `filter-tables`, `test-x86_64`, `test-i686`, `capi`, `capi-src`, `msrv`, `deny`, `docs`, `differential-readers` and `cross-check` (`fuzz-smoke` and `miri-short` run on every code pull request but stay advisory, as before) (cargo check of `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`). A job added to `ci.yml` is gated by adding it to the `needs` of `fast-ok`. Jobs that usually take about 3 minutes or less run on `lab-fast`; the test legs and `msrv` run on `lab-container`. A pull request whose files are all Markdown skips the compile jobs (`doc-only.sh`); any other change, including `Cargo.lock`, toolchain files, workflows and build scripts, runs everything. `.github/scripts/ci-cache.sh` turns on sccache when the job image has it; the current image does not, so every job builds cold. The long tier (full Miri, fuzz, soak, perf, ARM, sanitizers) is the candidate gate and the nightly gate.
 
 Known limits of the fast tier:
 
@@ -95,7 +95,7 @@ Known limits of the fast tier:
 
 Measured on 23 Dec 2026 from the first to the last line of each job's log, over the 35 finished pull-request runs of that day from 12:28 to 16:34 UTC. Passed jobs only, without the ones that skipped their work on a Markdown-only change. All of them are cold builds, so there is no warm column. Waiting for a runner is not included.
 
-A job on `lab-fast` may not have a limit above 10 minutes (the `fast-lane` check enforces it), so a job that outgrows the limit moves to `lab-container` or is split. `msrv` has the thinnest margin: its longest run used just over two thirds of the limit. Move or split it if a run passes 8 minutes.
+A job on `lab-fast` may not have a limit above 10 minutes (the `fast-lane` check enforces it), so a job that outgrows the limit moves to `lab-container` or is split. `msrv` moved to `lab-container` with a 30-minute limit on 24 Dec 2026, after a run reached the 10 minutes; its times below were measured on `lab-fast`.
 
 | Job | Limit | Runs | Median | Longest |
 | --- | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ A job on `lab-fast` may not have a limit above 10 minutes (the `fast-lane` check
 | `lint` | 10 min | 31 | 1 min 21 s | 3 min 7 s |
 | `capi` | 10 min | 32 | 1 min 22 s | 3 min 31 s |
 | `capi-src` | 10 min | 32 | 36 s | 1 min 35 s |
-| `msrv` | 10 min | 32 | 3 min 0 s | 6 min 51 s |
+| `msrv` | 30 min | 32 | 3 min 0 s | 6 min 51 s |
 | `deny` | 10 min | 32 | 17 s | 54 s |
 | `docs` | 10 min | 35 | 14 s | 33 s |
 | `cross-check` | 10 min | 32 | 35 s | 2 min 12 s |

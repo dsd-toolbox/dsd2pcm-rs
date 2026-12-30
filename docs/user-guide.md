@@ -31,7 +31,7 @@ what to do when a conversion fails. Every option is listed in [options.md](optio
 176.4 kHz with the 40 kHz filter, on all cores. With the tool on the `PATH` (`cargo install
 dsd2pcm-cli`, or the release archive of the [Quick start](../README.md#quick-start)):
 
-<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.4/dsd2pcm-0.3.4-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.3.4-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.3.4-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
+<!-- docs-run: image=fedora-net setup="printf 'DSD \x1c\x00\x00\x00\x00\x00\x00\x00\x5c\x20\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00fmt \x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x11\x2b\x00\x01\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00data\x0c\x20\x00\x00\x00\x00\x00\x00' > '01 - Track.dsf' && head -c 8192 /dev/zero | tr '\000' i >> '01 - Track.dsf' && curl -fsSLO https://github.com/dsd-toolbox/dsd2pcm-rs/releases/download/v0.3.5/dsd2pcm-0.3.5-x86_64-linux.tar.gz && tar xzf dsd2pcm-0.3.5-x86_64-linux.tar.gz && mkdir -p .local/bin && cp dsd2pcm-0.3.5-x86_64-linux/dsd2pcm .local/bin/" expect="Hz -> 176400 Hz, .*clipped samples: 0" -->
 ```sh
 dsd2pcm "01 - Track.dsf" "01 - Track.wav"
 ```
@@ -45,7 +45,7 @@ number of clipped samples, in all and per channel:
 
 ## Choose the rate and the filter
 
-The output is 24-bit PCM at 88.2, 176.4 or 352.8 kHz (`--rate`), through one of three
+The output is 24-bit PCM (or [32-bit float](#32-bit-float)) at 88.2, 176.4 or 352.8 kHz (`--rate`), through one of three
 linear-phase filters (`--cutoff`):
 
 | `--cutoff` | Passband | Stopband from | Rates |
@@ -105,6 +105,27 @@ If the tool warns, convert again with `--gain -3`; if it still warns, with `--ga
 
 In Rust the option is `PcmOptions::gain_db`, in C `gain_db`; both report the clipped samples per channel.
 
+## 32-bit float
+
+`--bits 32f` writes a WAV file of 32-bit float samples instead of 24-bit integers:
+
+<!-- docs-run: skip="the option is newer than the released 0.3.5 that these commands run with" -->
+```sh
+dsd2pcm --bits 32f "01 - Track.dsf" "01 - Track.wav"
+```
+
+The samples are the filter's own: not rounded to 24 bits, not dithered, and nothing above full
+scale (1.0) is cut, so the tool counts no clipped samples; a later volume control or an editor
+can bring such peaks back below full scale. With a very quiet source the measured SINAD is 1.6 to 4.2 dB
+higher at DSD64 and 7 to 10 dB higher at DSD128 and DSD256
+([figures](pcm-quality.md#24-bits-against-32-bit-float)). The file is a third larger. For
+listening 24 bits are enough: their rounding is far below the noise of a recording. Use 32-bit
+float when the file is processed further or measured. FLAC has no float samples, so
+`--bits 32f` with FLAC output is refused.
+
+In Rust, `OutputOptions::bits` set to `OutputBits::F32` does the same. The C library writes 24
+bits only.
+
 ## Output
 
 Within a release, the output is deterministic: every sample of `precise` and `fast` is an
@@ -154,7 +175,7 @@ dsd2pcm --format flac --compression 5 "01 - Track.dsf" out.flac # or say so
 The samples are the same as the WAV's: `flac -d` of the result equals the WAV data. The
 channel mask is stored as the tag `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`, as the `flac` tool does.
 `--compression 0` to `8` trades speed for size (default 8, the smallest files); it does not change the audio.
-`--bits 24` is accepted and the only size: 16 is refused. A build without the feature `flac-encode`
+FLAC output is always 24-bit: `--bits 32f` and `--bits 16` are refused. A build without the feature `flac-encode`
 refuses `--format flac` and a name ending in `.flac` with exit status 2 and writes nothing.
 The interruption and no-clobber rules of [output files](#output-files-and-interruptions) hold.
 
@@ -184,11 +205,14 @@ a normal conversion, apart from the filter's ramp-in around each gap. With the l
 the options, the output size and the output path before writing. They refuse an output that
 is the input (by path, symbolic link or, on Unix, hard link), a directory or a path ending
 in a separator, an existing device, FIFO or socket, an existing file that is not writable,
-and a directory that cannot be written. The WAV goes to a temporary file
+a directory that cannot be written, and an existing DSF or DFF file, recognised by its first
+four bytes whatever its name. The tool also refuses every output name that ends in `.dsf` or
+`.dff` (any case), with and without `--format`; the library and the C library do not judge the
+name of a new file. The WAV goes to a temporary file
 `.dsd2pcm-XXXXXX.tmp` (created by `tempfile`) in the output's directory, which is renamed over the output only on
 success and given the permissions of the file it replaces (not its owner, ACLs or extended
 attributes). On any error or cancel an existing output is left as it was and no partial
-file remains. A symbolic link at the output path is replaced, not followed.
+file remains. A symbolic link at the output path is replaced, not followed, unless it points to a DSF or DFF file, which is refused.
 
 `convert_file_to` takes `OutputOptions` as well; with `no_clobber` set, anything at the
 output path is refused with `Error::Io` of kind `AlreadyExists`, before converting and again
@@ -263,7 +287,12 @@ scarletbook-pcm 0.7.0's `Converter::convert`, and with `Filter::Fast` so are its
 bytes; any run with its
 neighbours gives the bytes of that run in a whole-area conversion. One converter per
 thread; it sizes its buffers when it is made, so a call that succeeds allocates nothing,
-whatever the run.
+whatever the run. `PcmOut::F32` and `PcmOut::F64` give floating-point samples instead, as
+below.
+
+`dsd2pcm::convert::dsd_to_f32` and `dsd_to_f64` convert a DSF or DFF reader at any supported
+DSD rate and hand a player blocks of interleaved samples, with no file and no integers in
+between: full scale at 1.0, no dither, nothing clamped.
 
 `convert_file_with`, `convert_file_to` and `dsd_to_pcm_with` take a `progress: &mut impl
 prodash::Progress` and a `cancel: &AtomicBool` (the old `dsd64_to_pcm` and `dsd64_to_pcm_with`
@@ -299,7 +328,7 @@ Unzip the release archive to a folder of your choice, for example `C:\Tools`:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-Expand-Archive dsd2pcm-0.3.4-x86_64-windows.zip -DestinationPath C:\Tools
+Expand-Archive dsd2pcm-0.3.5-x86_64-windows.zip -DestinationPath C:\Tools
 ```
 
 To run it as `dsd2pcm` from any folder, add its folder to your user `PATH` (no
@@ -307,7 +336,7 @@ administrator rights needed), then open a new PowerShell window:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\dsd2pcm-0.3.4-x86_64-windows", "User")
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\dsd2pcm-0.3.5-x86_64-windows", "User")
 ```
 
 Each release unzips to a folder named after its version; after an update, change the `PATH`
@@ -331,7 +360,7 @@ To run the tool by a quoted path, put the call operator `&` first:
 
 <!-- docs-run: skip="Windows" -->
 ```powershell
-& "C:\Tools\dsd2pcm-0.3.4-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.wav"
+& "C:\Tools\dsd2pcm-0.3.5-x86_64-windows\dsd2pcm.exe" "01 - Track.dsf" "01 - Track.wav"
 ```
 
 Tab completion adds the quotes, and the `&`, by itself.
@@ -356,7 +385,7 @@ PowerShell instead.
 
 ### The C library
 
-The C library for Windows is a separate archive, `libdsd2pcm-0.3.4-x86_64-windows.zip` for
+The C library for Windows is a separate archive, `libdsd2pcm-0.3.5-x86_64-windows.zip` for
 MSVC (and, from 0.2.0, an archive for MinGW-w64 gcc): see
 [C interface](c-api.md#binary-releases).
 
@@ -381,7 +410,7 @@ its multiples). The library can read such files, but does not convert them to PC
 | `unsupported: only the precise filter converts DSD128 and DSD256` | `--filter fast` needs DSD64 input; use `--filter precise` (the default). |
 | `unsupported: the pysacd filter converts DSD64 only` | Use `--filter precise`, or DSD64 input. |
 | `unsupported: DST-compressed DSDIFF; decompress it first` | The DFF file is DST-compressed; decompress it to plain DFF or DSF first. |
-| `invalid argument: output is the input file` | The output path names the input file (also through a link). |
+| `...: output is the input file. The usual cause is a wildcard ...` | The output path names the input file (also through a link); the tool exits with status 2 and shows the command for a folder. |
 | `invalid argument: output path names a directory, not a file` | Give a file name, not a folder. |
 
 A non-zero clipped count means that the recording is too loud for the gain:

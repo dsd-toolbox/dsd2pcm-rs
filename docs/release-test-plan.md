@@ -289,7 +289,7 @@ directory given as `safety WORKDIR`), on disk rather than in `TMPDIR`, which is 
 RAM-backed tmpfs; the directory is removed at the end. With the release build of the tool:
 
 - an output that is a hard link to the input, the input's own path, or a symbolic link to
-  it is refused with exit status 1 and the input is unchanged;
+  it is refused with exit status 2 and the input is unchanged;
 - a bad input, a missing input, a gain out of range and `--cutoff wide` at 88.2 kHz each
   fail and leave an existing output byte for byte as it was; an unknown option exits 2;
   no temporary file remains;

@@ -36,13 +36,17 @@
 //! scaling, rounded half to even and clamped to 24 bits. The
 //! generator is seeded at the start of every Super Audio CD frame (1/75 s) from its index
 //! `tc` in the area: `0x9E3779B9 ^ (tc x 2654435761)` (wrapping, 32 bits).
+//!
+//! Floating-point output skips the quantiser: the last stage's outputs times the gain, full
+//! scale at 1.0, without dither and without clamping.
 
 use super::pysacd_taps as taps;
 use crate::convert::{run_pieces, Meter, PcmOptions, Report};
-use crate::decimator::{self, Cutoff, Isa, PcmRate, IDLE};
+use crate::decimator::{self, Cutoff, Float, Isa, PcmRate, IDLE};
 use crate::error::{ArgumentKind, Error, FormatErrorKind, Result, UnsupportedKind};
 use crate::frames::{self, ConvertStats, PcmOut, Run, FRAME_BYTES_PER_CHANNEL};
 use crate::io::DsdRead;
+use crate::wav::WavFormat;
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
@@ -378,10 +382,50 @@ pub(crate) fn scale(gain_db: f64) -> f64 {
     8_388_607.0 * decimator::db_to_linear(gain_db)
 }
 
+/// Interleaves the outputs `f` (channel by channel) of `ch` channels times `gain` into `out`.
+fn floats<T: Float>(f: &[f64], gain: f64, ch: usize, out: &mut [T]) {
+    let n = out.len() / ch;
+    for (c, f) in f.chunks_exact(n).enumerate() {
+        T::write(f, gain, &mut out[c..], ch);
+    }
+}
+
+/// [`floats`] as little-endian bytes.
+fn float_bytes<T: Float>(f: &[f64], gain: f64, ch: usize, out: &mut [u8]) {
+    let per: [&[f64]; 6] = {
+        let n = f.len() / ch;
+        std::array::from_fn(|c| if c < ch { &f[c * n..][..n] } else { &[][..] })
+    };
+    for (i, d) in out.chunks_exact_mut(T::BYTES * ch).enumerate() {
+        for (f, d) in per.iter().zip(d.chunks_exact_mut(T::BYTES)) {
+            T::scaled(f[i], gain).put(d);
+        }
+    }
+}
+
 impl Pysacd {
     /// Renders outputs `n0 .. n0 + n` of every channel (`chans[c]` holds bytes `src0 ..`)
-    /// and quantises them into `sc.q` (interleaved) with the frames' clip counts in
-    /// `sc.clips`; outputs count from the area's frame `tc0`.
+    /// into `sc.f`, channel by channel.
+    #[allow(clippy::too_many_arguments)]
+    fn render_all<'a>(
+        &self,
+        chans: impl ExactSizeIterator<Item = &'a [u8]>,
+        src0: i64,
+        area_start: Option<i64>,
+        n0: i64,
+        n: usize,
+        sc: &mut Scratch,
+    ) {
+        let mut f = std::mem::take(&mut sc.f);
+        f.resize(n * chans.len(), 0.0);
+        for (src, fc) in chans.zip(f.chunks_exact_mut(n)) {
+            self.render(src, src0, area_start, n0, fc, sc);
+        }
+        sc.f = f;
+    }
+
+    /// [`render_all`](Self::render_all), then quantises the outputs into `sc.q` (interleaved)
+    /// with the frames' clip counts in `sc.clips`; outputs count from the area's frame `tc0`.
     #[allow(clippy::too_many_arguments)]
     fn block<'a>(
         &self,
@@ -395,11 +439,8 @@ impl Pysacd {
         sc: &mut Scratch,
     ) {
         let ch = chans.len();
-        let mut f = std::mem::take(&mut sc.f);
-        f.resize(n * ch, 0.0);
-        for (src, fc) in chans.zip(f.chunks_exact_mut(n)) {
-            self.render(src, src0, area_start, n0, fc, sc);
-        }
+        self.render_all(chans, src0, area_start, n0, n, sc);
+        let f = std::mem::take(&mut sc.f);
         let pf = self.per_frame() as u64;
         let frames = ((n0 as u64 + n as u64).div_ceil(pf) - n0 as u64 / pf) as usize;
         sc.clips.clear();
@@ -430,6 +471,9 @@ pub(crate) fn dsd64_to_pcm<S: crate::convert::RawSink, P: prodash::Progress>(
 ) -> Result<Report> {
     let eng = Pysacd::new(opts.rate, opts.cutoff)?;
     let scale = scale(opts.gain_db);
+    let gain = decimator::db_to_linear(opts.gain_db);
+    let format = w.format();
+    let size = format.bytes();
     let info = r.info();
     let ch = usize::from(info.channels);
     if !(1..=6).contains(&ch) {
@@ -483,36 +527,42 @@ pub(crate) fn dsd64_to_pcm<S: crate::convert::RawSink, P: prodash::Progress>(
                 "input too long for this platform",
             )
         })?;
-        bytes.resize(keep * ch * 3, 0);
+        bytes.resize(keep * ch * size, 0);
         let mut items = Vec::new();
         let mut rest = &mut bytes[..];
         let mut a = done;
         while a < stop {
             let b = ((a / piece + 1) * piece).min(stop);
-            let (part, tail) = rest.split_at_mut((b - a) as usize * ch * 3);
+            let (part, tail) = rest.split_at_mut((b - a) as usize * ch * size);
             items.push((a, (b - a) as usize, Mutex::new(part)));
             rest = tail;
             a = b;
         }
         let counter = &meter.counter;
         let results = run_pieces(&items, &mut scratch, |(a, n, part), sc| {
-            eng.block(
-                bufs.iter().map(|b| &b[..]),
-                byte_start,
-                Some(0),
-                *a as i64,
-                *n,
-                0,
-                scale,
-                sc,
-            );
+            let chans = bufs.iter().map(|b| &b[..]);
+            let (start, a, n) = (Some(0), *a as i64, *n);
             let mut part = part.lock().unwrap_or_else(|e| e.into_inner());
-            frames::pack_s24le(&sc.q, &mut part);
             let mut clip = [0u64; 6];
-            for (i, k) in sc.clips.iter().enumerate() {
-                clip[i % ch] += k;
+            match format {
+                WavFormat::F32 => {
+                    eng.render_all(chans, byte_start, start, a, n, sc);
+                    float_bytes::<f32>(&sc.f, gain, ch, &mut part);
+                }
+                WavFormat::F64 => {
+                    eng.render_all(chans, byte_start, start, a, n, sc);
+                    float_bytes::<f64>(&sc.f, gain, ch, &mut part);
+                }
+                // 24 bits: `convert_into` refuses every other format.
+                _ => {
+                    eng.block(chans, byte_start, start, a, n, 0, scale, sc);
+                    frames::pack_s24le(&sc.q, &mut part);
+                    for (i, k) in sc.clips.iter().enumerate() {
+                        clip[i % ch] += k;
+                    }
+                }
             }
-            Meter::<P>::add(counter, *n);
+            Meter::<P>::add(counter, n);
             clip
         });
         for clip in results {
@@ -553,6 +603,8 @@ const BLOCK_FRAMES: usize = 4;
 pub(crate) struct FrameState {
     eng: Pysacd,
     scale: f64,
+    /// The linear gain, for floating-point output.
+    gain: f64,
     sc: Scratch,
     bytes: Vec<u8>,
 }
@@ -562,6 +614,7 @@ impl FrameState {
         Ok(FrameState {
             eng: Pysacd::new(rate, cutoff)?,
             scale: scale(gain_db),
+            gain: decimator::db_to_linear(gain_db),
             sc: Scratch::default(),
             bytes: Vec::new(),
         })
@@ -611,6 +664,7 @@ impl FrameState {
         let FrameState {
             eng,
             scale,
+            gain,
             sc,
             bytes,
         } = self;
@@ -623,28 +677,34 @@ impl FrameState {
             let span = (eng.last_byte(n0 + n as i64 - 1) + 1 - lo) as usize;
             bytes.resize(span * ch, 0);
             frames::fill(run, frames, ch, lo, span, bytes);
-            eng.block(
-                bytes.chunks_exact(span),
-                lo,
-                area_start,
-                n0,
-                n,
-                run.first_frame,
-                *scale,
-                sc,
-            );
+            let at = f0 * spf * ch;
+            f0 += nf;
+            let chans = bytes.chunks_exact(span);
+            match &mut out {
+                PcmOut::F32(o) => {
+                    eng.render_all(chans, lo, area_start, n0, n, sc);
+                    floats(&sc.f, *gain, ch, &mut o[at..][..n * ch]);
+                    continue;
+                }
+                PcmOut::F64(o) => {
+                    eng.render_all(chans, lo, area_start, n0, n, sc);
+                    floats(&sc.f, *gain, ch, &mut o[at..][..n * ch]);
+                    continue;
+                }
+                PcmOut::I32(_) | PcmOut::S24le(_) => {}
+            }
+            eng.block(chans, lo, area_start, n0, n, run.first_frame, *scale, sc);
             for (i, k) in sc.clips.iter().enumerate() {
                 stats.clipped[i % ch] += k;
                 if let Some(fc) = &mut frame_clipped {
-                    fc[f0 + i / ch] += k;
+                    fc[f0 - nf + i / ch] += k;
                 }
             }
-            let at = f0 * spf * ch;
             match &mut out {
                 PcmOut::S24le(o) => frames::pack_s24le(&sc.q, &mut o[3 * at..][..3 * n * ch]),
                 PcmOut::I32(o) => o[at..][..n * ch].copy_from_slice(&sc.q),
+                PcmOut::F32(_) | PcmOut::F64(_) => {}
             }
-            f0 += nf;
         }
         stats
     }

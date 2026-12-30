@@ -330,6 +330,11 @@ force push to main: that run fails red on purpose, so keep main fast-forward onl
 in the same job) checks each of those cases in throwaway repositories. Locally:
 `PRIVATE_NAMES='pattern' .github/scripts/check-private-names.sh`.
 
+With `REQUIRE_NOREPLY=1` (set by the lab's CI on pull requests, not on GitHub) the author and
+committer address of each new commit must also be a no-reply address, because the publish
+mirror refuses any other and a later commit cannot take it back. The check names the commit
+and not the address.
+
 Stopgap of 3 Dec 2026: the identity check lets the agents' commit address (`<product>-agent@noreply` plus the lab's private domain, matched as a whole e-mail) pass; it is removed when the agents get a publishable bot identity, and commits carrying it must not be published to the public mirror as they are.
 
 ## See also
