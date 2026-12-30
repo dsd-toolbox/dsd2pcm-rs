@@ -295,3 +295,173 @@ fn convert_file_to_writes_float_wav_and_refuses_float_flac() {
     let riff = u32::from_le_bytes(b[4..8].try_into().unwrap());
     assert_eq!(riff as usize, b.len() - 8);
 }
+
+/// A quiet 1-bit modulator, 8th order in error-feedback form, as `tools/quality/modulator.py`
+/// designs it (`design(fs, 1.45, 8)`: `c` is the numerator minus the denominator of the noise
+/// transfer function, `d` its denominator), fed with a sine of amplitude `amp`.
+fn quiet_modulator(mult: usize, amp: f64, bytes: usize) -> Vec<u8> {
+    let (c, d) = match mult {
+        1 => (
+            [
+                -0.740358667362325,
+                4.9121518575956,
+                -13.990173554506107,
+                22.170439814665848,
+                -21.111769989106847,
+                12.079557178855051,
+                -3.8451017607083404,
+                0.5252549827170454,
+            ],
+            [
+                -7.255941362384132,
+                23.065652552000742,
+                -41.95434381463624,
+                47.755586163919155,
+                -34.832747380035485,
+                15.898247230741287,
+                -4.151198269038117,
+                0.4747450172829549,
+            ],
+        ),
+        2 => (
+            [
+                -0.7417509259477422,
+                4.920131333340702,
+                -14.008463990256246,
+                22.191003065848065,
+                -21.121967669318757,
+                12.07922148028427,
+                -3.842769125733372,
+                0.5245956958821306,
+            ],
+            [
+                -7.257323999792347,
+                23.074318485587973,
+                -41.97766095377382,
+                47.79049703583489,
+                -34.8641572747113,
+                15.915228338644399,
+                -4.156305800006715,
+                0.47540430411786916,
+            ],
+        ),
+        _ => (
+            [
+                -0.7420990832970364,
+                4.922127216678238,
+                -14.013039458373363,
+                22.196146880694002,
+                -21.124517561124733,
+                12.079136279917796,
+                -3.8421851501864683,
+                0.5244307402741468,
+            ],
+            [
+                -7.257669643031701,
+                23.076485157825374,
+                -41.983491502682064,
+                47.799227745067114,
+                -34.872013399930694,
+                15.919476094585809,
+                -4.157583576142266,
+                0.475569259725853,
+            ],
+        ),
+    };
+    let step = 2.0 * std::f64::consts::PI * TONE_HZ / (2_822_400 * mult) as f64;
+    let (mut e, mut r) = ([0.0f64; 8], [0.0f64; 8]);
+    let mut n = 0u32;
+    (0..bytes)
+        .map(|_| {
+            (0..8).fold(0u8, |byte, _| {
+                let acc: f64 = (0..8).map(|k| c[k] * e[k] - d[k] * r[k]).sum();
+                let u = amp * (step * f64::from(n)).sin() + acc;
+                n += 1;
+                assert!(u.abs() < 50.0, "the modulator is unstable");
+                let v = if u >= 0.0 { 1.0 } else { -1.0 };
+                e.rotate_right(1);
+                e[0] = v - u;
+                r.rotate_right(1);
+                r[0] = acc;
+                byte << 1 | u8::from(v > 0.0)
+            })
+        })
+        .collect()
+}
+
+const TONE_HZ: f64 = 1050.0;
+
+/// The modulator's output at 88.2 kHz (`precise`, 40 kHz) in 24-bit steps, as 24-bit integers
+/// and as floats, without the frames at the edges.
+fn quiet(mult: usize, amp_steps: f64) -> (Vec<f64>, Vec<f64>) {
+    const N: usize = 18;
+    let bits = quiet_modulator(
+        mult,
+        amp_steps / 8_388_608.0,
+        N * FRAME_BYTES_PER_CHANNEL * mult,
+    );
+    let rate = 2_822_400 * mult as u32;
+    let mut w = DsfWriter::new(Cursor::new(Vec::new()), 1, rate, None).unwrap();
+    let len = bits.len() as u64 * 8;
+    w.write_bytes(&[bits]).unwrap();
+    w.finish(len).unwrap();
+    let file = w.into_inner().into_inner();
+    let run = |format| {
+        let r = Box::new(DsfReader::new(Cursor::new(file.clone())).unwrap());
+        let mut w = WavWriter::new(Cursor::new(Vec::new()), format, 1, 88_200).unwrap();
+        let at = w.data_offset() as usize;
+        let opts = PcmOptions::new(PcmRate::Hz88200);
+        let none = &mut prodash::progress::Discard;
+        dsd_to_pcm_with(r, &mut w, &opts, none, &AtomicBool::new(false)).unwrap();
+        w.finish().unwrap();
+        let file = w.into_inner().into_inner();
+        file[at..at + N * 1176 * format.bytes()].to_vec()
+    };
+    let inner = 1176..(N - 1) * 1176;
+    let int = i24s(&run(WavFormat::I24));
+    let float = f64s(&run(WavFormat::F64));
+    (
+        int[inner.clone()].iter().map(|&v| f64::from(v)).collect(),
+        float[inner].iter().map(|v| v * 8_388_608.0).collect(),
+    )
+}
+
+/// The amplitude of the tone in `x` (whole periods: 16 frames of 1/75 s hold 224 of them).
+fn tone(x: &[f64]) -> f64 {
+    let w = 2.0 * std::f64::consts::PI * TONE_HZ / 88_200.0;
+    let (s, c) = x.iter().enumerate().fold((0.0, 0.0), |(s, c), (i, v)| {
+        let p = w * i as f64;
+        (s + v * p.sin(), c + v * p.cos())
+    });
+    2.0 * f64::hypot(s, c) / x.len() as f64
+}
+
+/// What 24 bits, rounded without dither, do to a very quiet recording, by DSD rate. The
+/// modulator's noise in the output is far above a 24-bit step at DSD64 and above one at DSD128:
+/// it dithers the rounding, and a tone of 0.4 steps survives it. At DSD256 the noise is far
+/// below half a step: modulated silence becomes exact zeros and the tone is gone. The float
+/// output keeps both. (docs/pcm-quality.md, "24 bits against 32-bit float".)
+#[test]
+fn quiet_dsd256_vanishes_in_24_bits_and_not_in_float() {
+    let peak = |x: &[f64]| x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    for mult in [1, 2, 4] {
+        let (int, float) = quiet(mult, 0.0);
+        let (int_tone, float_tone) = quiet(mult, 0.4);
+        let (t24, t64) = (tone(&int_tone), tone(&float_tone));
+        println!(
+            "DSD{}: silence peaks at {} (24 bits) and {:.4} (float) steps; a tone of 0.4 steps \
+             measures {t24:.3} and {t64:.3}",
+            64 * mult,
+            peak(&int),
+            peak(&float)
+        );
+        assert!((t64 - 0.4).abs() < 0.04, "{t64}");
+        if mult == 4 {
+            assert!(peak(&float) > 0.0 && peak(&float) < 0.25);
+            assert!(int.iter().chain(&int_tone).all(|&v| v == 0.0));
+        } else {
+            assert!(peak(&float) > 1.0 && peak(&int) >= 1.0);
+            assert!((t24 - 0.4).abs() < 0.1, "{t24}");
+        }
+    }
+}
