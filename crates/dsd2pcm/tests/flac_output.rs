@@ -13,8 +13,8 @@ use dsd2pcm::{
     convert_file_to, Cutoff, Error, Filter, OutputFormat, OutputOptions, PcmOptions, PcmRate,
     Report,
 };
-use md5::{Digest as _, Md5};
-use sha2::Sha256;
+use md5::Md5;
+use sha2::{Digest as _, Sha256};
 use std::fs;
 use std::io::{BufWriter, Cursor};
 use std::path::Path;
@@ -102,7 +102,7 @@ fn check(pcm: &[u8], flac: &[u8], ch: u16, rate: u32) -> Result<(), String> {
     if word != want {
         return Err(format!("STREAMINFO says {word:#x}, not {want:#x}"));
     }
-    if info[18..] != Md5::digest(pcm)[..] {
+    if info[18..] != <Md5 as md5::Digest>::digest(pcm)[..] {
         return Err("the MD5 in the header is not that of the WAV's samples".into());
     }
     if claxon_bytes(flac)? != pcm {
