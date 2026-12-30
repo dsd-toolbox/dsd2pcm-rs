@@ -139,7 +139,11 @@ fn golden_hashes_at_44k1() {
 }
 
 /// Computed on the tree that added the rate; the same at every SIMD level and thread count.
-const GOLDEN: [&str; 3] = ["", "", ""];
+const GOLDEN: [&str; 3] = [
+    "ea7d86f77a90761260abac16e23d2ee7ca6ba9110fda3fbf621214c68e1be843",
+    "b4d6ddbf300f7c8b490d6dd6121d1df47ae0386bd63420a3e92d0cbd4a1f0c7d",
+    "0857c362cb5a60a59b6457abef958c352440f521dcb2996dda99362d9c79c265",
+];
 
 /// From any output sample on, a conversion gives the samples of the whole one bit for bit, and
 /// exactly as many as `output_samples` says beforehand: every input and output rate, DSF and
