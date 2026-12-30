@@ -373,6 +373,23 @@ impl<R: Read + Seek> DsdRead for DsfReader<R> {
         Ok(deliver)
     }
 
+    /// Whole blocks only, never the last one, by seeking.
+    fn skip_bytes(&mut self, max_bytes: u64) -> Result<u64> {
+        let block = self.block as u64;
+        let n = max_bytes.min(self.remaining.saturating_sub(1)) / block * block;
+        let bytes = n * u64::from(self.info.channels);
+        if self.salvage {
+            // Every read seeks to `pos` itself.
+            self.pos += bytes;
+        } else {
+            let at = self.r.stream_position()?;
+            seek_to(&mut self.r, at + bytes)?;
+        }
+        self.remaining -= n;
+        self.done += n;
+        Ok(n)
+    }
+
     fn gaps(&self) -> &[Gap] {
         &self.gaps
     }

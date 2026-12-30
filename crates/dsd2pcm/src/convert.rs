@@ -8,7 +8,7 @@ use crate::dff::DffReader;
 use crate::dsf::DsfReader;
 use crate::error::{ArgumentKind, Error, FormatErrorKind, Result, UnsupportedKind};
 use crate::filters::{pysacd, Filter};
-use crate::io::{DsdRead, Gap, PcmRead};
+use crate::io::{DsdInfo, DsdRead, Gap, PcmRead};
 use crate::wav::{WavFormat, WavOptions, WavReader, WavWriter};
 use prodash::Count;
 use std::fs::{File, OpenOptions};
@@ -43,6 +43,13 @@ pub struct PcmOptions {
     /// [`convert_file`] and its variants read this; [`dsd_to_pcm`] takes the reader you
     /// opened.
     pub salvage: bool,
+    /// The first output sample to convert, 0 (the default) for all of them: the output is
+    /// then the rest of the whole conversion, from this sample on, the same samples bit for
+    /// bit. For a program that streams and must start inside a track. The DSD before it is
+    /// skipped, not converted ([`DsdRead::skip_bytes`]). [`output_samples`] gives the length.
+    /// A start past the end is refused, and so is any but 0 with [`Filter::Pysacd`], whose
+    /// dither runs from the start.
+    pub start: u64,
 }
 
 impl PcmOptions {
@@ -55,7 +62,13 @@ impl PcmOptions {
             threads: Threads::All,
             filter: Filter::default(),
             salvage: false,
+            start: 0,
         }
+    }
+
+    /// The same options, starting at output sample `start` ([`PcmOptions::start`]).
+    pub fn with_start(self, start: u64) -> PcmOptions {
+        PcmOptions { start, ..self }
     }
 
     /// The same options with salvage mode set to `on` ([`PcmOptions::salvage`]).
@@ -218,7 +231,7 @@ pub struct Report {
     pub out_rate: u32,
     /// Input duration in seconds.
     pub seconds: f64,
-    /// Output samples per channel.
+    /// Output samples per channel (from [`PcmOptions::start`] on).
     pub out_samples: u64,
     /// Samples clamped to 24 bits, per channel (0 with floating-point output, which clamps
     /// nothing).
@@ -401,8 +414,7 @@ pub fn convert_file_to(
         ));
     };
     let info = r.info();
-    let mult = input_mult(info.sample_rate)?;
-    check_options_in(opts, mult)?;
+    let n_out = output_samples(&info, opts)?;
     if out_opts.format == OutputFormat::Flac && out_opts.bits != OutputBits::I24 {
         return Err(Error::unsupported(
             UnsupportedKind::Encoding,
@@ -465,9 +477,7 @@ pub fn convert_file_to(
         OutputBits::I24 => WavFormat::I24,
         OutputBits::F32 => WavFormat::F32,
     };
-    let data = decimator::output_len_in(info.samples, opts.rate, mult)
-        * u64::from(info.channels)
-        * format.bytes() as u64;
+    let data = n_out * u64::from(info.channels) * format.bytes() as u64;
     // The RIFF size: everything after its own 8 bytes. A file that would pass the 32-bit
     // limit is written as RF64; smaller files stay plain RIFF, byte for byte as before.
     let header = crate::wav::header_len(format, info.channels);
@@ -779,6 +789,29 @@ fn check_options_in(opts: &PcmOptions, mult: usize) -> Result<()> {
     Ok(())
 }
 
+/// The exact number of output samples per channel that a conversion of `info` with `opts`
+/// gives, known before the first one: one for each started group of input samples (64 at
+/// DSD64 for 44.1 kHz output, for example), less [`PcmOptions::start`]. It is what
+/// [`Report::out_samples`] says afterwards. The errors are those of the conversion: an input
+/// rate, or options, that it refuses.
+pub fn output_samples(info: &DsdInfo, opts: &PcmOptions) -> Result<u64> {
+    let mult = input_mult(info.sample_rate)?;
+    check_options_in(opts, mult)?;
+    let all = decimator::output_len_in(info.samples, opts.rate, mult);
+    if opts.start > 0 && opts.filter == Filter::Pysacd {
+        return Err(Error::invalid(
+            ArgumentKind::Filter,
+            "the pysacd filter converts from the start only",
+        ));
+    }
+    all.checked_sub(opts.start).ok_or_else(|| {
+        Error::invalid(
+            ArgumentKind::Buffer,
+            format!("start at output sample {} of {all}", opts.start),
+        )
+    })
+}
+
 /// Checks the gain range and the rate, cutoff and filter combination.
 pub fn check_options(opts: &PcmOptions) -> Result<()> {
     if !opts.gain_db.is_finite() || !(-120.0..=24.0).contains(&opts.gain_db) {
@@ -955,8 +988,8 @@ fn convert_as<T: Sample, S: RawSink, P: prodash::Progress>(
     cancel: &AtomicBool,
 ) -> Result<Report> {
     let info = r.info();
+    let out_samples = output_samples(&info, opts)?;
     let mult = input_mult(info.sample_rate)?;
-    check_options_in(opts, mult)?;
     if opts.filter == Filter::Pysacd {
         return pysacd::dsd64_to_pcm(r, w, opts, progress, cancel);
     }
@@ -964,7 +997,7 @@ fn convert_as<T: Sample, S: RawSink, P: prodash::Progress>(
     let rate = opts.rate;
     let plan = Plan::with_design_in(rate, opts.cutoff, opts.filter.design(), mult)?;
     let ch = usize::from(info.channels);
-    let n_out = decimator::output_len_in(info.samples, rate, mult);
+    let n_out = opts.start + out_samples;
     let workers = opts.threads.workers();
     let chunk = if workers > 1 { CHUNK } else { CHUNK_1 };
     let mut scratch: Vec<Scratch> = (0..workers).map(|_| Scratch::default()).collect();
@@ -972,12 +1005,19 @@ fn convert_as<T: Sample, S: RawSink, P: prodash::Progress>(
     // Each channel's bytes from `byte_start` on.
     let mut bufs = vec![Vec::new(); ch];
     let mut byte_start = 0i64;
-    let mut done = 0u64;
+    let mut done = opts.start;
     let mut eof = false;
+    if out_samples > 0 {
+        // The first byte the first output needs (a pass starts at an even output).
+        let first = plan.first_byte((done & !1) as i64).max(0) as u64;
+        if first > 0 {
+            byte_start = r.skip_bytes(first)?.min(first) as i64;
+        }
+    }
     // The samples of a block, channel by channel, and interleaved as bytes; reused.
     let mut q: Vec<T> = Vec::new();
     let mut bytes = Vec::new();
-    let mut meter = Meter::new(progress, cancel, n_out);
+    let mut meter = Meter::new(progress, cancel, out_samples);
     meter.report(0)?;
     while done < n_out {
         let got = if eof {
@@ -999,18 +1039,27 @@ fn convert_as<T: Sample, S: RawSink, P: prodash::Progress>(
         }
         eof |= got == 0;
         let o0 = done as i64;
+        let lead = (done & 1) as usize;
         // At the end of the input, the rest is idle: every remaining output is ready.
         let ready = if eof {
             left(n_out, done).next_multiple_of(2)
         } else {
-            plan.ready(o0, end)
+            plan.ready(o0 - lead as i64, end).saturating_sub(lead)
         };
         if ready == 0 {
+            // Before a start inside the input, a reader that does not skip gives bytes that
+            // no output needs.
+            drop_before(
+                &mut bufs,
+                &mut byte_start,
+                plan.first_byte(o0 - lead as i64),
+            );
             continue;
         }
         let keep = left(n_out, done).min(ready);
-        // Pieces: an even number of outputs each, about PIECE bytes of input, each writing
-        // its samples straight into its part of `q` (channel `c` at `c keep ..`).
+        // Pieces: an even number of outputs each (`run_as` takes any start), about PIECE bytes
+        // of input, each writing its samples straight into its part of `q` (channel `c` at
+        // `c keep ..`).
         let piece = ((PIECE / plan.bytes_per_output()) as usize).max(2);
         q.resize(keep * ch, T::default());
         let pieces: Vec<(usize, i64, Mutex<&mut [T]>)> = q
@@ -1040,23 +1089,28 @@ fn convert_as<T: Sample, S: RawSink, P: prodash::Progress>(
         T::pack(plan.isa(), &per_ch, &mut bytes);
         w.write_raw(&bytes)?;
         done += keep as u64;
-        meter.report(done)?;
+        meter.report(done - opts.start)?;
         // Drop the bytes no later output needs.
-        let first = plan.first_byte(done as i64);
-        let drop = ((first - byte_start).max(0) as usize).min(bufs[0].len());
-        for b in &mut bufs {
-            b.drain(..drop);
-        }
-        byte_start += drop as i64;
+        drop_before(&mut bufs, &mut byte_start, plan.first_byte(done as i64));
     }
     Ok(Report {
         in_rate: info.sample_rate,
         out_rate: rate.hz(),
         seconds: info.samples as f64 / f64::from(info.sample_rate),
-        out_samples: n_out,
+        out_samples,
         clipped,
         gaps: r.gaps().to_vec(),
     })
+}
+
+/// Drops the bytes before byte `first` from every channel's buffer; `byte_start` is the
+/// position of the buffers' first byte.
+fn drop_before(bufs: &mut [Vec<u8>], byte_start: &mut i64, first: i64) {
+    let drop = ((first - *byte_start).max(0) as usize).min(bufs[0].len());
+    for b in bufs {
+        b.drain(..drop);
+    }
+    *byte_start += drop as i64;
 }
 
 /// The old name of [`dsd_to_pcm`], which converts DSD128 and DSD256 as well as DSD64.

@@ -331,7 +331,7 @@ pub struct Converter {
 
 impl Converter {
     /// A converter for `config`: 1 to 6 channels, a cutoff the rate has (`Wide` is not
-    /// available at 88.2 kHz), a gain made by [`Gain::from_db`]. Every buffer the converter
+    /// available at 88.2 kHz, 44.1 kHz has `Standard` only), a gain made by [`Gain::from_db`]. Every buffer the converter
     /// uses is allocated here, sized for any run: [`convert`](Self::convert) allocates
     /// nothing when it succeeds.
     pub fn new(config: PcmConfig) -> Result<Converter> {
@@ -395,7 +395,7 @@ impl Converter {
         self.config
     }
 
-    /// Output samples per channel per frame: 1176, 2352 or 4704.
+    /// Output samples per channel per frame: 588, 1176, 2352 or 4704.
     pub fn samples_per_frame(&self) -> usize {
         FRAME_BYTES_PER_CHANNEL / self.plan.bytes_per_output() as usize
     }

@@ -39,7 +39,7 @@ def filter_table(F):
     out = ["| Rate (kHz) | Filter | Ripple to 20 kHz (dB) | Ripple to the passband edge (dB) | -3 dB (kHz) | Stopband (dB) | Worst alias into 0-20 kHz (dB) | Images (dB) | Ringing above -60 dB, each side (ms) | Step overshoot (%) | Delay |",
            "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
     for r in F["filters"]:
-        cut = {"30": "30 kHz", "40": "40 kHz", "wide": "wide", "pysacd": "pysacd preset"}[r["cutoff"]]
+        cut = {"20": "20 kHz", "30": "30 kHz", "40": "40 kHz", "wide": "wide", "pysacd": "pysacd preset"}[r["cutoff"]]
         if r.get("filter") == "precise":
             cut = "precise, " + cut
         out.append(f"| {r['rate'] / 1000:g} | {cut} | ±{r['max_dev_20k_db']:.4f} | ±{r['max_dev_pass_db']:.4f} (to {r['pass_hz'] / 1000:g} kHz) | "

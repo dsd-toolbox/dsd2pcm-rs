@@ -55,8 +55,9 @@ What to know:
   its title, artist, cover and other tags ([which ones](options.md#tags-in-flac-files)),
   unless you pass `--no-tags`. Tags in DFF files are not read, and WAV files carry no tags.
 - **If your player refuses the file, add `--rate 88200`.** The default is 176.4 kHz, which
-  not every player or DAC plays. `--rate 352800` is the third choice.
-- **Size.** One minute of stereo as WAV is about 32 MB at 88.2 kHz, 64 MB at 176.4 kHz and
+  not every player or DAC plays. `--rate 352800` is a higher choice. For a player that takes no
+  more than 48 kHz, such as some network speakers, use `--rate 44100`.
+- **Size.** One minute of stereo as WAV is about 16 MB at 44.1 kHz, 32 MB at 88.2 kHz, 64 MB at 176.4 kHz and
   127 MB at 352.8 kHz. The DSD64 file is about 42 MB for the same minute.
 - **Leave the other options alone.** `--filter`, `--cutoff`, `--compression` and `--threads`
   have defaults that fit.
@@ -119,17 +120,21 @@ file is overwritten, and only when the conversion succeeds. Add `-n` to stop tha
 
 ## Rate, cutoff and filter
 
-The output is 24-bit PCM (or [32-bit float](#32-bit-float) WAV) at 88.2, 176.4 or 352.8 kHz
-(`--rate`).
+The output is 24-bit PCM (or [32-bit float](#32-bit-float) WAV) at 44.1, 88.2, 176.4 or
+352.8 kHz (`--rate`).
 
 `--cutoff` sets how much of the range above 20 kHz the filter keeps. A DSD64 file holds
 strong noise above the audio band; a lower cutoff removes more of it.
 
 | `--cutoff` | Keeps up to | Removes from | Rates |
 |---|---|---|---|
-| `40` (default) | 40 kHz | 48 kHz | all |
-| `30` | 30 kHz | 36 kHz | all |
+| `40` (default) | 40 kHz | 48 kHz | 88.2 kHz and above |
+| `30` | 30 kHz | 36 kHz | 88.2 kHz and above |
 | `wide` | 80 kHz | 88.2 kHz (at 176.4 kHz), 96 kHz (at 352.8 kHz) | 176.4 and 352.8 kHz |
+
+44.1 kHz (`--rate 44100`) is for a player that takes no more than 48 kHz. It has one response,
+flat to 20 kHz, and the `precise` filter only: leave `--cutoff` and `--filter` out
+([figures](quality.md#441-khz-output)). Use a higher rate if the player takes one.
 
 
 `--filter` chooses between quality and processor time.
@@ -137,7 +142,7 @@ strong noise above the audio band; a lower cutoff removes more of it.
 | `--filter` | What it is | Input |
 |---|---|---|
 | `precise` (default) | Removes at least 150 dB of the noise above the audio band, at every rate and cutoff | DSD64, DSD128, DSD256 |
-| `fast` | Takes about 0.55 times the processor time of `precise` on one core, and removes about 110 dB. The same bytes as scarletbook-pcm 0.7.0 | DSD64 |
+| `fast` | Not at 44.1 kHz. Takes about 0.55 times the processor time of `precise` on one core, and removes about 110 dB. The same bytes as scarletbook-pcm 0.7.0 | DSD64 |
 | `pysacd` | For people who want the same filter response as the [pysacd](https://github.com/dsd-toolbox/pysacd) program gives. 88.2 and 176.4 kHz only; leave `--cutoff` at the default | DSD64 |
 
 
@@ -326,6 +331,8 @@ file with them. We have not walked through these steps on a Mac by hand.
 | `unsupported: input is PCM, not DSD` | The input is a WAV or FLAC file: the tool converts DSF and DFF only. |
 | `invalid argument: the wide filter is not available at 88.2 kHz` | `--cutoff wide` needs `--rate 176400` or `--rate 352800`. |
 | `invalid argument: the pysacd filter has 88.2 and 176.4 kHz only` | `--filter pysacd` needs `--rate 88200` or `--rate 176400`. |
+| `invalid argument: 44.1 kHz output has the precise filter only` | `--rate 44100` works with `--filter precise` (the default). |
+| `invalid argument: 44.1 kHz output has a fixed response (passband to 20 kHz): leave the cutoff at the default` | Leave `--cutoff` out with `--rate 44100`. |
 | `invalid argument: gain 30 dB is outside -120 to +24 dB` | `--gain` takes -120 to +24. |
 | `unsupported: PCM output from 22579200 Hz DSD (44.1 kHz-family DSD64, DSD128 and DSD256 only; DSD512, DSD1024 and 48 kHz-family DSD are refused)` | The input is DSD512 or DSD1024, or a 48 kHz-family file (3 072 000, 6 144 000 or 12 288 000 Hz): the files are read, but only 44.1 kHz-family DSD64, DSD128 and DSD256 convert. |
 | `unsupported: only the precise filter converts DSD128 and DSD256` | `--filter fast` needs DSD64 input; use `--filter precise` (the default). |

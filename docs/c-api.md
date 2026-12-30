@@ -107,8 +107,8 @@ int dsd2pcm_convert_file(const char *input_path, const char *output_path,
                          dsd2pcm_file_report *report /* may be NULL */);
 ```
 
-Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a 24-bit WAV file, or with `output_format` set to `DSD2PCM_OUTPUT_FLAC` to a 24-bit FLAC file (see [FLAC output](#flac-output)). `options` holds the rate (88200,
-176400, 352800), cutoff, filter, gain (-120 to +24 dB), `threads` (0: all cores, 1: the
+Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a 24-bit WAV file, or with `output_format` set to `DSD2PCM_OUTPUT_FLAC` to a 24-bit FLAC file (see [FLAC output](#flac-output)). `options` holds the rate (44100, with the
+precise filter at the standard cutoff only, 88200, 176400, 352800), cutoff, filter, gain (-120 to +24 dB), `threads` (0: all cores, 1: the
 calling thread only, n: at most n threads, up to 256; values above 1 since 0.2.0; the
 output is the same with any value), `no_clobber` (0: replace an existing output, 1: refuse
 it; since 0.2.0), `salvage` (0: damaged input is refused; 1: salvage mode, see
@@ -220,7 +220,7 @@ dsd2pcm_frames_free(conv);
   frame each) instead of `frames`/`frames_len`. Setting both is an error.
 - `DSD2PCM_FORMAT_S24LE`: 3-byte little-endian samples, ready for a WAV or FLAC writer.
   `DSD2PCM_FORMAT_I32`: sign-extended `int32_t`; `out` must be 4-byte aligned.
-- `dsd2pcm_frames_frame_bytes`, `_samples_per_frame` (1176, 2352 or 4704),
+- `dsd2pcm_frames_frame_bytes`, `_samples_per_frame` (588, 1176, 2352 or 4704),
   `_context_bytes` (the neighbour bytes the output depends on) and `_output_bytes` size the
   buffers; each returns 0 for a NULL handle.
 - `frame_clipped` receives the clamped samples per frame (all channels); `stats` the
