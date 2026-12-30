@@ -132,6 +132,8 @@ static void frames_cycle(uint32_t rate, uint32_t cutoff, uint32_t filter, uint32
     cfg.gain_db = gain;
     dsd2pcm_frames *conv = (dsd2pcm_frames *)&cfg; /* must be set to NULL on an error */
     int valid = !(cutoff == DSD2PCM_CUTOFF_WIDE && rate == 88200) &&
+                !(rate == 44100 && (cutoff != DSD2PCM_CUTOFF_STANDARD ||
+                                    filter == DSD2PCM_FILTER_FAST || filter == DSD2PCM_FILTER_PYSACD)) &&
                 !(filter == DSD2PCM_FILTER_PYSACD &&
                   (rate == 352800 || cutoff != DSD2PCM_CUTOFF_STANDARD));
     int rc = dsd2pcm_frames_new(&cfg, &conv);
@@ -257,7 +259,7 @@ static void file_cycle(const char *dsf, const char *wav, const char *junk, const
     CHECK(dsd2pcm_convert_file(NULL, wav, &o, NULL) == DSD2PCM_E_NULL);
     CHECK(dsd2pcm_convert_file(dsf, "", &o, NULL) == DSD2PCM_E_INVALID_ARGUMENT);
     dsd2pcm_file_options bad = o;
-    bad.rate_hz = 44100;
+    bad.rate_hz = 48000;
     CHECK(dsd2pcm_convert_file(dsf, wav, &bad, NULL) == DSD2PCM_E_INVALID_ARGUMENT);
     bad = o;
     bad.no_clobber = 2;
@@ -314,11 +316,11 @@ int main(int argc, char **argv) {
         area[i] = (i / 5000) % 4 == 3 ? 0xFF : (unsigned char)s;
     }
 
-    static const uint32_t rates[] = {88200, 176400, 352800};
+    static const uint32_t rates[] = {88200, 176400, 352800, 44100};
     static const double gains[] = {0.0, 6.0, -20.0};
     long first_half_max = 0, second_half_max = 0;
     for (int it = 0; it < iterations; it++) {
-        for (int r = 0; r < 3; r++)
+        for (int r = 0; r < 4; r++)
             for (uint32_t cutoff = 0; cutoff <= 2; cutoff++)
                 for (uint32_t filter = 0; filter <= DSD2PCM_FILTER_FAST; filter++) {
                     uint32_t ch = 1 + (uint32_t)(it + r + (int)cutoff) % DSD2PCM_MAX_CHANNELS;

@@ -44,6 +44,9 @@ pub enum PcmRate {
     Hz176400,
     /// 352 800 Hz.
     Hz352800,
+    /// 44 100 Hz, for players that take no more than 48 kHz. [`crate::Filter::Precise`] and
+    /// [`Cutoff::Standard`] only; the passband ends at 20 kHz.
+    Hz44100,
 }
 
 impl PcmRate {
@@ -53,15 +56,21 @@ impl PcmRate {
             PcmRate::Hz88200 => 88_200,
             PcmRate::Hz176400 => 176_400,
             PcmRate::Hz352800 => 352_800,
+            PcmRate::Hz44100 => 44_100,
         }
     }
     /// The rate of `hz`, if supported.
     pub fn from_hz(hz: u32) -> Option<PcmRate> {
-        [PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800]
-            .into_iter()
-            .find(|r| r.hz() == hz)
+        [
+            PcmRate::Hz44100,
+            PcmRate::Hz88200,
+            PcmRate::Hz176400,
+            PcmRate::Hz352800,
+        ]
+        .into_iter()
+        .find(|r| r.hz() == hz)
     }
-    /// DSD64 samples per output sample (32, 16 or 8).
+    /// DSD64 samples per output sample (64, 32, 16 or 8).
     pub fn decimation(self) -> u64 {
         u64::from(DSD64_RATE / self.hz())
     }
@@ -71,7 +80,8 @@ impl PcmRate {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Cutoff {
-    /// Passband to 40 kHz, stopband from 48 kHz.
+    /// Passband to 40 kHz, stopband from 48 kHz; at 44.1 kHz output, which has no other
+    /// cutoff, passband to 20 kHz and stopband from 24.1 kHz.
     #[default]
     Standard,
     /// Passband to 30 kHz, stopband from 36 kHz.
@@ -451,7 +461,7 @@ pub(crate) struct Scratch {
     sized: bool,
 }
 
-/// The stages of one rate and cutoff. Output `o` is centred on DSD byte `o k` (`k` = 4, 2
+/// The stages of one rate and cutoff. Output `o` is centred on DSD byte `o k` (`k` = 8, 4, 2
 /// or 1 bytes per output), i.e. on DSD sample `d o`; input bytes outside those given are
 /// the idle pattern.
 #[derive(Debug, Clone)]
@@ -490,7 +500,8 @@ fn fast_ops(rate: PcmRate, cutoff: Cutoff) -> Vec<Op> {
                 &tables::F40
             });
             match rate {
-                PcmRate::Hz88200 => vec![Op::Dec2(hb()), Op::Dec2(f)],
+                // 44.1 kHz has the precise filter only: `Plan::with_design_in` refuses it.
+                PcmRate::Hz88200 | PcmRate::Hz44100 => vec![Op::Dec2(hb()), Op::Dec2(f)],
                 PcmRate::Hz176400 => vec![Op::Dec2(hb()), Op::Fir1(f)],
                 PcmRate::Hz352800 => vec![Op::Dec2(hb()), Op::Fir1(f), Op::Interp2(hb())],
             }
@@ -508,6 +519,22 @@ fn precise_ops(rate: PcmRate, cutoff: Cutoff, q1: i32) -> Vec<Op> {
     let sym = |h: &[i32], q: i32, grid: i32| Sym::new(h, pow2(-(q + grid - GRID)));
     let hb = || sym(&t::HB, t::Q_HB, GRID);
     match (cutoff, rate) {
+        (_, PcmRate::Hz44100) => {
+            // P and the half-band run twice, at 352.8 and at 176.4 kHz: at half the rate their
+            // edges halve too (20 and 24 kHz passbands, stopbands from 64.2 kHz), which is what
+            // the step to 88.2 kHz needs, as 68.2 to 88.2 kHz folds onto 0 to 20 kHz. The step
+            // to 44.1 kHz has a sharp filter of its own, F20.
+            let p = |grid| Op::Fir1(sym(&t::P, t::Q_P, grid));
+            let f20 = || sym(&t::F20, t::Q_F20, GRID);
+            vec![
+                p(q1),
+                Op::Dec2(hb()),
+                p(GRID),
+                Op::Dec2(hb()),
+                Op::Fir1(f20()),
+                Op::Dec2(f20()),
+            ]
+        }
         (Cutoff::Wide, PcmRate::Hz352800) if q1 > t::Q_S1_WIDE => {
             // S1 at the finer scale 2^30 (DSD128 and DSD256 input): F40 on S1's own grid would
             // reach 2^53.5, past the exactness limit. A one-tap stage takes the samples to the
@@ -554,6 +581,7 @@ fn precise_ops(rate: PcmRate, cutoff: Cutoff, q1: i32) -> Vec<Op> {
                     Op::Interp2(hb()),
                     Op::Fir1(sym(&t::P, t::Q_P, GRID)),
                 ]),
+                PcmRate::Hz44100 => unreachable!("matched above"),
             }
             ops
         }
@@ -581,6 +609,20 @@ impl Plan {
                 ArgumentKind::Filter,
                 "the wide filter is not available at 88.2 kHz",
             ));
+        }
+        if rate == PcmRate::Hz44100 {
+            if design != Design::Precise {
+                return Err(Error::invalid(
+                    ArgumentKind::Filter,
+                    "44.1 kHz output has the precise filter only",
+                ));
+            }
+            if cutoff != Cutoff::Standard {
+                return Err(Error::invalid(
+                    ArgumentKind::Filter,
+                    "44.1 kHz output has a fixed response (passband to 20 kHz): leave the cutoff at the default",
+                ));
+            }
         }
         let Some(kind) = S1Kind::of_in(design, cutoff, mult) else {
             let why = if design != Design::Precise {
@@ -703,7 +745,7 @@ impl Plan {
         }
     }
 
-    /// Outputs `o0 .. o0 + q.len()` (`o0` even), times `gain`, as samples of type `T`, into
+    /// Outputs `o0 .. o0 + q.len()` (any `o0`), times `gain`, as samples of type `T`, into
     /// `q`; returns the number clamped. `src` holds bytes `src0 ..`; all other bytes are the
     /// idle pattern.
     pub(crate) fn run_as<T: Sample>(
@@ -715,8 +757,14 @@ impl Plan {
         sc: &mut Scratch,
         q: &mut [T],
     ) -> u64 {
+        // Passes start at an even output: from an odd one, the output before it is computed
+        // too and left out.
+        let lead = (o0 & 1) as usize;
+        let n = q.len() + lead;
         let mut clipped = 0;
-        self.run_each(src, src0, o0, q.len(), sc, None, |at, v| {
+        self.run_each(src, src0, o0 - lead as i64, n, sc, None, |at, v| {
+            let v = &v[lead.saturating_sub(at)..];
+            let at = at.saturating_sub(lead);
             clipped += T::from_grid(self.isa, v, gain, &mut q[at..][..v.len()]);
         });
         clipped
@@ -801,7 +849,7 @@ impl Plan {
         (lo, (hi - lo) as usize)
     }
 
-    /// Bytes per output (4, 2 or 1 for DSD64 input; `mult` times that above it).
+    /// Bytes per output (8, 4, 2 or 1 for DSD64 input; `mult` times that above it).
     pub(crate) fn bytes_per_output(&self) -> i64 {
         self.k
     }
@@ -1156,7 +1204,8 @@ pub struct Decimator {
 }
 
 impl Decimator {
-    /// A decimator for `rate` and `cutoff` (Wide is not available at 88.2 kHz).
+    /// A decimator for `rate` and `cutoff` (Wide is not available at 88.2 kHz, and 44.1 kHz,
+    /// which has the precise filter only, not at all).
     pub fn new(rate: PcmRate, cutoff: Cutoff) -> Result<Decimator> {
         Ok(Decimator {
             plan: Plan::new(rate, cutoff)?,
@@ -1303,7 +1352,8 @@ float!(f64);
 mod tests {
     use super::*;
 
-    const ALL: [(PcmRate, Cutoff); 8] = [
+    const ALL: [(PcmRate, Cutoff); 9] = [
+        (PcmRate::Hz44100, Cutoff::Standard),
         (PcmRate::Hz88200, Cutoff::Low),
         (PcmRate::Hz88200, Cutoff::Standard),
         (PcmRate::Hz176400, Cutoff::Low),
@@ -1315,6 +1365,33 @@ mod tests {
     ];
 
     const DESIGNS: [Design; 2] = [Design::Fast, Design::Precise];
+
+    /// Every plan for DSD64 input: 44.1 kHz has the precise filter only.
+    fn plans() -> impl Iterator<Item = (Design, (PcmRate, Cutoff))> {
+        DESIGNS
+            .into_iter()
+            .flat_map(|d| ALL.map(|p| (d, p)))
+            .filter(|&(d, (rate, _))| has(d, rate))
+    }
+
+    fn has(design: Design, rate: PcmRate) -> bool {
+        design == Design::Precise || rate != PcmRate::Hz44100
+    }
+
+    /// 44.1 kHz output takes the precise filter at the standard cutoff and nothing else.
+    #[test]
+    fn rate_44k1_is_precise_and_standard_only() {
+        for mult in [1, 2, 4] {
+            for design in DESIGNS {
+                for cutoff in [Cutoff::Standard, Cutoff::Low, Cutoff::Wide] {
+                    let ok = (design, cutoff) == (Design::Precise, Cutoff::Standard);
+                    let plan = Plan::with_design_in(PcmRate::Hz44100, cutoff, design, mult);
+                    assert_eq!(plan.is_ok(), ok, "x{mult} {design:?} {cutoff:?}");
+                }
+            }
+        }
+        assert!(Decimator::new(PcmRate::Hz44100, Cutoff::Standard).is_err());
+    }
 
     fn sym(op: &Op) -> &Sym {
         match op {
@@ -1329,7 +1406,7 @@ mod tests {
     /// of these lengths and the ones next to both limits; native runs check them all.)
     fn longest_pass_bounds_every_buffer(design: Design, only: Cutoff) {
         for level in SimdLevel::available() {
-            for (rate, cutoff) in ALL.into_iter().filter(|p| p.1 == only) {
+            for (rate, cutoff) in ALL.into_iter().filter(|p| p.1 == only && has(design, p.0)) {
                 let p = with_simd_level(level, || Plan::with_design(rate, cutoff, design))
                     .unwrap()
                     .unwrap();
@@ -1392,7 +1469,7 @@ mod tests {
     /// cannot prove runs unfused, and this test fails so that the change is noticed.
     #[test]
     fn sums_are_exact() {
-        for (design, (rate, cutoff)) in DESIGNS.iter().flat_map(|&d| ALL.map(|p| (d, p))) {
+        for (design, (rate, cutoff)) in plans() {
             let plan = Plan::with_design(rate, cutoff, design).unwrap();
             let half = S1Kind::of(design, cutoff).half();
             let s1 = exact::s1_bound(half);
@@ -1461,7 +1538,7 @@ mod tests {
             })
             .collect();
         for level in SimdLevel::available() {
-            for (design, (rate, cutoff)) in DESIGNS.iter().flat_map(|&d| ALL.map(|p| (d, p))) {
+            for (design, (rate, cutoff)) in plans() {
                 let plan = with_simd_level(level, || Plan::with_design(rate, cutoff, design))
                     .unwrap()
                     .unwrap();
@@ -1605,21 +1682,19 @@ mod tests {
             })
             .collect();
         for level in SimdLevel::available() {
-            for design in DESIGNS {
-                for (rate, cutoff) in ALL {
-                    let plan = with_simd_level(level, || Plan::with_design(rate, cutoff, design))
-                        .unwrap()
-                        .unwrap();
-                    let half = S1Kind::of(design, cutoff).half();
-                    // From before the input to past its end.
-                    let k = plan.bytes_per_output();
-                    let (o0, n) = ((-200 / k) & !1, ((1600 / k) as usize) & !1);
-                    let mut sc = Scratch::default();
-                    plan.pass_run(&src, 0, o0, n, &mut sc);
-                    let want = reference(&plan, half, &src, plan.ops.len(), o0, n);
-                    let got: Vec<i128> = sc.a[..n].iter().map(|&v| v as i128).collect();
-                    assert!(got == want, "{level:?} {design:?} {rate:?} {cutoff:?}");
-                }
+            for (design, (rate, cutoff)) in plans() {
+                let plan = with_simd_level(level, || Plan::with_design(rate, cutoff, design))
+                    .unwrap()
+                    .unwrap();
+                let half = S1Kind::of(design, cutoff).half();
+                // From before the input to past its end.
+                let k = plan.bytes_per_output();
+                let (o0, n) = ((-200 / k) & !1, ((1600 / k) as usize) & !1);
+                let mut sc = Scratch::default();
+                plan.pass_run(&src, 0, o0, n, &mut sc);
+                let want = reference(&plan, half, &src, plan.ops.len(), o0, n);
+                let got: Vec<i128> = sc.a[..n].iter().map(|&v| v as i128).collect();
+                assert!(got == want, "{level:?} {design:?} {rate:?} {cutoff:?}");
             }
         }
     }
@@ -1764,6 +1839,17 @@ mod tests {
             }
         };
         match (cutoff, rate) {
+            (_, PcmRate::Hz44100) => (
+                &t::S1,
+                vec![
+                    Op::Fir1(s(&t::P, 25)),
+                    Op::Dec2(s(&t::HB, 22)),
+                    Op::Fir1(s(&t::P, 22)),
+                    Op::Dec2(s(&t::HB, 22)),
+                    Op::Fir1(s(&t::F20, 22)),
+                    Op::Dec2(s(&t::F20, 22)),
+                ],
+            ),
             (Cutoff::Wide, PcmRate::Hz176400) => (
                 &t::S1_WIDE,
                 vec![Op::Fir1(s(&t::F80, 24)), Op::Dec2(s(&t::F80, 21))],
@@ -1811,7 +1897,8 @@ mod tests {
     #[test]
     fn precise_plans_match_the_design() {
         let mut seed = 0xD1B5_4A32_D192_ED03u64;
-        let src: Vec<u8> = (0..20_000)
+        // At 8 bytes per output (44.1 kHz) a pass in lanes takes 32 768 of them.
+        let src: Vec<u8> = (0..40_000)
             .map(|_| {
                 seed ^= seed << 13;
                 seed ^= seed >> 7;

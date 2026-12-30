@@ -111,7 +111,7 @@ template <typename T> static inline T dsd2pcm_init_() {
 #define DSD2PCM_FILTER_PRECISE 2
 
 // Filter and quantiser: lower CPU, lower quality: scarletbook-pcm 0.7.0's filters at
-// every rate and cutoff, rounded without dither, the same bytes as scarletbook-pcm (the
+// every rate but 44100 and every cutoff, rounded without dither, the same bytes as scarletbook-pcm (the
 // default of 0.1.x). SINAD about 122 dB with a quiet source (116 dB with the wide cutoff),
 // at about 0.55 times the precise filter's CPU time on one core. (Since 0.2.0.)
 #define DSD2PCM_FILTER_FAST 3
@@ -145,7 +145,7 @@ typedef struct dsd2pcm_file_options {
   // it). Must be at least the 0.1.0 size; the library reads or writes only the fields it
   // knows.
   uint32_t struct_size;
-  // Output rate: 88200, 176400 or 352800.
+  // Output rate: 44100 (the precise filter at the standard cutoff only), 88200, 176400 or 352800.
   uint32_t rate_hz;
   // `DSD2PCM_CUTOFF_*`.
   uint32_t cutoff;
@@ -221,7 +221,7 @@ typedef struct dsd2pcm_frames_config {
   // it). Must be at least the 0.1.0 size; the library reads or writes only the fields it
   // knows.
   uint32_t struct_size;
-  // Output rate: 88200, 176400 or 352800.
+  // Output rate: 44100 (the precise filter at the standard cutoff only), 88200, 176400 or 352800.
   uint32_t rate_hz;
   // `DSD2PCM_CUTOFF_*`.
   uint32_t cutoff;
@@ -370,7 +370,7 @@ void dsd2pcm_frames_free(struct dsd2pcm_frames *conv);
 // `conv` is NULL or a live handle.
 size_t dsd2pcm_frames_frame_bytes(const struct dsd2pcm_frames *conv);
 
-// Output samples per channel per frame: 1176, 2352 or 4704. 0 if `conv` is NULL.
+// Output samples per channel per frame: 588, 1176, 2352 or 4704. 0 if `conv` is NULL.
 //
 // # Safety
 // `conv` is NULL or a live handle.

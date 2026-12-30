@@ -366,7 +366,7 @@ int main(int argc, char **argv) {
     CHECK(pcm[0] == 0xAB && pcm[out_len - 1] == 0xAB);
     CHECK(dsd2pcm_convert_file(NULL, wav, &opts, NULL) == DSD2PCM_E_NULL);
     CHECK(strcmp(dsd2pcm_last_error(), "input_path is NULL") == 0);
-    dsd2pcm_file_options bad = {.struct_size = sizeof(dsd2pcm_file_options), .rate_hz = 44100};
+    dsd2pcm_file_options bad = {.struct_size = sizeof(dsd2pcm_file_options), .rate_hz = 48000};
     CHECK(dsd2pcm_convert_file(dsf, wav, &bad, NULL) == DSD2PCM_E_INVALID_ARGUMENT);
     bad.rate_hz = 352800;
     bad.filter = DSD2PCM_FILTER_PYSACD; /* pysacd: 88.2 and 176.4 kHz only */

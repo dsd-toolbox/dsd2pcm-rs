@@ -24,7 +24,7 @@ macro_rules! usage_1 {
 }
 macro_rules! usage_2 {
     () => {
-        "[--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
+        "[--rate 44100|88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
        dsd2pcm -V|--version
 
 Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (DSD512, DSD1024 and 48 kHz-family DSD, such as 3.072 MHz, are refused) to 24-bit or 32-bit float PCM "
@@ -34,7 +34,8 @@ macro_rules! usage_3 {
     () => {
         " (DSD128 and DSD256: --filter precise only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
 Cutoffs: 30 (pass 30 kHz, stop 36 kHz), 40 (pass 40 kHz, stop 48 kHz),
-wide (pass 80 kHz; 176.4 and 352.8 kHz only).
+wide (pass 80 kHz; 176.4 and 352.8 kHz only). --rate 44100, for players that take no more
+than 48 kHz, has one response (pass 20 kHz) and --filter precise only: leave --cutoff out.
 Filters (figures from docs/pcm-quality.md and docs/performance.md):
   precise  the default: 150 dB stopbands, every rate and cutoff; SINAD 142 to 145 dB
            with a quiet source. `default` is another name for it.
@@ -228,8 +229,8 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
     opts.salvage = m.get_flag("salvage");
     if let Some(v) = value("rate")? {
         let hz: u32 = v.parse().map_err(|_| format!("bad rate {v:?}"))?;
-        opts.rate =
-            PcmRate::from_hz(hz).ok_or_else(|| format!("rate {hz}: 88200, 176400 or 352800"))?;
+        opts.rate = PcmRate::from_hz(hz)
+            .ok_or_else(|| format!("rate {hz}: 44100, 88200, 176400 or 352800"))?;
     }
     if let Some(v) = value("cutoff")? {
         opts.cutoff = match v.as_str() {

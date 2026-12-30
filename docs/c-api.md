@@ -175,7 +175,7 @@ dsd2pcm_frames_free(conv);
   frame each) instead of `frames`/`frames_len`. Setting both is an error.
 - `DSD2PCM_FORMAT_S24LE`: 3-byte little-endian samples, ready for a WAV or FLAC writer.
   `DSD2PCM_FORMAT_I32`: sign-extended `int32_t`; `out` must be 4-byte aligned.
-- `dsd2pcm_frames_frame_bytes`, `_samples_per_frame` (1176, 2352 or 4704),
+- `dsd2pcm_frames_frame_bytes`, `_samples_per_frame` (588, 1176, 2352 or 4704),
   `_context_bytes` (the neighbour bytes the output depends on) and `_output_bytes` size the
   buffers; each returns 0 for a NULL handle.
 - `frame_clipped` receives the clamped samples per frame (all channels); `stats` the
