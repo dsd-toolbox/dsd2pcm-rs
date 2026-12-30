@@ -204,7 +204,8 @@ unsafe fn slice_mut<'a, T>(p: *mut T, len: usize) -> &'a mut [T] {
 }
 
 /// Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a
-/// 24-bit WAV file.
+/// WAV or FLAC file (`options->output_format`), of 24-bit samples or, WAV only, of 32-bit
+/// floats (`options->output_bits`).
 ///
 /// `input_path` and `output_path` are NUL-terminated paths: on Unix raw bytes (any encoding
 /// the file system accepts), elsewhere UTF-8. The WAV is written to a temporary file in the
@@ -455,7 +456,7 @@ const GROUP: usize = 32;
 
 /// Converts a run of frames into `out`: `frames x samples_per_frame x channels` interleaved
 /// samples in `format` (`DSD2PCM_FORMAT_S24LE`: 3 bytes each; `DSD2PCM_FORMAT_I32`:
-/// `int32_t`, `out` aligned to 4 bytes). `out_bytes` must equal
+/// `int32_t`, and `DSD2PCM_FORMAT_F32`: `float`, `out` aligned to 4 bytes). `out_bytes` must equal
 /// `dsd2pcm_frames_output_bytes(conv, frames, format)`.
 ///
 /// `frame_clipped` is NULL (with `frame_clipped_len` 0) or one entry per frame of the run;
@@ -510,7 +511,7 @@ pub unsafe extern "C" fn dsd2pcm_frames_convert(
         };
         let expected = h
             .output_bytes(frames, format)
-            .ok_or_else(|| invalid(format!("format {format}: 0 (S24LE) or 1 (I32)")))?;
+            .ok_or_else(|| invalid(format!("format {format}: 0 (S24LE), 1 (I32) or 2 (F32)")))?;
         if out_bytes != expected {
             return Err(invalid(format!(
                 "out_bytes {out_bytes}, {expected} expected"
@@ -518,6 +519,7 @@ pub unsafe extern "C" fn dsd2pcm_frames_convert(
         }
         let outr = match format {
             DSD2PCM_FORMAT_I32 => buffer(out.cast::<i32>(), out_bytes / 4, "out")?,
+            DSD2PCM_FORMAT_F32 => buffer(out.cast::<f32>(), out_bytes / 4, "out")?,
             _ => buffer(out.cast::<u8>(), out_bytes, "out")?,
         };
         let fcr = buffer(frame_clipped, frame_clipped_len, "frame_clipped")?;
@@ -590,16 +592,24 @@ pub unsafe extern "C" fn dsd2pcm_frames_convert(
         };
 
         // One view of `out`, in the caller's format.
-        let (out_s24, out_i32): (&mut [u8], &mut [i32]) = if format == DSD2PCM_FORMAT_I32 {
-            // SAFETY: valid for writes of `out_bytes` bytes (contract), aligned to 4 bytes
-            // and at most isize::MAX bytes (checked by `buffer`), overlapping no other
-            // buffer in use (checked above).
-            (&mut [], unsafe {
-                slice_mut(out.cast::<i32>(), out_bytes / 4)
-            })
-        } else {
-            // SAFETY: as above, as bytes.
-            (unsafe { slice_mut(out.cast::<u8>(), out_bytes) }, &mut [])
+        let mut out = match format {
+            DSD2PCM_FORMAT_I32 => {
+                // SAFETY: valid for writes of `out_bytes` bytes (contract), aligned to 4 bytes
+                // and at most isize::MAX bytes (checked by `buffer`), overlapping no other
+                // buffer in use (checked above).
+                let o = unsafe { slice_mut(out.cast::<i32>(), out_bytes / 4) };
+                PcmOut::I32(o)
+            }
+            DSD2PCM_FORMAT_F32 => {
+                // SAFETY: as above; every bit pattern is a valid `f32`.
+                let o = unsafe { slice_mut(out.cast::<f32>(), out_bytes / 4) };
+                PcmOut::F32(o)
+            }
+            _ => {
+                // SAFETY: as above, as bytes.
+                let o = unsafe { slice_mut(out.cast::<u8>(), out_bytes) };
+                PcmOut::S24le(o)
+            }
         };
         // SAFETY: as above, `frame_clipped_len` entries.
         let fc: &mut [u64] = unsafe { slice_mut(frame_clipped, frame_clipped_len) };
@@ -617,12 +627,7 @@ pub unsafe extern "C" fn dsd2pcm_frames_convert(
                 .with_before(before)
                 .with_after(after)
                 .at_frame(r.first_frame);
-            let o = if format == DSD2PCM_FORMAT_I32 {
-                PcmOut::I32(out_i32)
-            } else {
-                PcmOut::S24le(out_s24)
-            };
-            add(conv.convert(run, o, fc)?);
+            add(conv.convert(run, out, fc)?);
         } else {
             // In groups of GROUP frames, each with its real neighbours and its position in
             // the area: the output of a run with its neighbours and position is that of the
@@ -652,11 +657,7 @@ pub unsafe extern "C" fn dsd2pcm_frames_convert(
                     .with_after(a)
                     .at_frame(r.first_frame.wrapping_add(g as u64));
                 let (s, e) = (g * per_frame, (g + n) * per_frame);
-                let o = if format == DSD2PCM_FORMAT_I32 {
-                    PcmOut::I32(&mut out_i32[s..e])
-                } else {
-                    PcmOut::S24le(&mut out_s24[3 * s..3 * e])
-                };
+                let o = part(&mut out, s, e);
                 let fcg = fc.as_deref_mut().map(|f| &mut f[g..g + n]);
                 add(conv.convert(run, o, fcg)?);
                 g += n;
@@ -675,6 +676,16 @@ pub unsafe extern "C" fn dsd2pcm_frames_convert(
         }
         Ok(())
     })
+}
+
+/// Samples `s .. e` of an output buffer, in its format.
+fn part<'a>(out: &'a mut PcmOut<'_>, s: usize, e: usize) -> PcmOut<'a> {
+    match out {
+        PcmOut::S24le(o) => PcmOut::S24le(&mut o[3 * s..3 * e]),
+        PcmOut::I32(o) => PcmOut::I32(&mut o[s..e]),
+        PcmOut::F32(o) => PcmOut::F32(&mut o[s..e]),
+        _ => unreachable!("dsd2pcm_frames_convert makes only these three"),
+    }
 }
 
 /// The C user pointer, moved into the progress closure. It is only handed back to the caller's

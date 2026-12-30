@@ -24,7 +24,11 @@ to +3 dB SACD (about 71 %). The modulator is deterministic (IEEE-754 doubles, no
 numbers) and pure Python.
 """
 
+import ctypes
 import math
+import os
+import subprocess
+import tempfile
 
 import numpy as np
 from scipy import signal
@@ -167,3 +171,33 @@ class ModulatorN:
             r.pop()
         self.n += len(out)
         return np.frombuffer(bytes(out), dtype=np.uint8)
+
+
+class ModulatorC(ModulatorN):
+    """``ModulatorN`` with its loop in C (``modulator.c``), for speed: the same operations in
+    the same order in the same doubles, so the same bits. ``load(cc)`` compiles it first."""
+
+    lib = None
+
+    @classmethod
+    def load(cls, cc):
+        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modulator.c")
+        with tempfile.TemporaryDirectory() as d:
+            so = os.path.join(d, "modulator.so")
+            subprocess.run([cc, "-O2", "-std=c11", "-ffp-contract=off", "-shared", "-fPIC", "-o", so, src], check=True)
+            cls.lib = ctypes.CDLL(so)
+        cls.lib.modulate.restype = ctypes.c_longlong
+
+    def process(self, x):
+        x = np.ascontiguousarray(x, dtype=np.float64)
+        out = np.zeros(len(x), dtype=np.uint8)
+        arr = ctypes.c_double * self.n_
+        e, r = arr(*self.e), arr(*self.r)
+        bad = self.lib.modulate(
+            ctypes.c_int(self.n_), arr(*self.c), arr(*self.d), e, r, ctypes.c_double(self.limit),
+            x.ctypes.data_as(ctypes.c_void_p), out.ctypes.data_as(ctypes.c_void_p), ctypes.c_longlong(len(x)))
+        if bad >= 0:
+            raise RuntimeError(f"modulator unstable at sample {self.n + bad}")
+        self.e, self.r = list(e), list(r)
+        self.n += len(x)
+        return out

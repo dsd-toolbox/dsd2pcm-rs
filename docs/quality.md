@@ -179,6 +179,26 @@ transcription of `modulator.py` for speed; its DSD64 file matches the SHA-256 re
 the Python one. The 44.1 kHz rows were measured later, with the change that added that rate and
 2^17-point FFTs; every other row was measured again beside them, and no figure moved.
 
+**Dynamic range.** The same with the tone at -60 dB SACD, in the style of
+AES17 but not to that standard: 60 dB plus the distance from the tone to the noise and
+distortion beside it, 20 Hz to 20 kHz. Not measured at 44.1 kHz.
+
+| Source | Output (kHz) | Dynamic range: source / 24 bits / float (dB) | A-weighted: source / 24 bits / float (dB) | Noise beside the tone: source / 24 bits / float (dBFS) |
+|---|---:|---:|---:|---:|
+| DSD64 | 88.2 | 148.3 / 142.1 / 147.7 | 151.6 / 144.4 / 150.9 | -154.3 / -148.1 / -153.8 |
+| DSD64 | 176.4 | 148.3 / 144.2 / 147.9 | 151.6 / 146.7 / 151.1 | -154.3 / -150.2 / -154.0 |
+| DSD64 | 352.8 | 148.3 / 145.7 / 147.9 | 151.6 / 148.4 / 151.0 | -154.3 / -151.7 / -153.9 |
+| DSD128 | 88.2 | 166.3 / 143.3 / 157.2 | 168.3 / 145.4 / 159.3 | -172.4 / -149.4 / -163.2 |
+| DSD128 | 176.4 | 166.3 / 146.3 / 158.1 | 168.3 / 148.3 / 160.2 | -172.4 / -152.3 / -164.1 |
+| DSD128 | 352.8 | 166.3 / 149.0 / 157.8 | 168.3 / 151.1 / 159.9 | -172.4 / -155.0 / -163.8 |
+| DSD256 | 88.2 | 168.7 / 143.4 / 156.8 | 170.6 / 145.5 / 159.0 | -174.8 / -149.4 / -162.9 |
+| DSD256 | 176.4 | 168.7 / 146.2 / 157.6 | 170.6 / 148.2 / 159.7 | -174.8 / -152.2 / -163.6 |
+| DSD256 | 352.8 | 168.7 / 148.9 / 157.4 | 170.6 / 150.9 / 159.5 | -174.8 / -154.9 / -163.4 |
+
+At 88.2 kHz the 24-bit rounding costs 6.5 dB of A-weighted dynamic range at DSD64, 13.9 dB at
+DSD128 and 13.5 dB at DSD256, with this very quiet source. All of it lies below -145 dBFS: this is
+of use for measuring and further processing, and nobody can be expected to hear it.
+
 CPU time on one core (`--single-thread`, reading and writing the file included; 300 s of
 DSD64 stereo, user and system time, median of 7 interleaved runs, on an AMD Ryzen 9 5950X
 shared with other jobs; compare within a row only):
@@ -188,6 +208,35 @@ shared with other jobs; compare within a row only):
 | 88.2 | 0.616 % of real time | 0.604 % | 0.625 % |
 | 176.4 | 0.721 % | 0.734 % | 0.752 % |
 | 352.8 | 0.921 % | 0.907 % | 0.948 % |
+
+### Very quiet DSD256 in 24 bits
+
+The noise that DSD leaves in the output dithers the 24-bit rounding only while it is larger than
+about a step. This is what the 8th-order modulator leaves with no input at all (88.2 kHz output;
+with the 40 kHz filter 176.4 and 352.8 kHz are the same within 5 %; 44.1 kHz was not measured), in steps of 24 bits:
+
+| Source | Filter | RMS, float output | Peak, float output | Peak, 24-bit output |
+|---|---|---:|---:|---:|
+| DSD64 | 40 kHz | 1 250 | 9 330 | 9 330 |
+| DSD64 | 30 kHz | 67.7 | 359 | 359 |
+| DSD128 | 40 kHz | 3.74 | 23.9 | 24 |
+| DSD128 | 30 kHz | 0.21 | 1.38 | 1 |
+| DSD256 | 40 kHz | 0.055 | 0.25 | 0 |
+| DSD256 | 30 kHz | 0.042 | 0.25 | 0 |
+
+At DSD256 every sample is below half a step, so the 24-bit output is exact zeros, and a 1050 Hz tone of
+0.4 steps (-146 dBFS) disappears with it; the float output has the tone at its level. At DSD64 and
+DSD128 with the 40 kHz filter the same tone is still there in 24 bits. A test holds this
+(`quiet_dsd256_vanishes_in_24_bits_and_not_in_float`). With the 30 kHz filter DSD128 is on the edge. A
+noisier DSD256 modulator leaves more, and may dither the rounding itself (not measured here).
+
+There is no dither option for 24 bits. The float output solves the same problem without adding
+noise; TPDF dither would add about -145 dBFS at 88.2 kHz to every file made with it, which is
+5 dB more than the noise of the rounding it repairs.
+
+These two tables: dsd2pcm at commit `8ba5431`, the signals `quiet_sine1k_m60` and `quiet_silence` of
+[tools/quality](../tools/quality/README.md), the same decoders and versions as above (`gen_signals.py --cc cc`,
+`report.py --word-length`). The same run gave the SINAD table above again, without its 44.1 kHz rows, to the last digit.
 
 ### The three filters side by side
 
@@ -272,7 +321,10 @@ These facts explain why the output can be trusted and why it is the same everywh
 - **Level.** 0 dB SACD becomes -6 dBFS. That leaves room for the +3.1 dB SACD peaks that the
   standard allows.
 - **Rounding, no dither.** The 24-bit rounding noise is far below the noise of any DSD64
-  source, so dither would add noise without a benefit. DSD silence stays exact zero.
+  source, so dither would add noise without a benefit. DSD silence stays exact zero. A quiet
+  DSD256 source can leave less than half a 24-bit step, which rounds to zero
+  ([figures](#very-quiet-dsd256-in-24-bits)): the 32-bit float output keeps it and adds no
+  noise.
 - **No partial files.** The output is written to a temporary file and renamed when complete.
 - **Untrusted input.** Every reader checks sizes and counts before it allocates or reads.
   A damaged file is refused unless you ask for salvage mode, and then every gap is reported.

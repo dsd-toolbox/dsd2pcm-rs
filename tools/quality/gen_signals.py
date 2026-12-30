@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Generates the test signals of signals.toml: PCM test files (WAV) and DSD files (DSF).
 
-    python gen_signals.py --out OUT [--only ID,ID] [--jobs N] [--sox PATH] [--no-sox]
+    python gen_signals.py --out OUT [--only ID,ID] [--jobs N] [--sox PATH] [--no-sox] [--cc CC]
 
 Writes, for each signal and source rate:
     OUT/pcm/<id>-p88.wav           the PCM test file (24-bit; pcm sources only)
@@ -262,6 +262,7 @@ def run_job(job, cfg, out, sox, force):
     meta["ntf_corner_hz"] = corner
     meta["ntf_order"] = order
     n_out = round(layout(sig)[2] * rate)
+    high_order = modulator.ModulatorC if modulator.ModulatorC.lib else modulator.ModulatorN
     block = 1 << 20
     packed = []
     if src != "dsd":
@@ -269,7 +270,7 @@ def run_job(job, cfg, out, sox, force):
         meta["interpolator"] = {"taps": int(len(interp.h)), "kaiser_beta": float(interp.beta), "up": interp.up, "down": interp.down}
     for c in range(2):
         lim = sig.get("ntf_limit", 8.0)
-        m = modulator.Modulator(b, a, lim) if order == 5 else modulator.ModulatorN(b, a, lim)
+        m = modulator.Modulator(b, a, lim) if order == 5 else high_order(b, a, lim)
         if src != "dsd":
             gen = interp.blocks(q[c].astype(np.float64) * 2.0**-23, n_out, block)
         else:
@@ -290,6 +291,7 @@ def main():
     ap.add_argument("--sox", default="sox", help="SoX with DSD support (mansr's SoX-DSD)")
     ap.add_argument("--no-sox", action="store_true")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--cc", help="a C compiler: runs the 8th-order modulator's loop in C (modulator.c), the same bits in seconds")
     a = ap.parse_args()
     cfg = tomllib.load(open(a.signals, "rb"))
     os.makedirs(os.path.join(a.out, "pcm"), exist_ok=True)
@@ -303,7 +305,9 @@ def main():
     for j in jobs:  # write the PCM files serially so parallel jobs never race on them
         if j[1] in ("p88", "p96"):
             run_pcm_only(j, cfg, a.out)
-    with ProcessPoolExecutor(a.jobs) as ex:
+    # Every worker loads the C loop itself: a class attribute does not reach a spawned process.
+    init = {"initializer": modulator.ModulatorC.load, "initargs": (a.cc,)} if a.cc else {}
+    with ProcessPoolExecutor(a.jobs, **init) as ex:
         futs = [ex.submit(run_job, j, cfg, a.out, a.sox, a.force) for j in jobs]
         for f in futs:
             name, meta = f.result()

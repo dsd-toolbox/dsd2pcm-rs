@@ -137,7 +137,7 @@ fn run(case: &Case, h: *mut dsd2pcm_frames, cfg: &dsd2pcm_frames_config) {
     } else {
         0
     };
-    let format = u32::from(case.format % 3);
+    let format = u32::from(case.format % 4);
     // SAFETY: a live handle.
     let expected = unsafe { dsd2pcm_frames_output_bytes(h, frames, format) };
 
@@ -295,7 +295,7 @@ fn run(case: &Case, h: *mut dsd2pcm_frames, cfg: &dsd2pcm_frames_config) {
         && matches!(case.stats % 8, 0..=3)
         && case.stats / 8 % 5 == 0
         && flag == 0
-        && format < 2;
+        && format < 3;
     if clean {
         assert_eq!(rc, DSD2PCM_OK, "a valid run was refused");
     }
@@ -317,7 +317,7 @@ fn run(case: &Case, h: *mut dsd2pcm_frames, cfg: &dsd2pcm_frames_config) {
     }
 
     // Frames one pointer each and the same frames in one buffer convert alike.
-    if clean && ptr_mode && rc == DSD2PCM_OK && format == DSD2PCM_FORMAT_I32 && frames > 0 {
+    if clean && ptr_mode && rc == DSD2PCM_OK && format != DSD2PCM_FORMAT_S24LE && frames > 0 {
         let mut joined = Vec::with_capacity(frames * fb);
         for &p in &ptrs {
             // SAFETY: each entry is `fb` bytes inside the pool (clean: none NULL or moved).

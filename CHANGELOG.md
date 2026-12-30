@@ -17,11 +17,16 @@ Unchanged: 24 bits are the default, and every 24-bit sample, WAV file and FLAC f
 - Library: `PcmOptions::start` starts a conversion at any output sample, with the same samples as the whole conversion from there on; `convert::output_samples` gives the exact length before it starts; `DsdRead::skip_bytes` lets a reader of your own skip the input before the start.
 - The measured responses of the precise filter for DSD128 and DSD256 input: at least 150 dB of stopband at every rate and cutoff ([table](docs/quality.md#dsd128-and-dsd256-input-from-the-taps)).
 - `--bits 32f` writes a WAV file of 32-bit float samples: the filter's samples without rounding to 24 bits, without dither, and with nothing above full scale cut. With a very quiet source the measured SINAD of the precise filter rises from 141.8 to 146.0 dB (DSD64), from 143.4 to 153.2 dB (DSD128) and from 143.4 to 153.1 dB (DSD256) at 88.2 kHz ([figures for all rates](docs/quality.md#24-bits-against-32-bit-float)). FLAC stays 24-bit: with it the option is refused with exit status 2.
-- Library: `OutputOptions::bits` and `OutputBits` for files; `convert::dsd_to_f32` and `dsd_to_f64`, which give a player blocks of samples at every DSD rate; `PcmOut::F32` and `PcmOut::F64` for `frames::Converter`; `WavWriter::format`. The C library is unchanged and writes 24 bits.
+- Library: `OutputOptions::bits` and `OutputBits` for files; `convert::dsd_to_f32` and `dsd_to_f64`, which give a player blocks of samples at every DSD rate; `PcmOut::F32` and `PcmOut::F64` for `frames::Converter`; `WavWriter::format`.
+- C library: the same samples with `dsd2pcm_file_options.output_bits` set to `DSD2PCM_BITS_F32` for WAV files (appended; zero means 24 bits, as before) and with the format `DSD2PCM_FORMAT_F32` for `dsd2pcm_frames_convert`. The ABI version stays 1.
 
 ### Changed
 
 - `dsd_to_pcm` and `dsd_to_pcm_with` follow the encoding of the `WavWriter` they are given: 24-bit integers, or 32 or 64-bit floats. Up to 0.3.5 they wrote 24-bit samples into a file of any encoding, which made it unreadable; 16 and 32-bit integer files are now refused (`Error::Unsupported`).
+
+### Documentation
+
+- The documentation said that the noise of DSD always dithers the rounding to 24 bits. That holds for DSD64. With a very quiet DSD256 source the noise is below half a 24-bit step, and modulated silence becomes exact zeros in 24 bits ([figures](docs/quality.md#very-quiet-dsd256-in-24-bits)). `--bits 32f` keeps it. All of this is below -125 dBFS, which nobody can be expected to hear.
 
 ## 0.3.5 - 2026-12-24
 
