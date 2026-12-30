@@ -247,12 +247,28 @@ fn convert_file_rejects_nulls_and_bad_values() {
         f(&mut x);
         call(i.as_ptr(), o.as_ptr(), &x)
     };
-    assert_eq!(mutate(&|x| x.rate_hz = 44_100), DSD2PCM_E_INVALID_ARGUMENT);
+    assert_eq!(mutate(&|x| x.rate_hz = 48_000), DSD2PCM_E_INVALID_ARGUMENT);
     assert_eq!(mutate(&|x| x.rate_hz = 0), DSD2PCM_E_INVALID_ARGUMENT);
     assert_eq!(mutate(&|x| x.cutoff = 3), DSD2PCM_E_INVALID_ARGUMENT);
     assert_eq!(mutate(&|x| x.filter = 4), DSD2PCM_E_INVALID_ARGUMENT);
     assert_eq!(mutate(&|x| x.filter = DSD2PCM_FILTER_PRECISE), DSD2PCM_OK);
     assert_eq!(mutate(&|x| x.filter = DSD2PCM_FILTER_FAST), DSD2PCM_OK);
+    // 44.1 kHz: the precise filter at the standard cutoff only.
+    assert_eq!(mutate(&|x| x.rate_hz = 44_100), DSD2PCM_OK);
+    assert_eq!(
+        mutate(&|x| {
+            x.rate_hz = 44_100;
+            x.filter = DSD2PCM_FILTER_FAST
+        }),
+        DSD2PCM_E_INVALID_ARGUMENT
+    );
+    assert_eq!(
+        mutate(&|x| {
+            x.rate_hz = 44_100;
+            x.cutoff = DSD2PCM_CUTOFF_LOW
+        }),
+        DSD2PCM_E_INVALID_ARGUMENT
+    );
     // pysacd's filter: 88.2 and 176.4 kHz, standard cutoff only.
     assert_eq!(mutate(&|x| x.filter = DSD2PCM_FILTER_PYSACD), DSD2PCM_OK);
     assert_ne!(
@@ -506,6 +522,7 @@ fn frames_convert_matches_rust() {
     let cases = [
         (176_400, 2u32, 6.0, DSD2PCM_FILTER_DEFAULT, 0u64, true),
         (88_200, 1, 0.0, DSD2PCM_FILTER_DEFAULT, 5, false),
+        (44_100, 2, 3.0, DSD2PCM_FILTER_DEFAULT, 5, true),
         (352_800, 6, 3.0, DSD2PCM_FILTER_DEFAULT, 0, true),
         (352_800, 2, 3.0, DSD2PCM_FILTER_PRECISE, 0, true),
         (176_400, 1, 0.0, DSD2PCM_FILTER_PRECISE, 7, false),

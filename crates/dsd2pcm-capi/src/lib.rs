@@ -112,7 +112,7 @@ pub const DSD2PCM_FILTER_PYSACD: u32 = 1;
 /// folds into the passband, SINAD 142 to 145 dB with a quiet source.
 pub const DSD2PCM_FILTER_PRECISE: u32 = 2;
 /// Filter and quantiser: lower CPU, lower quality: scarletbook-pcm 0.7.0's filters at
-/// every rate and cutoff, rounded without dither, the same bytes as scarletbook-pcm (the
+/// every rate but 44100 and every cutoff, rounded without dither, the same bytes as scarletbook-pcm (the
 /// default of 0.1.x). SINAD about 122 dB with a quiet source (116 dB with the wide cutoff),
 /// at about 0.55 times the precise filter's CPU time on one core. (Since 0.2.0.)
 pub const DSD2PCM_FILTER_FAST: u32 = 3;
@@ -146,7 +146,7 @@ pub struct dsd2pcm_file_options {
     /// it). Must be at least the 0.1.0 size; the library reads or writes only the fields it
     /// knows.
     pub struct_size: u32,
-    /// Output rate: 88200, 176400 or 352800.
+    /// Output rate: 44100 (the precise filter at the standard cutoff only), 88200, 176400 or 352800.
     pub rate_hz: u32,
     /// `DSD2PCM_CUTOFF_*`.
     pub cutoff: u32,
@@ -233,7 +233,7 @@ pub struct dsd2pcm_frames_config {
     /// it). Must be at least the 0.1.0 size; the library reads or writes only the fields it
     /// knows.
     pub struct_size: u32,
-    /// Output rate: 88200, 176400 or 352800.
+    /// Output rate: 44100 (the precise filter at the standard cutoff only), 88200, 176400 or 352800.
     pub rate_hz: u32,
     /// `DSD2PCM_CUTOFF_*`.
     pub cutoff: u32,
@@ -513,7 +513,8 @@ pub(crate) fn guard_value<T>(fallback: T, f: impl FnOnce() -> T) -> T {
 }
 
 pub(crate) fn rate(hz: u32) -> Result<PcmRate, Fail> {
-    PcmRate::from_hz(hz).ok_or_else(|| invalid(format!("rate {hz} Hz: 88200, 176400 or 352800")))
+    PcmRate::from_hz(hz)
+        .ok_or_else(|| invalid(format!("rate {hz} Hz: 44100, 88200, 176400 or 352800")))
 }
 
 pub(crate) fn cutoff(c: u32) -> Result<Cutoff, Fail> {

@@ -102,6 +102,21 @@ pub(crate) const F80: [i32; 109] = [
     -61, 5, 72, -25, -61,
 ];
 
+/// The tap scale of [`F20`]: its taps sum to 2^22.
+pub(crate) const Q_F20: i32 = 22;
+/// Sharp filter at 88.2 kHz for 44.1 kHz output, used twice: passband 20 kHz, stopband from 24.1 kHz (what folds onto 0 to 20 kHz). Length 121, taps scaled by 2^22.
+#[rustfmt::skip]
+pub(crate) const F20: [i32; 61] = [
+    2107190, 1333597, -10016, -440604, 9895, 259705, -9699, -180609,
+    9427, 135539, -9090, -106024, 8691, 84981, -8241, -69106,
+    7746, 56666, -7219, -46649, 6665, 38443, -6100, -31630,
+    5526, 25940, -4962, -21165, 4404, 17162, -3874, -13802,
+    3362, 11003, -2891, -8673, 2446, 6761, -2051, -5191,
+    1686, 3933, -1374, -2917, 1089, 2131, -860, -1506,
+    649, 1050, -494, -690, 348, 452, -255, -261,
+    157, 159, -112, -77, 86,
+];
+
 /// The tap scale of [`S1_X2`]: its taps sum to 2^30.
 pub(crate) const Q_S1_X2: i32 = 30;
 /// First stage for DSD128, 40 and 30 kHz filters, 5644.8 kHz, passband 40 kHz, stopbands k x 352.8 kHz +- 48 kHz, factor (1 + z^-1)^2 (1 + z^-4), integer search of 300000 annealing steps (seed 1). Length 159, taps scaled by 2^30.

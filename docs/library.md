@@ -37,6 +37,7 @@ fn main() -> Result<(), dsd2pcm::Error> {
 
 - `PcmOptions::new(rate)` has the defaults of the tool: the 40 kHz cutoff, the `precise`
   filter, 0 dB gain, all cores. The `with_` methods change one setting each.
+- `PcmRate::Hz44100` takes only the default cutoff and the `precise` filter.
 - `Cutoff::Low` is the 30 kHz filter. `Filter::Fast` and `Filter::Pysacd` are the other
   filters ([user guide](user-guide.md#rate-cutoff-and-filter)).
 - `Threads` is `All`, `Single` or `Count(n)`. The output bytes are the same with each.
@@ -130,6 +131,19 @@ It prints `4704 samples, clipped: 0`. `convert_run` takes several frames in one 
 - Make one converter for each thread: the calls take `&mut self`. A converter is `Send` and
   `Sync`. It allocates its buffers when it is made; a call that succeeds allocates nothing.
 - With `Filter::Fast`, the interface and the output bytes are those of scarletbook-pcm 0.7.0.
+
+## Start inside a track
+
+To seek, or to answer a request for a range of a stream, set `PcmOptions::start` to the first
+output sample wanted (for each channel). The samples are those of the whole conversion from there
+on, bit for bit. The DSF and DFF readers seek past the input before them; a reader of your own can
+do the same with `DsdRead::skip_bytes`, and without it is read through.
+
+`convert::output_samples` gives the exact number of output samples before the conversion starts,
+for a length header.
+
+Both work at every DSD rate and output rate with `precise` and `fast`. `Filter::Pysacd` refuses a
+start, because its dither runs from the beginning.
 
 ## Floating-point output
 

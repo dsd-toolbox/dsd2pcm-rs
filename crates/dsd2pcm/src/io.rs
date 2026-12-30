@@ -156,6 +156,14 @@ pub trait DsdRead {
     /// beyond [`DsdInfo::samples`] (the DSF reader sets them to the idle pattern `0x69`'s
     /// bits).
     fn read_bytes(&mut self, max_bytes: usize, out: &mut [Vec<u8>]) -> Result<usize>;
+    /// Moves past up to `max_bytes` bytes per channel without delivering them, and returns how
+    /// many it passed: fewer than asked for, or none, is no error, and the caller reads and
+    /// drops the rest. Called before the first [`DsdRead::read_bytes`], for a conversion that
+    /// starts inside the stream ([`crate::PcmOptions::start`]). By default it passes none.
+    fn skip_bytes(&mut self, max_bytes: u64) -> Result<u64> {
+        let _ = max_bytes;
+        Ok(0)
+    }
     /// The damaged stretches found so far, in order, when the reader was opened in salvage
     /// mode (`new_salvage`); always empty otherwise. Complete once the stream has ended.
     fn gaps(&self) -> &[Gap] {

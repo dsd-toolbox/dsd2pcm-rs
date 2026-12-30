@@ -78,7 +78,12 @@ fuzz_target!(|case: Case| {
     let file = w.into_inner().into_inner();
 
     let mut opts = PcmOptions::new(pick(
-        &[PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800],
+        &[
+            PcmRate::Hz88200,
+            PcmRate::Hz176400,
+            PcmRate::Hz352800,
+            PcmRate::Hz44100,
+        ],
         case.rate,
     ));
     opts.cutoff = pick(&[Cutoff::Standard, Cutoff::Low, Cutoff::Wide], case.cutoff);

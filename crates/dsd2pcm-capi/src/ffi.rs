@@ -413,7 +413,7 @@ pub unsafe extern "C" fn dsd2pcm_frames_frame_bytes(conv: *const dsd2pcm_frames)
     unsafe { query(conv, |h| h.frame_bytes()) }
 }
 
-/// Output samples per channel per frame: 1176, 2352 or 4704. 0 if `conv` is NULL.
+/// Output samples per channel per frame: 588, 1176, 2352 or 4704. 0 if `conv` is NULL.
 ///
 /// # Safety
 /// `conv` is NULL or a live handle.

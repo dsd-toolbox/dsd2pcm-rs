@@ -12,8 +12,8 @@ mod pysacd_taps;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Filter {
-    /// The precise filter (the default): the 30, 40 kHz and wide cutoffs at every rate,
-    /// like [`Filter::Fast`], with exact integer arithmetic, the same linear phase and
+    /// The precise filter (the default): the 30, 40 kHz and wide cutoffs at every rate from
+    /// 88.2 kHz, like [`Filter::Fast`], and the only filter of 44.1 kHz output, with exact integer arithmetic, the same linear phase and
     /// centring, and the same quantiser (rounded, not dithered), but at least 150 dB of
     /// stopband wherever ultrasonic content would fold into the passband (scarletbook-pcm's
     /// filters: about 110 dB) and less passband ripple. SINAD with a quiet source 142 to
@@ -21,8 +21,8 @@ pub enum Filter {
     /// time of [`Filter::Fast`] on one core (1.5 to 2.3 times). See `docs/quality.md`.
     #[default]
     Precise,
-    /// Lower CPU, lower quality: scarletbook-pcm 0.7.0's filters (every rate and
-    /// [`crate::Cutoff`]), rounded without dither, the same bytes as scarletbook-pcm. The
+    /// Lower CPU, lower quality: scarletbook-pcm 0.7.0's filters (every rate from
+    /// 88.2 kHz and every [`crate::Cutoff`]), rounded without dither, the same bytes as scarletbook-pcm. The
     /// default of 0.1.x. Its stopband (about 110 dB) limits SINAD to about 122 dB with a
     /// quiet source (116 dB with the wide cutoff); see `docs/quality.md`.
     Fast,

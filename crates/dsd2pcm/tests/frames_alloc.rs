@@ -80,7 +80,12 @@ fn calls() -> Vec<(usize, usize, bool, bool, bool)> {
 /// converters ran.
 fn case(filter: Filter) -> usize {
     let mut made = 0;
-    for rate in [PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800] {
+    for rate in [
+        PcmRate::Hz44100,
+        PcmRate::Hz88200,
+        PcmRate::Hz176400,
+        PcmRate::Hz352800,
+    ] {
         for cutoff in [Cutoff::Standard, Cutoff::Low, Cutoff::Wide] {
             for ch in [1u8, 2, 6] {
                 let cfg = PcmConfig::new(rate, cutoff, ch).with_filter(filter);

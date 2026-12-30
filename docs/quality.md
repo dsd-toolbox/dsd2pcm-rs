@@ -11,6 +11,7 @@ date, version and measuring tool.
 | Change against the previous release: SINAD, THD, noise floor, alias rejection, null | [audioproof](https://github.com/dsd-toolbox/audioproof) | for every release candidate | yes |
 | Output bytes: SHA-256 at every SIMD level | the tests | on every pull request | yes |
 | Absolute figures under [Measured quality](#measured-quality) | the scripts in [tools/quality](../tools/quality/README.md) | 2026-11-23, the code of 0.2.0 | no |
+| [44.1 kHz output](#441-khz-output), and [DSD128 and DSD256 input](#dsd128-and-dsd256-input-from-the-taps) | the same scripts | with the change that added 44.1 kHz output, after 0.3.5 | no |
 | [Speed](#speed) in multiples of playing speed | the benchmarks of the repository | 2026-11-24, pre-release builds of 0.2.0 | no; a release candidate is compared with the previous release |
 
 ## Checked for every release
@@ -81,28 +82,93 @@ Also measured then, at every rate and cutoff:
 - The output is rounded to 24 bits, not dithered. The rounding noise is -153 dBFS from
   20 Hz to 20 kHz at 176.4 kHz.
 
-Not measured: the whole filter for DSD128 and DSD256 input (below are only the SINAD,
-dynamic range and quiet noise of 24 bits against 32-bit float).
+The figures above are for DSD64 input at 88.2 kHz and above. 44.1 kHz output, and DSD128 and
+DSD256 input, have their own sections below.
+
+### 44.1 kHz output
+
+`--rate 44100` is for players that take no more than 48 kHz, such as some network speakers. It has
+one response, with the precise filter only: flat to 20 kHz, and down by at least 155 dB from
+24.1 kHz, which is where content starts to fold back below 20 kHz (44.1 - 20 = 24.1). From the
+taps, for DSD64, DSD128 and DSD256 input:
+
+| | DSD64 | DSD128 | DSD256 |
+|---|---:|---:|---:|
+| Largest deviation from the DC gain to 20 kHz | 0.0005 dB | 0.0008 dB | 0.0014 dB |
+| -0.1 dB point | 20.57 kHz | 20.57 kHz | 20.57 kHz |
+| -3 dB point | 21.5 kHz | 21.5 kHz | 21.5 kHz |
+| Stopband from 24.1 kHz | 157.9 dB | 161.0 dB | 155.3 dB |
+| Worst alias into 0-20 kHz | 158.0 dB | 161.0 dB | 155.3 dB |
+| Rejection of 24.1-64.1 kHz, the band next to the audio band | 174.3 dB | 174.3 dB | 174.3 dB |
+| Phase | linear | linear | linear |
+| Delay | none (centred) | none (centred) | none (centred) |
+| Whole impulse response, each side | 1.57 ms | 1.57 ms | 1.57 ms |
+| Ringing above -60 dB, each side | 0.61 ms | 0.61 ms | 0.61 ms |
+| Step overshoot | 8.9 % | 8.9 % | 8.9 % |
+
+- **What folds back is only near the top.** Content from 22.05 to 24.1 kHz, where the filter goes
+  from 9.9 dB down to its stopband, folds onto 20 to 22.05 kHz, above the audio band. Nothing that
+  folds onto 0-20 kHz passes with less than 155 dB of rejection.
+- **No delay to compensate.** Output sample *n* is centred on DSD64 sample 64*n* (128*n* and 256*n*
+  at DSD128 and DSD256). A program that streams needs 1.57 ms of DSD after a sample to compute it.
+- **The ringing is at 21 to 24 kHz**, closer to the audio band than at the other rates and about
+  twice as long as the 40 kHz filter's: the price of a steep filter just above 20 kHz. Use a higher
+  rate when the player takes one.
+- **End to end**, the tone of [the comparison below](#24-bits-against-32-bit-float) measures SINAD 139.5 dB (DSD64) to 140.3 dB
+  (DSD128) with 24 bits. The 24-bit rounding sets it: at this rate all of its noise lies within
+  22.05 kHz, 3 dB more in the audio band than at 88.2 kHz.
+- **How it is made.** The first stages of the 88.2 kHz conversion run a second time at 176.4 kHz,
+  and one steep filter of 121 taps works at 88.2 kHz. A stopband from 22.05 kHz would need twice
+  the taps and ring twice as long, to protect only 20 to 22.05 kHz.
+- **CPU time** is less than at 88.2 kHz: 0.52 % of real time against 0.60 % on one core
+  (`--single-thread`, 120 s of DSD64 stereo noise, user time, median of 5 interleaved runs, AMD Ryzen 9
+  5950X that other jobs were using too).
+
+### DSD128 and DSD256 input, from the taps
+
+The composite responses of the precise filter for each input rate (`filters.py --precise`). Only
+the first stage differs from DSD64's:
+
+| Input | Output (kHz) | Filter | Largest deviation in the passband (dB) | -3 dB (kHz) | Stopband (dB) | Worst alias into 0-20 kHz (dB) |
+|---|---|---|---:|---:|---:|---:|
+| DSD64 | 44.1 | 20 kHz (the only one) | ±0.0005 | 21.5 | 157.9 | 158.0 |
+| DSD128 | 44.1 | 20 kHz (the only one) | ±0.0008 | 21.5 | 161.0 | 161.0 |
+| DSD128 | 88.2, 176.4, 352.8 | 30 kHz | ±0.0018 to 0.0021 | 32.0 | 161.0 | 161.0 |
+| DSD128 | 88.2, 176.4, 352.8 | 40 kHz | ±0.0018 to 0.0020 | 42.6 | 161.0 | 161.0 |
+| DSD128 | 176.4, 352.8 | wide | ±0.0017 | 82.7 to 85.3 | 154.2 | 154.2 |
+| DSD256 | 44.1 | 20 kHz (the only one) | ±0.0014 | 21.5 | 155.3 | 155.3 |
+| DSD256 | 88.2, 176.4, 352.8 | 30 kHz | ±0.0017 to 0.0018 | 32.0 | 155.1 | 155.3 |
+| DSD256 | 88.2, 176.4, 352.8 | 40 kHz | ±0.0018 to 0.0020 | 42.6 | 155.1 | 155.3 |
+| DSD256 | 176.4, 352.8 | wide | ±0.0016 | 82.7 to 85.3 | 150.5 | 150.6 |
+
+The stopband starts where the [table of the cutoffs](user-guide.md#rate-cutoff-and-filter) says
+"removes from". As for DSD64, at least 150 dB lies between any content that folds and the audio band, and there is no delay.
+
+Measured with (both sections): the taps and tools of the change that added 44.1 kHz output
+(dsd2pcm 0.3.5 and later, unreleased), Python 3.15.3, NumPy 2.5.5; dsd-measure not used.
 
 ### 24 bits against 32-bit float
 
 `--bits 32f` writes the filter's samples without the 24-bit rounding. The same 1 kHz tone at
 0 dB SACD from the 8th-order modulator, at three DSD rates, converted with the precise filter
-(40 kHz) both ways:
+(40 kHz; at 44.1 kHz output its only response, 20 kHz) both ways:
 
 | Source | Output (kHz) | SINAD of the source (dB) | SINAD, 24 bits (dB) | SINAD, 32-bit float (dB) | Noise and distortion, 24 bits (dBFS) | Noise and distortion, 32-bit float (dBFS) |
 |---|---:|---:|---:|---:|---:|---:|
+| DSD64 | 44.1 | 146.9 | 139.5 | 145.3 | -145.5 | -151.3 |
 | DSD64 | 88.2 | 146.9 | 141.8 | 146.0 | -147.8 | -152.0 |
 | DSD64 | 176.4 | 146.9 | 143.6 | 146.4 | -149.6 | -152.4 |
 | DSD64 | 352.8 | 146.9 | 144.9 | 146.5 | -150.9 | -152.5 |
+| DSD128 | 44.1 | 165.5 | 140.3 | 150.2 | -146.3 | -156.3 |
 | DSD128 | 88.2 | 165.5 | 143.4 | 153.2 | -149.4 | -159.2 |
 | DSD128 | 176.4 | 165.5 | 146.4 | 155.2 | -152.4 | -161.3 |
 | DSD128 | 352.8 | 165.5 | 148.9 | 156.1 | -154.9 | -162.1 |
+| DSD256 | 44.1 | 168.0 | 140.2 | 150.2 | -146.3 | -156.2 |
 | DSD256 | 88.2 | 168.0 | 143.4 | 153.1 | -149.4 | -159.1 |
 | DSD256 | 176.4 | 168.0 | 146.3 | 154.9 | -152.3 | -160.9 |
 | DSD256 | 352.8 | 168.0 | 148.7 | 155.8 | -154.8 | -161.8 |
 
-At DSD64 the float output comes within 0.4 to 0.9 dB of the source itself. At DSD128 and
+At DSD64 the float output comes within 0.4 to 1.6 dB of the source itself. At DSD128 and
 DSD256 the source is quieter than any output here, and the float output gains 7 to 10 dB. The
 24-bit output itself has not changed.
 
@@ -110,11 +176,12 @@ Measured on 2026-12-26 with dsd2pcm at commit `b9abf83`, the signal `quiet_sine1
 decoders `dsd2pcm-word24` and `dsd2pcm-word32f` of `tools/quality`, and `analyse.py` (20 Hz
 to 20 kHz), Python 3.14.10, NumPy 2.5.5, SciPy 1.18.1. The modulator's loop ran as a C
 transcription of `modulator.py` for speed; its DSD64 file matches the SHA-256 recorded for
-the Python one.
+the Python one. The 44.1 kHz rows were measured later, with the change that added that rate and
+2^17-point FFTs; every other row was measured again beside them, and no figure moved.
 
 **Dynamic range.** The same with the tone at -60 dB SACD, in the style of
 AES17 but not to that standard: 60 dB plus the distance from the tone to the noise and
-distortion beside it, 20 Hz to 20 kHz.
+distortion beside it, 20 Hz to 20 kHz. Not measured at 44.1 kHz.
 
 | Source | Output (kHz) | Dynamic range: source / 24 bits / float (dB) | A-weighted: source / 24 bits / float (dB) | Noise beside the tone: source / 24 bits / float (dBFS) |
 |---|---:|---:|---:|---:|
@@ -146,7 +213,7 @@ shared with other jobs; compare within a row only):
 
 The noise that DSD leaves in the output dithers the 24-bit rounding only while it is larger than
 about a step. This is what the 8th-order modulator leaves with no input at all (88.2 kHz output;
-with the 40 kHz filter the other rates are the same within 5 %), in steps of 24 bits:
+with the 40 kHz filter 176.4 and 352.8 kHz are the same within 5 %; 44.1 kHz was not measured), in steps of 24 bits:
 
 | Source | Filter | RMS, float output | Peak, float output | Peak, 24-bit output |
 |---|---|---:|---:|---:|
@@ -169,7 +236,7 @@ noise; TPDF dither would add about -145 dBFS at 88.2 kHz to every file made with
 
 These two tables: dsd2pcm at commit `8ba5431`, the signals `quiet_sine1k_m60` and `quiet_silence` of
 [tools/quality](../tools/quality/README.md), the same decoders and versions as above (`gen_signals.py --cc cc`,
-`report.py --word-length`). The same run gave the SINAD table above again, to the last digit.
+`report.py --word-length`). The same run gave the SINAD table above again, without its 44.1 kHz rows, to the last digit.
 
 ### The three filters side by side
 

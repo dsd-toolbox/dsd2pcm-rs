@@ -11,7 +11,7 @@ import json
 import math
 
 SETTINGS = ["88k2-30", "88k2-40", "176k4-30", "176k4-40", "176k4-wide", "352k8-30", "352k8-40", "352k8-wide"]
-NAMES = {"88k2": "88.2", "176k4": "176.4", "352k8": "352.8"}
+NAMES = {"44k1": "44.1", "88k2": "88.2", "176k4": "176.4", "352k8": "352.8"}
 
 
 def label(s):
@@ -40,7 +40,7 @@ def filter_table(F):
     out = ["| Rate (kHz) | Filter | Ripple to 20 kHz (dB) | Ripple to the passband edge (dB) | -3 dB (kHz) | Stopband (dB) | Worst alias into 0-20 kHz (dB) | Images (dB) | Ringing above -60 dB, each side (ms) | Step overshoot (%) | Delay |",
            "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
     for r in F["filters"]:
-        cut = {"30": "30 kHz", "40": "40 kHz", "wide": "wide", "pysacd": "pysacd preset"}[r["cutoff"]]
+        cut = {"20": "20 kHz", "30": "30 kHz", "40": "40 kHz", "wide": "wide", "pysacd": "pysacd preset"}[r["cutoff"]]
         if r.get("filter") == "precise":
             cut = "precise, " + cut
         out.append(f"| {r['rate'] / 1000:g} | {cut} | ±{r['max_dev_20k_db']:.4f} | ±{r['max_dev_pass_db']:.4f} (to {r['pass_hz'] / 1000:g} kHz) | "
@@ -187,7 +187,7 @@ def folding_table(R):
 
 def word_length_tables(R):
     """24 bits against 32-bit float (decoders dsd2pcm-word24 and dsd2pcm-word32f), by DSD rate."""
-    rows = [(d, s) for d in (64, 128, 256) for s in ("88k2", "88k2-30", "176k4", "352k8")]
+    rows = [(d, s) for d in (64, 128, 256) for s in ("44k1", "88k2", "88k2-30", "176k4", "352k8")]
     lab = lambda d, s: f"| DSD{d} | {NAMES[s.split('-')[0]]}{', 30 kHz filter' if s.endswith('-30') else ''}"
     out = []
     for sid, title, fields in (

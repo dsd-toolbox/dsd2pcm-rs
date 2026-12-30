@@ -30,7 +30,7 @@ What is tested, and when, is in [quality](docs/quality.md#what-is-tested).
 
 dsd2pcm reads DSF and DFF (DSDIFF) files: the files that DSD download stores sell, or that
 [sacdfs](https://github.com/dsd-toolbox/sacdfs) shows for a Super Audio CD image. It converts
-DSD64, DSD128 and DSD256, the three common DSD rates.
+DSD64, DSD128 and DSD256, the three common DSD rates, to PCM at 44.1, 88.2, 176.4 or 352.8 kHz.
 
 The steps below are for Linux. On Windows, start with
 [first conversion on Windows](docs/user-guide.md#first-conversion-on-windows); on a Mac, with

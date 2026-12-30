@@ -9,7 +9,7 @@ help text of the tool, so the two cannot differ.
 ## Synopsis
 
 ```text
-dsd2pcm [--format wav|flac] [--bits 24|32f] [--compression 0-8] [--no-tags] [--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage] [--] IN OUT
+dsd2pcm [--format wav|flac] [--bits 24|32f] [--compression 0-8] [--no-tags] [--rate 44100|88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage] [--] IN OUT
 ```
 
 `IN` is a DSF or DFF file with DSD64, DSD128 or DSD256 (DSD128 and DSD256 convert with the
@@ -37,10 +37,10 @@ when its name ends in `.flac`, else a WAV file ([FLAC output](user-guide.md#flac
 
 | Option | Values | Default | Notes |
 |---|---|---|---|
-| `--rate` | `88200`, `176400`, `352800` (Hz) | `176400` | Output sample rate. |
-| `--cutoff` | `30`, `40`, `wide` | `40` | Filter: passband to 30 kHz, 40 kHz, or 80 kHz (`wide`, 176.4 and 352.8 kHz only). `80` is accepted for `wide`. |
+| `--rate` | `44100`, `88200`, `176400`, `352800` (Hz) | `176400` | Output sample rate. `44100` is for players that take no more than 48 kHz: one response (passband to 20 kHz, stopband from 24.1 kHz), `--filter precise` only ([measured](quality.md#441-khz-output)). |
+| `--cutoff` | `30`, `40`, `wide` | `40` | Filter: passband to 30 kHz, 40 kHz, or 80 kHz (`wide`, 176.4 and 352.8 kHz only). `80` is accepted for `wide`. Not with `--rate 44100`, whose passband ends at 20 kHz: `30` and `wide` are refused there. |
 | `--gain` | -120 to +24 (dB) | `0` | Applied before the samples are rounded. Lower it when the tool warns of clipped samples ([gain and clipping](user-guide.md#gain-and-clipping)). |
-| `--filter` | `precise`, `fast`, `pysacd` | `precise` | `precise`: at least 150 dB of stopband for DSD64 input at every rate and cutoff (for DSD128 and DSD256 input, which only `precise` converts, the whole filter has not been measured). `default` is accepted for it. `fast`: the filter of scarletbook-pcm 0.7.0, the same bytes, about 110 dB of stopband, at about 0.55 times the CPU time of `precise` ([quality](quality.md#speed)); the default up to 0.1.2. `pysacd`: the filter and dithered quantiser of pysacd, computed in `f64`, 88.2 and 176.4 kHz only, standard cutoff only. |
+| `--filter` | `precise`, `fast`, `pysacd` | `precise` | `precise`: at least 150 dB of stopband at every input rate, output rate and cutoff ([DSD128 and DSD256](quality.md#dsd128-and-dsd256-input-from-the-taps), which only `precise` converts, included). `default` is accepted for it. `fast`: the filter of scarletbook-pcm 0.7.0 (not at 44.1 kHz), the same bytes, about 110 dB of stopband, at about 0.55 times the CPU time of `precise` ([quality](quality.md#speed)); the default up to 0.1.2. `pysacd`: the filter and dithered quantiser of pysacd, computed in `f64`, 88.2 and 176.4 kHz only, standard cutoff only. |
 | `--single-thread` | | all cores | Convert on the calling thread only. Not with `--threads` (a usage error, exit status 2). |
 | `--threads` | 1 to 256 | all cores | Convert on at most N threads, the calling one included (`Threads::Count` in Rust, `threads` in C). `1` is the same as `--single-thread`. 0, a count above 256 and giving both options together are usage errors (exit status 2). The output bytes are the same with any count. |
 | `--format` | `wav`, `flac` | by the name of `OUT`: `flac` if it ends in `.flac` (any case), else `wav`. The ending of another audio format, such as `.mp3`, is refused (exit status 2) unless this option is given; any other ending gets a WAV file and a note on standard error | The output file format. The release archives write both from 0.3.3 on. In a build of your own without the feature `flac-encode`, `--format flac` and a `.flac` name are usage errors (exit status 2). `--format wav` writes a WAV whatever the name, except one that ends in `.dsf` or `.dff`. |

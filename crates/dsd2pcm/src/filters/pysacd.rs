@@ -84,7 +84,7 @@ impl Pysacd {
         let three = match rate {
             PcmRate::Hz88200 => true,
             PcmRate::Hz176400 => false,
-            PcmRate::Hz352800 => {
+            PcmRate::Hz352800 | PcmRate::Hz44100 => {
                 return Err(Error::invalid(
                     ArgumentKind::Filter,
                     "the pysacd filter has 88.2 and 176.4 kHz only",
