@@ -13,6 +13,9 @@ Unchanged: 24 bits are the default, and every 24-bit sample, WAV file and FLAC f
 
 ### Added
 
+- 44.1 kHz output (`--rate 44100`, `PcmRate::Hz44100`, `rate_hz` 44100 in C) from DSD64, DSD128 and DSD256, for players that take no more than 48 kHz. It has the precise filter and one response: flat to 20 kHz within 0.0014 dB, and at least 155 dB down wherever content would fold back below 20 kHz, with no delay ([figures](docs/pcm-quality.md#441-khz-output)). The other rates give the same bytes as before.
+- Library: `PcmOptions::start` starts a conversion at any output sample, with the same samples as the whole conversion from there on; `convert::output_samples` gives the exact length before it starts; `DsdRead::skip_bytes` lets a reader of your own skip the input before the start.
+- The measured responses of the precise filter for DSD128 and DSD256 input: at least 150 dB of stopband at every rate and cutoff ([table](docs/pcm-quality.md#dsd128-and-dsd256-input-from-the-taps)).
 - `--bits 32f` writes a WAV file of 32-bit float samples: the filter's samples without rounding to 24 bits, without dither, and with nothing above full scale cut. With a very quiet source the measured SINAD of the precise filter rises from 141.8 to 146.0 dB (DSD64), from 143.4 to 153.2 dB (DSD128) and from 143.4 to 153.1 dB (DSD256) at 88.2 kHz ([figures for all rates](docs/pcm-quality.md#24-bits-against-32-bit-float)). FLAC stays 24-bit: with it the option is refused with exit status 2.
 - Library: `OutputOptions::bits` and `OutputBits` for files; `convert::dsd_to_f32` and `dsd_to_f64`, which give a player blocks of samples at every DSD rate; `PcmOut::F32` and `PcmOut::F64` for `frames::Converter`; `WavWriter::format`. The C library is unchanged and writes 24 bits.
 

@@ -45,14 +45,18 @@ number of clipped samples, in all and per channel:
 
 ## Choose the rate and the filter
 
-The output is 24-bit PCM (or [32-bit float](#32-bit-float)) at 88.2, 176.4 or 352.8 kHz (`--rate`), through one of three
+The output is 24-bit PCM (or [32-bit float](#32-bit-float)) at 44.1, 88.2, 176.4 or 352.8 kHz (`--rate`), through one of three
 linear-phase filters (`--cutoff`):
 
 | `--cutoff` | Passband | Stopband from | Rates |
 |---|---|---|---|
-| `40` (default) | 40 kHz | 48 kHz | all |
-| `30` | 30 kHz | 36 kHz | all |
+| `40` (default) | 40 kHz | 48 kHz | 88.2 kHz and above |
+| `30` | 30 kHz | 36 kHz | 88.2 kHz and above |
 | `wide` | 80 kHz | 88.2 kHz (176.4 kHz), 96 kHz (352.8 kHz) | 176.4 and 352.8 kHz |
+
+44.1 kHz (`--rate 44100`) is for a player that takes no more than 48 kHz, such as some network
+speakers. It has one response, flat to 20 kHz, and the `precise` filter only: leave `--cutoff` and
+`--filter` out ([figures](pcm-quality.md#441-khz-output)). Use a higher rate if the player takes one.
 
 For example, 88.2 kHz with the 30 kHz filter, 3 dB quieter:
 
@@ -294,6 +298,12 @@ below.
 DSD rate and hand a player blocks of interleaved samples, with no file and no integers in
 between: full scale at 1.0, no dither, nothing clamped.
 
+To start inside a track (seeking, or a range of a stream), set `PcmOptions::start` to the first
+output sample wanted: the samples are those of the whole conversion from there on, bit for bit, and
+the input before them is skipped. `convert::output_samples` gives the exact number of output samples
+before the conversion starts, for a length header. Both work at every DSD rate and output rate with
+`precise` and `fast`; `pysacd` converts from the start only.
+
 `convert_file_with`, `convert_file_to` and `dsd_to_pcm_with` take a `progress: &mut impl
 prodash::Progress` and a `cancel: &AtomicBool` (the old `dsd64_to_pcm` and `dsd64_to_pcm_with`
 names remain as deprecated aliases). Progress is initialised with the total output samples per
@@ -404,6 +414,8 @@ its multiples). The library can read such files, but does not convert them to PC
 |---|---|
 | `unsupported: input is PCM, not DSD` | The input is a WAV or FLAC file: the tool converts DSF and DFF only. |
 | `invalid argument: the wide filter is not available at 88.2 kHz` | `--cutoff wide` needs `--rate 176400` or `--rate 352800`. |
+| `invalid argument: 44.1 kHz output has the precise filter only` | `--rate 44100` works with `--filter precise` (the default). |
+| `invalid argument: 44.1 kHz output has a fixed response (passband to 20 kHz): leave the cutoff at the default` | Leave `--cutoff` out with `--rate 44100`. |
 | `invalid argument: the pysacd filter has 88.2 and 176.4 kHz only` | `--filter pysacd` needs `--rate 88200` or `--rate 176400`. |
 | `invalid argument: gain 30 dB is outside -120 to +24 dB` | `--gain` takes -120 to +24. |
 | `unsupported: PCM output from 22579200 Hz DSD (44.1 kHz-family DSD64, DSD128 and DSD256 only; DSD512, DSD1024 and 48 kHz-family DSD are refused)` | The input is DSD512 or DSD1024, or a 48 kHz-family file (3 072 000, 6 144 000 or 12 288 000 Hz): the files are read, but only 44.1 kHz-family DSD64, DSD128 and DSD256 convert. |

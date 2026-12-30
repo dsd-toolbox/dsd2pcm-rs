@@ -262,9 +262,11 @@ fn conversions() -> usize {
         .unwrap_or(30)
 }
 
-/// The settings the library takes: no wide at 88.2 kHz; pysacd at 88.2 and 176.4 kHz, standard cutoff.
+/// The settings the library takes: no wide at 88.2 kHz; 44.1 kHz with the precise filter and
+/// standard cutoff only; pysacd at 88.2 and 176.4 kHz, standard cutoff.
 fn valid(rate: PcmRate, cutoff: Cutoff, filter: Filter) -> bool {
     !(cutoff == Cutoff::Wide && rate == PcmRate::Hz88200)
+        && (rate != PcmRate::Hz44100 || (filter == Filter::Precise && cutoff == Cutoff::Standard))
         && (filter != Filter::Pysacd || (rate != PcmRate::Hz352800 && cutoff == Cutoff::Standard))
 }
 
@@ -274,7 +276,12 @@ fn live_heap_is_flat_after_warm_up() {
     let mut cases = 0usize;
     // Success: every filter, rate, cutoff and channel count, threaded and on one thread.
     for filter in [Filter::Precise, Filter::Fast, Filter::Pysacd] {
-        for rate in [PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800] {
+        for rate in [
+            PcmRate::Hz44100,
+            PcmRate::Hz88200,
+            PcmRate::Hz176400,
+            PcmRate::Hz352800,
+        ] {
             for cutoff in [Cutoff::Standard, Cutoff::Low, Cutoff::Wide] {
                 if !valid(rate, cutoff, filter) {
                     continue;

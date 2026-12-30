@@ -88,7 +88,7 @@ would invent audio.
 
 ## Rates and cutoffs
 
-**Rates.** 88.2, 176.4 and 352.8 kHz: DSD64 divided by 32, 16 and 8. Integer ratios keep
+**Rates.** 44.1, 88.2, 176.4 and 352.8 kHz: DSD64 divided by 64, 32, 16 and 8. Integer ratios keep
 every stage a plain decimator or interpolator, and every output sample is centred on a DSD
 sample. *Not offered:* the 48 kHz family. Input of that family is refused, and there is no
 48, 96 or 192 kHz output: from 44.1 kHz-family input it would need fractional resampling
@@ -99,9 +99,10 @@ scarletbook-pcm: it is the lowest rate that holds every cutoff, `wide` included.
 
 | Cutoff | Passband | Stopband from | Rates |
 |---|---|---|---|
-| `40` (default) | 40 kHz | 48 kHz | all |
-| `30` | 30 kHz | 36 kHz | all |
+| `40` (default) | 40 kHz | 48 kHz | 88.2 kHz and above |
+| `30` | 30 kHz | 36 kHz | 88.2 kHz and above |
 | `wide` | 80 kHz | 88.2 kHz (176.4 kHz), 96 kHz (352.8 kHz) | 176.4 and 352.8 kHz |
+| none (the default is accepted) | 20 kHz | 24.1 kHz | 44.1 kHz |
 
 - **40 kHz** passes the whole audio band with a wide margin and is attenuated by 48 kHz.
   Above that, DSD's shaped noise rises steeply.
@@ -121,10 +122,29 @@ scarletbook-pcm: it is the lowest rate that holds every cutoff, `wide` included.
 The CLI and the C interface refuse `wide` at 88.2 kHz rather than substituting another
 filter.
 
+**44.1 kHz** exists for players that take no more than 48 kHz. The band ends at 22.05 kHz, so no
+cutoff above applies: the rate has one response, chosen by leaving the cutoff at its default, and
+the precise filter only (`fast` keeps scarletbook-pcm's rates and bytes). The stopband starts at
+24.1 kHz, the first frequency that folds onto 0 to 20 kHz; 22.05 to 24.1 kHz folds onto 20 to
+22.05 kHz, above the audio band. A stopband from 22.05 kHz would need twice the taps and ring
+twice as long to protect only that band.
+
+## Starting inside a track
+
+A program that streams must start anywhere. `PcmOptions::start` gives the first output sample
+(per channel); `convert::output_samples` gives the exact length before the first one. Every
+output is a function of a fixed window of input, so a conversion from any sample gives the bits of
+the whole one (`tests/rate_44k1.rs` compares them for every input and output rate, both containers,
+odd and even starts, one thread and three). The DSF and DFF readers seek to the window's first
+byte (`DsdRead::skip_bytes`; a reader without it is read through, unconverted). Passes start at an
+even output, so an odd start computes one more and drops it. The pysacd filter refuses a start: its
+dither runs from the beginning. The frames interface does the same per Super Audio CD frame, with
+the neighbour frames as context.
+
 ## DSD128 and DSD256 input
 
 The precise filter converts DSD128 and DSD256 input at every cutoff (standard, 30 kHz and wide,
-the wide one at 176.4 and 352.8 kHz only) and at the same three output rates (the decimation from the input rate is 2 and 4 times DSD64's).
+the wide one at 176.4 and 352.8 kHz only) and at the same output rates (the decimation from the input rate is 2 and 4 times DSD64's).
 Only the first stage S1 differs: it decimates the bit stream to 352.8 kHz by table lookup as
 for DSD64, every second (DSD128) or fourth (DSD256) byte, with a longer window; the stages
 after it, and so the output rates, cutoffs and the exact-integer arithmetic, are those of
@@ -162,8 +182,9 @@ largest deviation from unit gain up to 40 kHz.)
   of 2^53, so a one-tap stage first rounds S1's output (half to even) to the 2^26 grid, as
   every stage's output is, and the two F40 stages run on that grid. The exactness test
   proves the bound for each of these plans.
-- **Not offered:** the fast and pysacd filters (their design is DSD64's), and DSD512 and DSD1024 (the readers accept them, the converter refuses them). The passband of the composite
-  filters at these input rates has not been measured; a 1260 Hz tone at 0.4 of full modulation
+- **Not offered:** the fast and pysacd filters (their design is DSD64's), and DSD512 and DSD1024 (the readers accept them, the converter refuses them). The composite
+  responses at these input rates are under [PCM quality](pcm-quality.md#dsd128-and-dsd256-input-from-the-taps);
+  a 1260 Hz tone at 0.4 of full modulation
   comes out within 0.3 % of its level at every output rate and cutoff, as for DSD64 (a test).
 
 ## Arithmetic, rounding and dither
@@ -403,13 +424,17 @@ and the largest partial sum of every plan).
 
 | Cutoff | Rate | Stages after S1 |
 |---|---|---|
+| none | 44.1 kHz | P, half-band /2, P, half-band /2, F20, F20 /2 |
 | 30, 40 | 88.2 kHz | P, half-band /2, F, F /2 |
 | 30, 40 | 176.4 kHz | P, half-band /2, F, F |
 | 30, 40 | 352.8 kHz | P, half-band /2, F, F, half-band x2, P |
 | wide | 176.4 kHz | F80, F80 /2 |
 | wide | 352.8 kHz | F40, F40 (at 352.8 kHz: 80 kHz passband, stop from 96 kHz) |
 
-  F is F40 (111 taps) or F30 (149 taps) at 176.4 kHz; F80 has 217 taps. A stage after an
+  F is F40 (111 taps) or F30 (149 taps) at 176.4 kHz; F80 has 217 taps; F20 has 121 taps at
+  88.2 kHz. At 44.1 kHz P and the half-band run a second time at 176.4 kHz, where their passbands
+  end at 20 and 24 kHz and their stopbands start at 64.2 kHz: enough, as 68.2 to 88.2 kHz folds onto
+  0 to 20 kHz. A stage after an
   interpolation by 2 has an even half length, so that its inputs start at an even index.
 - **Taps.** Each stage is designed by the Remez exchange (a NumPy port of scarletbook-pcm
   0.7.0's `design.rs`, see PROVENANCE.md), rounded to integers summing exactly to 2^q, then

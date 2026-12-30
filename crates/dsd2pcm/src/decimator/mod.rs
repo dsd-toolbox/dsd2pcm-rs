@@ -1384,9 +1384,11 @@ mod tests {
         for mult in [1, 2, 4] {
             for design in DESIGNS {
                 for cutoff in [Cutoff::Standard, Cutoff::Low, Cutoff::Wide] {
-                    let ok = (design, cutoff) == (Design::Precise, Cutoff::Standard);
-                    let plan = Plan::with_design_in(PcmRate::Hz44100, cutoff, design, mult);
-                    assert_eq!(plan.is_ok(), ok, "x{mult} {design:?} {cutoff:?}");
+                    // The plans that exist are built by the tests over `ALL` (slow under Miri).
+                    if (design, cutoff) != (Design::Precise, Cutoff::Standard) {
+                        let plan = Plan::with_design_in(PcmRate::Hz44100, cutoff, design, mult);
+                        assert!(plan.is_err(), "x{mult} {design:?} {cutoff:?}");
+                    }
                 }
             }
         }

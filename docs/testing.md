@@ -25,7 +25,7 @@ is the condition, with no margin, so a leak of one byte per conversion fails it.
 
 - success, for every valid combination of filter (precise, fast, pysacd), rate, cutoff and
   channel count (1, 2, 6), threaded and on one thread, 10 conversions each (a valid
-  combination is one the library accepts: no `wide` at 88.2 kHz, pysacd at 88.2 and
+  combination is one the library accepts: no `wide` at 88.2 kHz, 44.1 kHz with `precise` and the standard cutoff only, pysacd at 88.2 and
   176.4 kHz with the standard cutoff only);
 - the failure paths, each on its own, at 176.4 kHz only, with 2 and 6 channels, for each
   filter, threaded and on one thread, from a DSF and from a DFF file: cancelled from the

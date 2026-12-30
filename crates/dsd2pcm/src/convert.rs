@@ -1057,8 +1057,9 @@ fn convert_as<T: Sample, S: RawSink, P: prodash::Progress>(
             continue;
         }
         let keep = left(n_out, done).min(ready);
-        // Pieces: an even number of outputs each (`run_as` takes any start), about PIECE bytes of input, each writing
-        // its samples straight into its part of `q` (channel `c` at `c keep ..`).
+        // Pieces: an even number of outputs each (`run_as` takes any start), about PIECE bytes
+        // of input, each writing its samples straight into its part of `q` (channel `c` at
+        // `c keep ..`).
         let piece = ((PIECE / plan.bytes_per_output()) as usize).max(2);
         q.resize(keep * ch, T::default());
         let pieces: Vec<(usize, i64, Mutex<&mut [T]>)> = q
