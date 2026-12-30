@@ -18,8 +18,13 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.ref }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          PUBLISHED_TEXT_RULES: ${{ vars.PUBLISHED_TEXT_RULES }}
         run: |
           set -eu
+          # Both are set by the host of the setup repository (devsys issue 3465). Checked first, so the pull request that brings this file to a product without them is red and is not merged there.
+          [ -n "$PRIVATE_NAMES" ] || { echo "published-text: the secret PRIVATE_NAMES is empty or missing: failing closed"; exit 1; }
+          [ -n "$PUBLISHED_TEXT_RULES" ] || { echo "published-text: the variable PUBLISHED_TEXT_RULES is empty or missing: failing closed"; exit 1; }
           d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
           # The program and list come from the base branch. When the base does not carry them yet (the pull request that brings this
           # check in, or a product not yet synced), there is nothing to enforce: say so and pass instead of failing with a 404.
