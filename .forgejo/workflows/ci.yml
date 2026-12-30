@@ -30,8 +30,9 @@ jobs:
   changes:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     if: ${{ github.event_name == 'pull_request' }}
-    # code=false when a pull request only edits Markdown (doc-only.sh). Anything else, including a
-    # push and a diff this job cannot read, is code=true: the code jobs run.
+    # code=false when a pull request only edits Markdown other than docs/options.md (doc-only.sh).
+    # Anything else, including docs/options.md, a push and a diff this job cannot read, is
+    # code=true: the code jobs run.
     runs-on: lab-fast
     container: {image: "localhost/lab/ci-dsd2pcm:1"}
     timeout-minutes: 10

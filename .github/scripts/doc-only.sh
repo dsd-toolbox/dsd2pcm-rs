@@ -4,8 +4,9 @@
 #
 #     .github/scripts/doc-only.sh BASE_SHA HEAD_SHA
 #
-# The last line is true when every path in the diff is a Markdown file, and false
-# otherwise. A rename counts at both paths. An empty diff, a missing commit, or any
+# The last line is true when every path in the diff is a Markdown file other than
+# docs/options.md (tested against the CLI help text by crates/dsd2pcm-cli/tests/options_doc.rs),
+# and false otherwise. A rename counts at both paths. An empty diff, a missing commit, or any
 # error answers false, so the code jobs run.
 set -euo pipefail
 
@@ -24,6 +25,6 @@ git diff --no-renames --name-only -z "$base...$head" > "$list" || answer "git di
 [[ -s $list ]] || answer "empty diff: running the code jobs" false
 
 while IFS= read -r -d '' f; do
-    [[ $f == *.md ]] || answer "touches $f (not Markdown)" false
+    [[ $f == *.md && $f != docs/options.md ]] || answer "touches $f (not docs-only)" false
 done < "$list"
 answer "every changed file is Markdown" true

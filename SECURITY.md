@@ -53,14 +53,19 @@ Please give us the chance to release a fix before you disclose the issue.
 ## How the project guards against issues
 
 - Parsers are bounds-checked and return errors instead of panicking; the readers are fuzzed
-  ([docs/fuzzing.md](docs/fuzzing.md)) on every pull request and weekly.
+  ([how to run them](CONTRIBUTING.md#fuzzing)) on every pull request and weekly.
 - `unsafe` code is confined to the SIMD dispatch, the C interface and the CLI's Windows
   console helper, each block with a safety note ([AGENTS.md](AGENTS.md)). The FLAC
   encoder is the crate `rusty_flac`, which has `unsafe` SIMD code of its own; its version is
-  pinned exactly.
+  pinned exactly. Version 0.7.1 was vetted on 24 Dec 2026 before it replaced libFLAC
+  <!-- docs-lint: ignore own-repo-link -- the vetting note as it was at release 0.3.5 -->
+  ([vetting note at 0.3.5](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.5/docs/flac-output-design.md)):
+  licence, release history and issue tracker. No open bug that makes the encoder write wrong
+  audio was known then; one open finding notes that conditions of some `unsafe` kernels are
+  checked only in debug builds.
 - Dependency advisories are watched: cargo-deny checks the RustSec advisory database on every
   pull request and weekly, and Dependabot proposes dependency updates.
 - Releases are built in CI from an annotated tag on `main`, with build provenance
-  attestations ([docs/release.md](docs/release.md)).
+  attestations ([C interface](docs/c-api.md#binary-releases)).
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
