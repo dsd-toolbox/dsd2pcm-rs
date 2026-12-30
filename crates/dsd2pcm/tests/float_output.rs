@@ -457,7 +457,8 @@ fn quiet_dsd256_vanishes_in_24_bits_and_not_in_float() {
         );
         assert!((t64 - 0.4).abs() < 0.04, "{t64}");
         if mult == 4 {
-            assert!(peak(&float) > 0.0 && peak(&float) < 0.25);
+            // Not silent, and below the half step at which 24 bits round to 1.
+            assert!(peak(&float) > 0.0 && peak(&float) < 0.5);
             assert!(int.iter().chain(&int_tone).all(|&v| v == 0.0));
         } else {
             assert!(peak(&float) > 1.0 && peak(&int) >= 1.0);
