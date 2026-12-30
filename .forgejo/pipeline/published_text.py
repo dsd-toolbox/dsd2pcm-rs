@@ -6,7 +6,7 @@ The mirror pushes the whole product repository, so every file outside `.forgejo/
 the files under `.forgejo/` are not read for the internal-text list (the pipeline files carry runner labels on purpose and are reviewed paths), but they ARE read for what the mirror's outbound check refuses everywhere: the private lab domain, private IP addresses and home directories (issue 2562). Prints file and pattern, never the line.
 A file moved or copied from `.forgejo/` to a published path is a hit by itself: the patch does not carry its unchanged lines, so nobody read them for the list (issue 3049).
 The private names (devsys issue 3465) come from the environment: PRIVATE_NAMES, the regular expression of the mirror's own list (a repository secret), and PUBLISHED_TEXT_RULES, the
-product's `accept_lines` and `drop_paths` of the mirror's configuration as JSON (a repository variable the host writes). A hit names file and line number or commit, never the name.
+product's `accept_lines` and `drop_paths` of the mirror's configuration as JSON (the workflow reads them from published-text-rules.json on the base branch, a file of the sync). A hit names file and line number or commit, never the name.
 Exit 0 clean, 1 hits, 2 no usable pattern list, private-names list or rules (fails closed)."""
 import hashlib, json, os, re, sys
 
@@ -205,7 +205,7 @@ def main(argv):
     try:
         names = names_from_env(os.environ)
     except ValueError as e:
-        print("published-text: %s: failing closed. The host of the setup repository sets both on the product's repository." % e); return 2
+        print("published-text: %s: failing closed. The host of the setup repository sets the secret PRIVATE_NAMES and syncs published-text-rules.json." % e); return 2
     if names is None:
         print("published-text: this branch's workflow file does not pass the private-names list yet; private names are not checked")
     personal = []
@@ -233,8 +233,8 @@ def main(argv):
             print("published-text: %s adds internal-only text (pattern %s)" % (p, rx))
     if any(rx == PRIVATE for _, rx in hits):
         print("After the merge no pull request can clear a private name: every commit is published. Make the commits again on a new branch without it. "
-              "A harmless word that only looks like such a name and must stay: ask the setup repository to add the entry shown above to `accept_lines` of this product, "
-              "then re-run this check.")
+              "A harmless word that only looks like such a name and must stay: ask the setup repository to add the entry shown above to `accept_lines` of this product; "
+              "when the pull request that brings it here in published-text-rules.json is merged, re-run this check.")
     if any(rx not in (MOVED, PRIVATE) for _, rx in hits):
         print("Internal notes belong in the product brief of the setup repository, not in a published file.")
     for sha in personal:      # the commit, never the address
