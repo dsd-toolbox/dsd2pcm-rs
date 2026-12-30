@@ -13,7 +13,7 @@ Unchanged: 24 bits are the default, and every 24-bit sample, WAV file and FLAC f
 
 ### Added
 
-- `--bits 32f` writes a WAV file of 32-bit float samples: the filter's samples without rounding to 24 bits, without dither, and with nothing above full scale cut. With a very quiet source the measured SINAD of the precise filter rises from 141.8 to 146.0 dB (DSD64), from 143.4 to 153.2 dB (DSD128) and from 143.4 to 153.1 dB (DSD256) at 88.2 kHz ([figures for all rates](docs/pcm-quality.md#24-bits-against-32-bit-float)). FLAC stays 24-bit: with it the option is refused with exit status 2.
+- `--bits 32f` writes a WAV file of 32-bit float samples: the filter's samples without rounding to 24 bits, without dither, and with nothing above full scale cut. With a very quiet source the measured SINAD of the precise filter rises from 141.8 to 146.0 dB (DSD64), from 143.4 to 153.2 dB (DSD128) and from 143.4 to 153.1 dB (DSD256) at 88.2 kHz ([figures for all rates](docs/quality.md#24-bits-against-32-bit-float)). FLAC stays 24-bit: with it the option is refused with exit status 2.
 - Library: `OutputOptions::bits` and `OutputBits` for files; `convert::dsd_to_f32` and `dsd_to_f64`, which give a player blocks of samples at every DSD rate; `PcmOut::F32` and `PcmOut::F64` for `frames::Converter`; `WavWriter::format`. The C library is unchanged and writes 24 bits.
 
 ### Changed
