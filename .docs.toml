@@ -16,6 +16,11 @@ release_files = ["docs/release.md"]
 # "RightMark Audio Analyzer" is a product name (docs/pcm-quality.md).
 allow_words = ["analyzer"]
 
+[[links.allow]]
+# The shared links check counts HTTP 429 as a broken link. The `external links` job (lychee) of
+# docs.yml still fetches these pages on every run, takes 429 as "exists", and fails on a 404.
+url = "https://archimago.blogspot.com/"
+reason = "answers 429 to CI runners; the external links job (lychee) checks these pages"
 
 [touched]
 # Code, options and behaviour: the crates (sources, C header, manifests), the measurement suite
