@@ -9,10 +9,12 @@ v=1.5.0
 from=https://ftp.osuosl.org/pub/xiph/releases/flac
 get() { # FILE SHA256: downloads it into the current folder and checks it
     curl -sSfL --proto =https --tlsv1.2 --retry 3 -o "$1" "$from/$1"
-    if command -v sha256sum > /dev/null; then
-        echo "$2  $1" | sha256sum -c >&2
-    else
+    # By system, not by which tool is there: macOS 26 has a sha256sum of its own, whose -c does
+    # not read the list from standard input.
+    if [[ "$(uname -s)" == Darwin ]]; then
         echo "$2  $1" | shasum -a 256 -c >&2
+    else
+        echo "$2  $1" | sha256sum -c >&2
     fi
 }
 case "$(uname -s)" in
