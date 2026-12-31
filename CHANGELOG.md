@@ -24,7 +24,7 @@ Unchanged: 24 bits are the default, and every 24-bit sample, WAV file and FLAC f
 
 - `dsd_to_pcm` and `dsd_to_pcm_with` follow the encoding of the `WavWriter` they are given: 24-bit integers, or 32 or 64-bit floats. Up to 0.3.5 they wrote 24-bit samples into a file of any encoding, which made it unreadable; 16 and 32-bit integer files are now refused (`Error::Unsupported`).
 
-### Documentation
+### Fixed
 
 - The documentation said that the noise of DSD always dithers the rounding to 24 bits. That holds for DSD64. With a very quiet DSD256 source the noise is below half a 24-bit step, and modulated silence becomes exact zeros in 24 bits ([figures](docs/quality.md#very-quiet-dsd256-in-24-bits)). `--bits 32f` keeps it. All of this is below -125 dBFS, which nobody can be expected to hear.
 
@@ -126,7 +126,7 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
   352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
   its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
   only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
-  a message saying so. See [design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/design.md#dsd128-and-dsd256-input).
+  a message saying so. See [design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.1/docs/design.md#dsd128-and-dsd256-input).
 
 - Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
 - Shared container code that the rest of the toolbox wrote its own copies of (the toolbox de-duplication, library side):
@@ -138,14 +138,14 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
   - `quantize::Quantizer`: the deterministic 16-bit TPDF and 24-bit requantiser.
   - `PcmRead` and `DsdWrite` are open traits (they were sealed): another crate can implement them.
   - Fuzz targets `aiff_read`, `id3_read` and `range_read`.
-- `--cutoff wide` (and `Cutoff::Wide` in the library, the cutoff option in the C interface) for DSD128 and DSD256 input, with the precise filter, at 176.4 and 352.8 kHz only (as for DSD64); at 88.2 kHz it is refused as before. At 352.8 kHz a rounding stage runs before the first F40 stage; every wide plan is proven exact by `decimator/exact.rs`. DSD64 output is unchanged (golden hashes and the identity tests with scarletbook-pcm pass as before). Still refused with a message: `--filter fast` and `--filter pysacd` (DSD64 only), and DSD512 and DSD1024 (read, not converted). See [design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/design.md#dsd128-and-dsd256-input).
+- `--cutoff wide` (and `Cutoff::Wide` in the library, the cutoff option in the C interface) for DSD128 and DSD256 input, with the precise filter, at 176.4 and 352.8 kHz only (as for DSD64); at 88.2 kHz it is refused as before. At 352.8 kHz a rounding stage runs before the first F40 stage; every wide plan is proven exact by `decimator/exact.rs`. DSD64 output is unchanged (golden hashes and the identity tests with scarletbook-pcm pass as before). Still refused with a message: `--filter fast` and `--filter pysacd` (DSD64 only), and DSD512 and DSD1024 (read, not converted). See [design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.1/docs/design.md#dsd128-and-dsd256-input).
 - aarch64: a `neon` SIMD level (lane passes as at `sse2`; fused multiply-add only in stages that the exactness proof in `exact.rs` covers; no new `unsafe`). Output bytes are the same as at every other level. `DSD2PCM_SIMD=neon` selects it; `generic` still caps it. Speed-ups are in [Performance](docs/performance.md).
 
 ### Fixed
 
 - The command-line tool refuses `--threads N` together with `--single-thread` (usage error, exit status 2); until now the later one won silently.
 - The C interface smoke test accepts the `neon` SIMD level that `dsd2pcm_simd_level()` returns on aarch64 (test expectation only, the library was right).
-- Soak test: the resident-set check reads the resident set after `malloc_trim(0)` on glibc, so freed memory held in per-thread arenas no longer fails it while the live heap is flat. Documented in [Testing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/testing.md#soak-test).
+- Soak test: the resident-set check reads the resident set after `malloc_trim(0)` on glibc, so freed memory held in per-thread arenas no longer fails it while the live heap is flat. Documented in [Testing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.1/docs/testing.md#soak-test).
 
 ### Changed
 
@@ -163,7 +163,7 @@ conversions and of the existing writers are unchanged: the baseline hashes of 0.
 - `Error` is derived with `thiserror`; the messages and `source()` are as before.
 - `dsd2pcm-cli` hands its signal flag to the library as the cancel flag (it already used signal-hook).
 
-- Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/release.md#linux-aarch64-files).
+- Release: the Linux aarch64 files no longer hold up the release of the other platforms. A failed aarch64 job leaves the release out without them (the notes say they follow); they are added to the same release from the same commit, with their own checks and attestations, when they pass, or in a repeated run for the tag. See [Releasing](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.1/docs/release.md#linux-aarch64-files).
 - The candidate gate treats the Linux aarch64 checks as advisory: the verdict does not wait for them; they post their own status and a red result opens an issue.
 
 - Dependencies: `prodash` 31 (default features off), `tempfile` 3, `thiserror` 2 and (command-line tool only) `clap` 4.6 (no default features) are added; the shared versions are in the workspace's `[workspace.dependencies]`. cargo-deny now denies duplicate versions (one skip: `windows-sys` 0.59, from `tempfile` 3.20.0, which is held for the 1.83 MSRV). `claxon` is kept; its last release is 2020 (see PROVENANCE.md, "Dependencies").
@@ -179,7 +179,7 @@ Not published; folded into 0.3.0.
   352.8 kHz. The output for DSD64 input is unchanged: it is pinned by the test suite's golden hashes and
   its identity tests with scarletbook-pcm, which are the same as before. Not offered yet: `--filter fast` and `--filter pysacd` (DSD64
   only), `--cutoff wide`, and DSD512 and DSD1024 (still read, not converted); each is refused with
-  a message saying so. See [design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.0/docs/design.md#dsd128-and-dsd256-input).
+  a message saying so. See [design](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/v0.3.1/docs/design.md#dsd128-and-dsd256-input).
 
 - Salvage mode, opt-in: `dsd2pcm --salvage` (and `PcmOptions::salvage`, `DsfReader::new_salvage`, `DffReader::new_salvage` in Rust, `dsd2pcm_file_options.salvage` in C) converts what can be read of a damaged DSF or DFF file instead of refusing it: a file that ends early up to its last complete block, an unreadable stretch as silence of the same length. Every gap is reported (`Report::gaps`, a warning and list on standard error, the C report's `gap_count` and `gap_samples`), and the result is marked: exit status 3 in the tool, `DSD2PCM_SALVAGED` in C. The default is unchanged (damaged input is refused). C interface: fields and a status code appended; the ABI version stays 1. No output byte changes for intact input. See [the user guide](docs/user-guide.md#salvage-mode).
 

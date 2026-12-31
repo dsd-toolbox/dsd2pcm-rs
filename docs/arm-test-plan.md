@@ -12,5 +12,6 @@ Comments in the source code that name this page refer to its text at release 0.3
 ## See also
 
 - [Quality](quality.md#what-is-tested)
+- [Contributing](../CONTRIBUTING.md): how to run the tests
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
