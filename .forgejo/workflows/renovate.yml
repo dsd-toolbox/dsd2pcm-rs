@@ -1,0 +1,34 @@
+name: renovate
+# Weekly dependency updates from Renovate's official image, no new service (docs/dependency-alignment.md of the setup repository). Installed by the files sync where
+# products.json says "renovate": true.
+# The token is the repository's BOT_TOKEN. It can do more than Renovate needs, so: the image is pinned by digest, this never runs on a pull request, and
+# RENOVATE_REQUIRE_CONFIG is "ignored": a repository's own renovate config is not read, because it could run commands while the token is in the job environment.
+# The shared policy is pipeline/renovate/rust-preset.json of the setup repository: one pull request per repository per week for minor and patch updates, one per crate for majors. A version is offered 14 days after its release.
+# The policy has a schedule too (Monday before 06:00, Amsterdam), so a run by hand at another time proves the setup but opens nothing new.
+on:
+  schedule:
+    - cron: '17 1 * * 1'   # UTC: 02:17 or 03:17 in Amsterdam, so a late start still falls before 06:00
+  workflow_dispatch:
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+jobs:
+  renovate:
+    runs-on: lab-container
+    timeout-minutes: 30
+    container:
+      # pin-hold: moved in the setup repository together with its own pin; the sync carries it here
+      image: ghcr.io/renovatebot/renovate:45.54.5@sha256:892ffff476897ed2be801075112ee9347e46a230eccdbb29c41028f795c45697
+    steps:
+      - name: run renovate on this repository
+        env:
+          RENOVATE_PLATFORM: forgejo
+          RENOVATE_ENDPOINT: ${{ github.server_url }}/api/v1
+          RENOVATE_TOKEN: ${{ secrets.BOT_TOKEN }}
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: ignored
+          RENOVATE_EXTENDS: local>${{ github.repository_owner }}/devsys//pipeline/renovate/rust-preset
+          RENOVATE_GITHUB_TOKEN_WARN: "false"
+          RENOVATE_GIT_AUTHOR: "dependency-bot <dependency-bot@noreply.invalid>"
+        run: renovate
