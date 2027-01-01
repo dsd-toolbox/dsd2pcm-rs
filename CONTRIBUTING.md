@@ -67,7 +67,9 @@ holds the latest `main`:
 - the DSF and DFF readers give the same samples as ffmpeg on the same files;
 - no private host name or address is in the files or the commits.
 
-A short Miri run and ten seconds of fuzzing for each target also run. Their result is
+A short Miri run, ten seconds of fuzzing for each target and `cargo semver-checks` also run.
+The last compares the public Rust interface of the `dsd2pcm` crate with its newest version on
+crates.io and names a break that the version in `Cargo.toml` does not allow. Their result is
 reported and does not block the merge.
 
 Rules for the change itself:

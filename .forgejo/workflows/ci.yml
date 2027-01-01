@@ -380,6 +380,30 @@ jobs:
       - name: Build cache statistics
         if: always()
         run: .github/scripts/ci-cache.sh stats
+  semver:
+    # The public Rust interface of the dsd2pcm crate against its newest version on crates.io: a break without the version step it
+    # needs is named in this job's log and turns it red. Advisory: not a required check and not in the needs of fast-ok. A version that
+    # is already on crates.io counts as a compatible step, so a planned break stays red until the version in Cargo.toml allows it.
+    # Skipped on a documentation-only pull request. Pull requests only, as the other code jobs (devsys#2410).
+    needs: [changes]
+    if: ${{ github.event_name == 'pull_request' && (!cancelled() && needs.changes.outputs.code != 'false') }}
+    runs-on: lab-fast
+    container: {image: "localhost/lab/ci-dsd2pcm:1"}
+    timeout-minutes: 10
+    env:
+      SEMVER_CHECKS_VERSION: 0.52.0
+      SEMVER_CHECKS_SHA256: 4fc67b86b97db25d0bb8b0b0b90210cdf59289c19af5b2ab75e1f6b6c2afc771
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: cargo-semver-checks (the publisher's program, hash-pinned)
+        run: |
+          d=$(mktemp -d)
+          curl -sSfL --proto =https --tlsv1.2 --retry 3 -o "$d/semver.tgz" "https://github.com/obi1kenobi/cargo-semver-checks/releases/download/v$SEMVER_CHECKS_VERSION/cargo-semver-checks-x86_64-unknown-linux-musl.tar.gz"
+          echo "$SEMVER_CHECKS_SHA256  $d/semver.tgz" | sha256sum -c -
+          tar -C "$d" -xzf "$d/semver.tgz" cargo-semver-checks
+          echo "$d" >> "$GITHUB_PATH"
+      - run: cargo semver-checks -p dsd2pcm
   docs:
     # devsys#2410: GitHub's ci.yml runs lint and private-names on a push of main and the rest nightly and on v* tags (msrv, deny, docs, fuzz, miri in their own workflows); the release candidate gate runs the full set. The lab runs this on pull requests only.
     if: ${{ github.event_name == 'pull_request' }}
@@ -447,7 +471,7 @@ jobs:
           done
   fast-ok:
     # The single required check of a pull request. It needs every blocking fast job, so a job added to this file is
-    # gated by adding it here. fuzz-smoke and miri-short stay advisory as before (not in needs). Skipped is accepted only for the jobs that skip on a documentation-only change.
+    # gated by adding it here. fuzz-smoke, miri-short and semver are advisory (not in needs). Skipped is accepted only for the jobs that skip on a documentation-only change.
     needs: [changes, private-names, lint, filter-tables, test-x86_64, test-i686, capi, capi-src, msrv, deny, docs, cross-check, differential-readers]
     if: ${{ github.event_name == 'pull_request' && always() }}
     runs-on: pipeline-small
