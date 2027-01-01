@@ -1,7 +1,5 @@
 {
- "accept_lines": [
-  ".github/scripts/check-private-names-test.sh:556fb3b7cac567e35c4804b145333f13a0ac0a9b368b18da5fa1ecfbd7f7e564"
- ],
+ "accept_lines": [],
  "drop_paths": [
   "docs/internal/"
  ]
