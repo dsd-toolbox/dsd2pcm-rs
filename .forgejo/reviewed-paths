@@ -5,9 +5,11 @@
 Containerfile
 # Hash-pinned gate files and the documents that hold their pins (devsys#2610): a changed hash is a changed check, read again by a Reviewer on the exact head.
 crates/dsd2pcm/tests/baseline_published.rs
+crates/dsd2pcm/tests/flac_output.rs
 crates/dsd2pcm/tests/golden_files.rs
 crates/dsd2pcm/tests/high_rate.rs
 crates/dsd2pcm/tests/identity.rs
 crates/dsd2pcm/tests/pysacd-ref/
+crates/dsd2pcm/tests/rate_44k1.rs
 # The accepted disagreements and the limits of the differential tests: a wider table is a weaker check.
 tools/differential/
