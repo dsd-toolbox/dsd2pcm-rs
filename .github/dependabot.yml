@@ -1,4 +1,5 @@
-# Keeps the commit-SHA pins in .github/workflows and the Cargo dependencies current.
+# Keeps the commit-SHA pins in .github/workflows, the fuzz build's image and the Cargo
+# dependencies current.
 # Actions are pinned by SHA rather than tag so a moved tag can't change what runs in CI.
 version: 2
 updates:
@@ -12,6 +13,15 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    commit-message:
+      prefix: ci
+  # The base image of the fuzz build, pinned by digest.
+  - package-ecosystem: docker
+    directory: /.clusterfuzzlite
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
     commit-message:
       prefix: ci
   # The workspace and the fuzz targets' own lock file.
