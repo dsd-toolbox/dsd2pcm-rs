@@ -1,7 +1,8 @@
 //! `dsd2pcm [OPTIONS] [--] IN.dsf|IN.dff OUT.wav|OUT.flac` (WAV only in a build without the feature `flac-encode`)
 
 use dsd2pcm::{
-    convert_file_to, Cutoff, Filter, OutputFormat, OutputOptions, PcmOptions, PcmRate, Threads,
+    convert_file_to, Cutoff, Filter, OutputBits, OutputFormat, OutputOptions, PcmOptions, PcmRate,
+    Threads,
 };
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
@@ -23,18 +24,19 @@ macro_rules! usage_1 {
 }
 macro_rules! usage_2 {
     () => {
-        "[--rate 88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
+        "[--rate 44100|88200|176400|352800] [--cutoff 30|40|wide] [--gain DB] [--filter precise|fast|pysacd] [--single-thread | --threads N] [-n|--no-clobber] [--salvage]
        dsd2pcm -V|--version
 
-Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (DSD512, DSD1024 and 48 kHz-family DSD, such as 3.072 MHz, are refused) to 24-bit PCM "
+Converts 44.1 kHz-family DSD64, DSD128 or DSD256 (DSD512, DSD1024 and 48 kHz-family DSD, such as 3.072 MHz, are refused) to 24-bit or 32-bit float PCM "
     };
 }
 macro_rules! usage_3 {
     () => {
         " (DSD128 and DSD256: --filter precise only). Defaults: --rate 176400 --cutoff 40 --gain 0 --filter precise.
 Cutoffs: 30 (pass 30 kHz, stop 36 kHz), 40 (pass 40 kHz, stop 48 kHz),
-wide (pass 80 kHz; 176.4 and 352.8 kHz only).
-Filters (figures from docs/pcm-quality.md and docs/performance.md):
+wide (pass 80 kHz; 176.4 and 352.8 kHz only). --rate 44100, for players that take no more
+than 48 kHz, has one response (pass 20 kHz) and --filter precise only: leave --cutoff out.
+Filters (figures from docs/quality.md):
   precise  the default: 150 dB stopbands, every rate and cutoff; SINAD 142 to 145 dB
            with a quiet source. `default` is another name for it.
   fast     lower CPU, lower quality: scarletbook-pcm 0.7.0's filters, the same bytes
@@ -66,13 +68,14 @@ File names may be in any encoding the system allows."
 const USAGE: &str = concat!(
     usage_1!(),
     "OUT.wav|OUT.flac
-options: [--format wav|flac] [--bits 24] [--compression 0-8] [--no-tags] ",
+options: [--format wav|flac] [--bits 24|32f] [--compression 0-8] [--no-tags] ",
     usage_2!(),
     "WAV or FLAC",
     usage_3!(),
     "--format wav|flac: the output file format (default: flac if OUT ends in .flac in any
 case, else wav; the ending of another audio format, such as .mp3, needs this option).
---bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
+--bits 24|32f: the samples, 24-bit integers (the default) or, in a WAV file only, 32-bit
+float: as the filter makes them, no rounding to 24 bits, no dither, nothing clipped.
 --compression 0-8: FLAC compression level (default 8, the smallest files); FLAC only.
 --no-tags: leave out the title, artist, cover and other tags of the DSF file, which a FLAC
 file gets otherwise. A WAV file never has them, and tags of a DFF file are not read.
@@ -84,14 +87,15 @@ file gets otherwise. A WAV file never has them, and tags of a DFF file are not r
 const USAGE: &str = concat!(
     usage_1!(),
     "OUT.wav
-options: [--format wav] [--bits 24] ",
+options: [--format wav] [--bits 24|32f] ",
     usage_2!(),
     "WAV",
     usage_3!(),
     "--format wav: the output file format, the only one this build writes. A name ending in
 .flac is refused. For FLAC output build the tool with its feature flac-encode, which
 is on by default.
---bits 24: the sample size, 24 (the only one the converter writes; 16 is refused).
+--bits 24|32f: the samples, 24-bit integers (the default) or 32-bit float: as the filter
+makes them, no rounding to 24 bits, no dither, nothing clipped.
 ",
     usage_4!()
 );
@@ -225,8 +229,8 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
     opts.salvage = m.get_flag("salvage");
     if let Some(v) = value("rate")? {
         let hz: u32 = v.parse().map_err(|_| format!("bad rate {v:?}"))?;
-        opts.rate =
-            PcmRate::from_hz(hz).ok_or_else(|| format!("rate {hz}: 88200, 176400 or 352800"))?;
+        opts.rate = PcmRate::from_hz(hz)
+            .ok_or_else(|| format!("rate {hz}: 44100, 88200, 176400 or 352800"))?;
     }
     if let Some(v) = value("cutoff")? {
         opts.cutoff = match v.as_str() {
@@ -281,6 +285,7 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
     }
     let out = pos.pop().unwrap_or_default();
     let inp = pos.pop().unwrap_or_default();
+    refuse_source_name(&inp, &out)?;
     let mut note = None;
     let format = match value("format")?.as_deref() {
         None => {
@@ -300,14 +305,23 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
                 .into(),
         );
     }
-    if let Some(v) = value("bits")? {
-        match v.as_str() {
-            "24" => {}
-            "16" => return Err("--bits 16: not supported, the converter writes 24 bits".into()),
-            v => return Err(format!("--bits {v:?}: 24")),
+    let bits = match value("bits")?.as_deref() {
+        None | Some("24") => OutputBits::I24,
+        Some("32f") if format == OutputFormat::Flac => {
+            return Err(
+                "--bits 32f is for WAV output only: FLAC has no floating-point samples".into(),
+            )
         }
-    }
-    let mut out_opts = out_opts.with_format(format);
+        Some("32f") => OutputBits::F32,
+        Some("16") => {
+            return Err(
+                "--bits 16: not supported, the converter writes 24 bits or 32f (32-bit float)"
+                    .into(),
+            )
+        }
+        Some(v) => return Err(format!("--bits {v:?}: 24 or 32f")),
+    };
+    let mut out_opts = out_opts.with_format(format).with_bits(bits);
     if let Some(v) = value("compression")? {
         if format != OutputFormat::Flac {
             return Err("--compression is for FLAC output only".into());
@@ -327,21 +341,61 @@ fn parse(args: Vec<OsString>) -> Result<(PathBuf, PathBuf, PcmOptions, OutputOpt
 
 const EXAMPLE: &str = "for example dsd2pcm song.dsf song.wav";
 
+/// What is usually behind a refused output or too many names.
+const CAUSE: &str = "The usual cause is a wildcard such as *.dsf that matched several files, so that the last one was taken as the output.";
+
 /// The tool converts one file at a time: more than two names are usually a `*.dsf`.
 fn too_many_files(n: usize) -> String {
-    let each = if cfg!(windows) {
+    format!("{n} file names given, but one conversion takes one input and one output file. To convert a folder:\n  {}", folder_command())
+}
+
+/// The command that converts every file of a folder, one call per file.
+fn folder_command() -> &'static str {
+    if cfg!(windows) {
         "Get-ChildItem *.dsf | ForEach-Object { dsd2pcm -- $_.Name ($_.BaseName + '.wav') }   (in PowerShell)"
     } else {
         "for f in *.dsf; do dsd2pcm -- \"$f\" \"${f%.dsf}.wav\"; done"
-    };
-    format!("{n} file names given, but one conversion takes one input and one output file. To convert a folder:\n  {each}")
+    }
 }
 
 /// Endings of audio formats that the tool does not write.
-const OTHER_AUDIO: [&str; 23] = [
-    "aac", "ac3", "aif", "aifc", "aiff", "alac", "ape", "caf", "dff", "dsf", "dts", "m4a", "m4b",
-    "mka", "mp3", "mp4", "oga", "ogg", "opus", "tak", "tta", "wma", "wv",
+const OTHER_AUDIO: [&str; 21] = [
+    "aac", "ac3", "aif", "aifc", "aiff", "alac", "ape", "caf", "dts", "m4a", "m4b", "mka", "mp3",
+    "mp4", "oga", "ogg", "opus", "tak", "tta", "wma", "wv",
 ];
+
+/// Refuses an output with the name of a DSD file, also with `--format`: `--format wav *.dsf`
+/// in a folder with two files would replace the second recording.
+fn refuse_source_name(inp: &Path, out: &Path) -> Result<(), String> {
+    let source = out
+        .extension()
+        .is_some_and(|e| ["dsf", "dff"].iter().any(|s| e.eq_ignore_ascii_case(s)));
+    if !source {
+        // An existing DSD file or the input itself, whatever the name: the same refusal, as a
+        // usage error and before anything is opened for writing.
+        return dsd2pcm::check_output_not_source(inp, out).map_err(|e| {
+            let cause = match &e {
+                dsd2pcm::Error::InvalidArgument(a) => a.message().to_owned(),
+                e => e.to_string(),
+            };
+            format!(
+                "{out:?}: {cause}. {CAUSE}\nTo convert a folder:\n  {}",
+                folder_command()
+            )
+        });
+    }
+    let names = if cfg!(feature = "flac-encode") {
+        ".wav or .flac"
+    } else {
+        ".wav"
+    };
+    Err(format!(
+        "the output name {out:?} is that of a source file (.dsf or .dff), which this tool never \
+         writes, with or without --format: use {names}. One conversion takes one input and one \
+         output file. {CAUSE}\nTo convert a folder:\n  {}",
+        folder_command()
+    ))
+}
 
 /// The format that the ending of the output's name asks for: FLAC for `.flac`, else WAV. The
 /// ending of another audio format is refused, so that no `.mp3` holds a WAV file.
@@ -377,7 +431,7 @@ fn odd_ending(out: &Path) -> Option<String> {
 /// The message for a failed conversion, with the file it is about: the input when that cannot
 /// be opened or read as DSD, else both, because an I/O error does not say which one it was.
 fn failure(e: &dsd2pcm::Error, inp: &Path, out: &Path) -> String {
-    use dsd2pcm::Error;
+    use dsd2pcm::{ArgumentKind, Error};
     match e {
         Error::Io(_) => {
             // Only a regular file is opened again: a pipe would wait for its writer.
@@ -391,6 +445,7 @@ fn failure(e: &dsd2pcm::Error, inp: &Path, out: &Path) -> String {
             }
         }
         Error::Format(_) => format!("{inp:?}: {e}"),
+        Error::InvalidArgument(a) if a.kind() == ArgumentKind::Output => format!("{out:?}: {e}"),
         _ => e.to_string(),
     }
 }

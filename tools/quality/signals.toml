@@ -230,12 +230,34 @@ seconds = 2
 id = "quiet_sine1k"
 desc = "1 kHz at 0 dB SACD (-6.02 dBFS) from an 8th-order modulator"
 source = "dsd"
-dsd_rates = [64]
+dsd_rates = [64, 128, 256]
 ntf_order = 8
 ntf_gain = 1.45
 ntf_limit = 50
 seconds = 5
 left = [{ sine = 1000, dbfs = -6.02 }]
+
+[[signal]]
+id = "quiet_sine1k_m60"
+desc = "1 kHz at -60 dB SACD (-66.02 dBFS) from the 8th-order modulator: dynamic range"
+source = "dsd"
+dsd_rates = [64, 128, 256]
+ntf_order = 8
+ntf_gain = 1.45
+ntf_limit = 50
+seconds = 5
+left = [{ sine = 1000, dbfs = -66.02 }]
+
+[[signal]]
+id = "quiet_silence"
+desc = "The 8th-order modulator with no input: what is left of its noise, against a 24-bit step"
+source = "dsd"
+dsd_rates = [64, 128, 256]
+ntf_order = 8
+ntf_gain = 1.45
+ntf_limit = 50
+seconds = 8
+left = []
 
 [[signal]]
 id = "quiet_alias"

@@ -9,7 +9,8 @@ scarletbook-pcm 0.7.0) and, optionally, the taps of the pysacd preset (`pysacd_t
 computes for every rate and cutoff, with the rounding between stages ignored (the
 end-to-end analysis covers it):
 
-- the composite impulse response at 2.8224 MHz (each stage upsampled to that rate and
+- the composite impulse response at 2.8224 MHz, or at the input rate for the precise filter's
+  DSD128 and DSD256 plans (each stage upsampled to that rate and
   convolved; multistage decimation is equivalent to this one filter followed by keeping
   every d-th sample);
 - the magnitude response (2^22-point FFT, 0.67 Hz bins, to 1.4112 MHz);
@@ -34,8 +35,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-FS = 2_822_400
-NFFT = 1 << 22
+FS64 = 2_822_400
+NFFT64 = 1 << 22
 
 
 def parse_tables(path):
@@ -74,10 +75,11 @@ def up(h, k):
 
 def chain(stages):
     """stages: [(taps, upsampling factor to 2.8224 MHz)] -> the composite at 2.8224 MHz."""
-    h = np.array([1.0])
-    for taps, k in stages:
-        h = np.convolve(h, up(taps / taps.sum(), k))
-    return h
+    # From the last stage back, each at its own rate: much cheaper than at 2.8224 MHz.
+    h, at = np.array([1.0]), stages[-1][1]
+    for taps, k in reversed(stages):
+        h, at = np.convolve(up(h, at // k), taps / taps.sum()), k
+    return up(h, at)
 
 
 def plans(t):
@@ -93,12 +95,18 @@ def plans(t):
     return p, dc
 
 
-def precise_plans(t):
+def precise_plans(t, mult=1):
     """The precise filter (`tables_precise.rs`): S1, the prefilter P, the half-band and each
-    sharp filter twice; at 352.8 kHz the interpolation is the half-band and P."""
+    sharp filter twice; at 352.8 kHz the interpolation is the half-band and P; at 44.1 kHz P
+    and the half-band run twice and the sharp filter is F20. `mult` is 1, 2 or 4 for DSD64,
+    DSD128 or DSD256 input: each has its own S1, and the later stages are the same."""
+    x = "" if mult == 1 else f"_X{mult}"
+    t = {**t, "S1": t["S1" + x], "S1_WIDE": t["S1" + x + "_WIDE"],
+         "Q_S1": t["Q_S1" + x], "Q_S1_WIDE": t["Q_S1" + x + "_WIDE"]}
     s1, s1w, pf, hb, f40, f30, f80 = (full(t[k]) for k in ("S1", "S1_WIDE", "P", "HB", "F40", "F30", "F80"))
-    dc = {k: float(full(t[k]).sum() / 2 ** t["Q_" + k]) for k in ("S1", "S1_WIDE", "P", "HB", "F40", "F30", "F80")}
-    p = {}
+    dc = {k: float(full(t[k]).sum() / 2 ** t["Q_" + k]) for k in ("S1", "S1_WIDE", "P", "HB", "F40", "F30", "F80", "F20")}
+    f20 = full(t["F20"])
+    p = {(44100, "20"): {"stages": [(s1, 1), (pf, 8), (hb, 8), (pf, 16), (hb, 16), (f20, 32), (f20, 32)], "interp": None}}
     for cut, f in (("40", f40), ("30", f30)):
         st = [(s1, 1), (pf, 8), (hb, 8), (f, 16), (f, 16)]
         for rate in (88200, 176400):
@@ -106,6 +114,10 @@ def precise_plans(t):
         p[(352800, cut)] = {"stages": st, "interp": np.convolve(hb / hb.sum(), pf / pf.sum())}
     p[(176400, "wide")] = {"stages": [(s1w, 1), (f80, 8), (f80, 8)], "interp": None}
     p[(352800, "wide")] = {"stages": [(s1w, 1), (f40, 8), (f40, 8)], "interp": None}
+    for plan in p.values():
+        s1_, *rest = plan["stages"]
+        plan["stages"] = [s1_] + [(h, k * mult) for h, k in rest]
+        plan["mult"] = mult
     return p, dc
 
 
@@ -118,10 +130,12 @@ def pysacd_plans(t):
     }, dc
 
 
-EDGES = {"40": (40000, 48000), "30": (30000, 36000), "pysacd": (40000, 48000)}
+EDGES = {"20": (20000, 24100), "40": (40000, 48000), "30": (30000, 36000), "pysacd": (40000, 48000)}
 
 
 def analyse(rate, cut, plan):
+    mult = plan.get("mult", 1)
+    FS, NFFT = FS64 * mult, NFFT64 * mult  # the same bins in Hz at every input rate
     h = chain(plan["stages"])
     d = FS // rate if plan["interp"] is None else FS // 176400
     H = np.abs(np.fft.rfft(h, NFFT))
@@ -129,7 +143,7 @@ def analyse(rate, cut, plan):
     db = 20 * np.log10(np.maximum(H, 1e-300))
     if plan["interp"] is not None:
         # 352.8 kHz from 176.4 kHz: the interpolator's response in the passband.
-        hi = chain([(plan["interp"], 8)])
+        hi = chain([(plan["interp"], 8 * mult)])
         Hi = np.abs(np.fft.rfft(hi, NFFT))
         dbo = db + 20 * np.log10(np.maximum(Hi, 1e-300))
     else:
@@ -155,7 +169,7 @@ def analyse(rate, cut, plan):
     al20 = db[above & (fold <= 20000)]
     alpb = db[above & (fold <= pas)]
     res = {
-        "rate": rate, "cutoff": cut, "pass_hz": pas, "stop_hz": stop,
+        "input_rate": FS, "rate": rate, "cutoff": cut, "pass_hz": pas, "stop_hz": stop,
         "dc_gain_db": float(dbo[0]),
         "ripple_20k_db": float((r20.max() - r20.min()) / 2),
         "ripple_pass_db": float((rpe.max() - rpe.min()) / 2),
@@ -227,6 +241,7 @@ def apply(plan, dsf, rate, out):
     alone allow (decimating plans only)."""
     import dsdio
 
+    FS = FS64
     chans, fs, n = dsdio.read_dsf(dsf)
     assert fs == FS and plan["interp"] is None
     h = chain(plan["stages"])
@@ -250,7 +265,7 @@ def main():
     ap.add_argument("--out", required=True, help="filters.json, or with --apply the output WAV")
     ap.add_argument("--apply", help="a DSF file to filter with the exact composite in floating point")
     ap.add_argument("--rate", type=int, default=176400)
-    ap.add_argument("--cutoff", default="40", help="30, 40, wide or pysacd; precise-30, precise-40 or precise-wide with --precise")
+    ap.add_argument("--cutoff", default="40", help="30, 40, wide or pysacd; precise-20 (44.1 kHz), precise-30, precise-40 or precise-wide with --precise")
     a = ap.parse_args()
     if a.apply:
         p, _ = plans(parse_tables(a.tables))
@@ -276,8 +291,15 @@ def main():
             r = analyse(rate, cut, plan)
             r["filter"] = "precise"
             out["filters"].append(r)
+        # DSD128 and DSD256 input apart, so that a rate and cutoff name one entry of `filters`.
+        out["high_rate_filters"] = []
+        for mult in (2, 4):
+            for (rate, cut), plan in sorted(precise_plans(parse_tables(a.precise), mult)[0].items()):
+                r = analyse(rate, cut, plan)
+                r["filter"] = "precise"
+                out["high_rate_filters"].append(r)
     json.dump(out, open(a.out, "w"))
-    for r in out["filters"]:
+    for r in out["filters"] + out.get("high_rate_filters", []):
         print({k: (round(v, 5) if isinstance(v, float) else v) for k, v in r.items() if k not in ("curve", "impulse_2m8")})
 
 

@@ -47,6 +47,7 @@ import numpy as np
 FS = 2_822_400.0
 R352 = FS / 8
 R176 = FS / 16
+R88 = FS / 32
 GRID = 26  # samples between stages: 100 % modulation is 2^26
 Q_S1 = 29
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
@@ -462,6 +463,9 @@ def design():
     t["F80"] = (design_lowpass(80e3, 88.2e3, R352, 21), 21,
                 "Wide filter at 352.8 kHz for 176.4 kHz output, used twice: passband 80 kHz, "
                 "stopband from 88.2 kHz.")
+    t["F20"] = (design_lowpass(20e3, R88 / 2 - 20e3, R88, 22, ds_db=80.0, dp=2e-5), 22,
+                "Sharp filter at 88.2 kHz for 44.1 kHz output, used twice: passband 20 kHz, stopband "
+                "from 24.1 kHz (what folds onto 0 to 20 kHz).")
     # First stages for DSD128 and DSD256 input (tap scale 2^30: the sum of the absolute taps is
     # 2^30.3 to 2^30.6, still under the 32-bit table limit 2^31), found by the tools/filters/
     # explore_s1_rates.py runs of DESIGN-dsd128-256.md; the integer search ends with annealing.
@@ -487,6 +491,8 @@ def sum_abs(v):
 
 # Plans: per (cutoff, rate), S1 and the ops (kind, table, input grid exponent).
 PLANS = {
+    ("20", 44100): ("S1", [("fir1", "P", Q_S1), ("dec2", "HB", GRID), ("fir1", "P", GRID), ("dec2", "HB", GRID),
+                           ("fir1", "F20", GRID), ("dec2", "F20", GRID)]),
     ("30/40", 88200): ("S1", [("fir1", "P", Q_S1), ("dec2", "HB", GRID), ("fir1", "F", GRID), ("dec2", "F", GRID)]),
     ("30/40", 176400): ("S1", [("fir1", "P", Q_S1), ("dec2", "HB", GRID), ("fir1", "F", GRID), ("fir1", "F", GRID)]),
     ("30/40", 352800): ("S1", [("fir1", "P", Q_S1), ("dec2", "HB", GRID), ("fir1", "F", GRID), ("fir1", "F", GRID),
@@ -547,7 +553,7 @@ def report(t):
             continue
         fs, fp, fstop = {"P": (R352, 40e3, R176 - 48e3), "HB": (R352, 48e3, R176 - 48e3),
                          "F40": (R176, 40e3, 48e3), "F30": (R176, 30e3, 36e3),
-                         "F80": (R352, 80e3, 88.2e3)}[name]
+                         "F80": (R352, 80e3, 88.2e3), "F20": (R88, 20e3, R88 / 2 - 20e3)}[name]
         st = -20 * np.log10(np.abs(amp_half(h, stop_grid([(fstop, fs / 2)], fs, 40000))).max())
         rp = np.abs(amp_half(h, np.linspace(0, rad(fp, fs), 4000)) - 1).max()
         lines.append(f"{name}: {2*len(v)-1} taps, q {q}, stopband {st:.1f} dB from "

@@ -13,6 +13,7 @@ git config user.name test
 git config user.email test@example.invalid
 mkdir -p docs crates/dsd2pcm/src
 echo '# a' > docs/a.md
+echo '# options' > docs/options.md
 echo '# readme' > README.md
 echo 'fn a() {}' > crates/dsd2pcm/src/lib.rs
 git add -A
@@ -39,6 +40,7 @@ add() { echo "$2" >> "$1"; }
 
 change true "one doc" add docs/a.md more
 change true "readme and a doc" add README.md more
+change false "docs/options.md alone" add docs/options.md more
 change false "a source file" add crates/dsd2pcm/src/lib.rs 'fn b() {}'
 change false "a doc and a source file" bash -c 'echo x >> docs/a.md; echo y >> crates/dsd2pcm/src/lib.rs'
 change false "a renamed source file" git mv crates/dsd2pcm/src/lib.rs docs/was-code.md

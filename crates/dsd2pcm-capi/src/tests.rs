@@ -115,6 +115,8 @@ fn file_opts(rate_hz: u32) -> dsd2pcm_file_options {
         output_format: 0,
         no_tags: 0,
         reserved2: 0,
+        output_bits: 0,
+        reserved3: 0,
     }
 }
 
@@ -245,12 +247,28 @@ fn convert_file_rejects_nulls_and_bad_values() {
         f(&mut x);
         call(i.as_ptr(), o.as_ptr(), &x)
     };
-    assert_eq!(mutate(&|x| x.rate_hz = 44_100), DSD2PCM_E_INVALID_ARGUMENT);
+    assert_eq!(mutate(&|x| x.rate_hz = 48_000), DSD2PCM_E_INVALID_ARGUMENT);
     assert_eq!(mutate(&|x| x.rate_hz = 0), DSD2PCM_E_INVALID_ARGUMENT);
     assert_eq!(mutate(&|x| x.cutoff = 3), DSD2PCM_E_INVALID_ARGUMENT);
     assert_eq!(mutate(&|x| x.filter = 4), DSD2PCM_E_INVALID_ARGUMENT);
     assert_eq!(mutate(&|x| x.filter = DSD2PCM_FILTER_PRECISE), DSD2PCM_OK);
     assert_eq!(mutate(&|x| x.filter = DSD2PCM_FILTER_FAST), DSD2PCM_OK);
+    // 44.1 kHz: the precise filter at the standard cutoff only.
+    assert_eq!(mutate(&|x| x.rate_hz = 44_100), DSD2PCM_OK);
+    assert_eq!(
+        mutate(&|x| {
+            x.rate_hz = 44_100;
+            x.filter = DSD2PCM_FILTER_FAST
+        }),
+        DSD2PCM_E_INVALID_ARGUMENT
+    );
+    assert_eq!(
+        mutate(&|x| {
+            x.rate_hz = 44_100;
+            x.cutoff = DSD2PCM_CUTOFF_LOW
+        }),
+        DSD2PCM_E_INVALID_ARGUMENT
+    );
     // pysacd's filter: 88.2 and 176.4 kHz, standard cutoff only.
     assert_eq!(mutate(&|x| x.filter = DSD2PCM_FILTER_PYSACD), DSD2PCM_OK);
     assert_ne!(
@@ -485,21 +503,26 @@ fn frames_queries() {
             dsd2pcm_frames_output_bytes(h, 5, DSD2PCM_FORMAT_I32),
             5 * 1176 * 6 * 4
         );
-        assert_eq!(dsd2pcm_frames_output_bytes(h, 5, 2), 0);
+        assert_eq!(
+            dsd2pcm_frames_output_bytes(h, 5, DSD2PCM_FORMAT_F32),
+            5 * 1176 * 6 * 4
+        );
+        assert_eq!(dsd2pcm_frames_output_bytes(h, 5, 3), 0);
         assert_eq!(dsd2pcm_frames_output_bytes(h, usize::MAX / 2, 0), 0);
         dsd2pcm_frames_free(h);
     }
 }
 
 /// The C converter gives the Rust converter's bytes, per-frame and per-channel clip counts,
-/// for contiguous and per-frame buffers (over several groups), in both formats, with both
-/// filters, at the start of an area and inside it (pysacd's dither depends on the position).
+/// for contiguous and per-frame buffers (over several groups), in every format, with every
+/// filter, at the start of an area and inside it (pysacd's dither depends on the position).
 #[test]
 #[cfg_attr(miri, ignore = "too slow: 70-frame conversions, covered natively")]
 fn frames_convert_matches_rust() {
     let cases = [
         (176_400, 2u32, 6.0, DSD2PCM_FILTER_DEFAULT, 0u64, true),
         (88_200, 1, 0.0, DSD2PCM_FILTER_DEFAULT, 5, false),
+        (44_100, 2, 3.0, DSD2PCM_FILTER_DEFAULT, 5, true),
         (352_800, 6, 3.0, DSD2PCM_FILTER_DEFAULT, 0, true),
         (352_800, 2, 3.0, DSD2PCM_FILTER_PRECISE, 0, true),
         (176_400, 1, 0.0, DSD2PCM_FILTER_PRECISE, 7, false),
@@ -537,6 +560,10 @@ fn frames_convert_matches_rust() {
         let mut want_i32 = vec![0i32; n * spf * ch];
         rust.convert(rust_run(), PcmOut::I32(&mut want_i32), None)
             .unwrap();
+        let mut want_f32 = vec![0f32; n * spf * ch];
+        rust.convert(rust_run(), PcmOut::F32(&mut want_f32), None)
+            .unwrap();
+        let want_f32: Vec<u32> = want_f32.iter().map(|v| v.to_bits()).collect();
         if gain > 0.0 {
             assert!(want_st.clipped_total() > 0);
         }
@@ -602,6 +629,28 @@ fn frames_convert_matches_rust() {
             };
             assert_eq!(rc, DSD2PCM_OK, "{}", last_error());
             assert!(got == want_i32, "I32 samples differ, filter {filter}");
+
+            let mut got = vec![f32::NAN; want_f32.len()];
+            let mut fc = vec![u64::MAX; n];
+            let mut st = stats_init();
+            // SAFETY: every buffer valid for its length.
+            let rc = unsafe {
+                dsd2pcm_frames_convert(
+                    h,
+                    &r,
+                    DSD2PCM_FORMAT_F32,
+                    got.as_mut_ptr().cast(),
+                    got.len() * 4,
+                    fc.as_mut_ptr(),
+                    n,
+                    &mut st,
+                )
+            };
+            assert_eq!(rc, DSD2PCM_OK, "{}", last_error());
+            let got: Vec<u32> = got.iter().map(|v| v.to_bits()).collect();
+            assert!(got == want_f32, "F32 samples differ, filter {filter}");
+            // Nothing is clamped, so nothing is counted.
+            assert_eq!((st.clipped_total, fc), (0, vec![0; n]));
         }
         // SAFETY: live handle, freed once.
         unsafe { dsd2pcm_frames_free(h) };
@@ -808,6 +857,14 @@ fn frames_convert_rejects_misaligned_i32_output() {
     };
     let mis = buf.as_mut_ptr().cast::<u8>().wrapping_add(1);
     assert_eq!(call(mis), DSD2PCM_E_INVALID_ARGUMENT);
+    assert!(last_error().contains("aligned"));
+    // The float format asks for the same alignment.
+    // SAFETY: refused before the pointer is used.
+    let rc = unsafe {
+        let float = DSD2PCM_FORMAT_F32;
+        dsd2pcm_frames_convert(h, &good, float, mis.cast(), i32_len, f, 2, null_mut())
+    };
+    assert_eq!(rc, DSD2PCM_E_INVALID_ARGUMENT);
     assert!(last_error().contains("aligned"));
     assert_eq!(call(buf.as_mut_ptr().cast()), DSD2PCM_OK);
     // SAFETY: live handle.
@@ -1522,9 +1579,9 @@ fn no_clobber() {
 #[test]
 fn current_sizes() {
     let want = match (size_of::<usize>(), std::mem::align_of::<u64>()) {
-        (8, _) => 72,
-        (4, 4) => 60,
-        _ => 64,
+        (8, _) => 80,
+        (4, 4) => 68,
+        _ => 72,
     };
     assert_eq!(size_of::<dsd2pcm_file_options>(), want);
 }
@@ -1588,6 +1645,34 @@ fn salvage() {
     );
 }
 
+/// An existing DSF file at the output path is refused and kept, for WAV and FLAC.
+#[test]
+#[cfg_attr(miri, ignore = "file I/O")]
+fn an_existing_dsd_output_is_refused() {
+    let d = TempDir::new("dsdout");
+    let (inp, out) = (d.path("in.dsf"), d.path("other.dsf"));
+    write_dsf(&inp, 2, 4);
+    write_dsf(&out, 2, 3);
+    let original = std::fs::read(&out).unwrap();
+    let mut formats = vec![DSD2PCM_OUTPUT_WAV];
+    if cfg!(feature = "flac-encode") {
+        formats.push(DSD2PCM_OUTPUT_FLAC);
+    }
+    for output_format in formats {
+        let o = dsd2pcm_file_options {
+            output_format,
+            ..file_opts(88_200)
+        };
+        // SAFETY: valid strings and options; no report.
+        let rc = unsafe {
+            dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), &o, null_mut())
+        };
+        assert_eq!(rc, DSD2PCM_E_INVALID_ARGUMENT, "{}", last_error());
+        assert!(last_error().contains("DSD file"), "{}", last_error());
+        assert_eq!(std::fs::read(&out).unwrap(), original);
+    }
+}
+
 /// `output_format`: 0 is WAV, 1 is FLAC (a FLAC stream, or `DSD2PCM_E_NOT_BUILT` and no
 /// file in a build without `flac-encode`), anything else is refused.
 #[test]
@@ -1625,6 +1710,68 @@ fn output_format() {
     };
     assert_eq!(call(&bad), DSD2PCM_E_INVALID_ARGUMENT);
     assert!(last_error().contains("output_format 2"), "{}", last_error());
+}
+
+/// `output_bits`: 0 is 24 bits, 1 a WAV of 32-bit floats with the bytes the Rust library
+/// writes; floats in FLAC and any other value are refused; a caller whose struct ends before
+/// the field gets 24 bits.
+#[test]
+#[cfg_attr(miri, ignore = "file I/O")]
+fn output_bits() {
+    let d = TempDir::new("outbits");
+    let (inp, out, rust) = (d.path("in.dsf"), d.path("out.wav"), d.path("rust.wav"));
+    write_dsf(&inp, 2, 4);
+    let mut rep = report_init();
+    let mut call = |o: &dsd2pcm_file_options| {
+        // SAFETY: valid strings, options and report.
+        unsafe { dsd2pcm_convert_file(cstr(&inp).as_ptr(), cstr(&out).as_ptr(), o, &mut rep) }
+    };
+    // A gain that clips in 24 bits.
+    let int = dsd2pcm_file_options {
+        gain_db: 12.0,
+        ..file_opts(88_200)
+    };
+    let float = dsd2pcm_file_options {
+        output_bits: DSD2PCM_BITS_F32,
+        ..int
+    };
+    let want = |o: &dsd2pcm_file_options| {
+        let (opts, out_opts) = file_options(o).ok().unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let mut hook = dsd::progress::FnProgress::new(&stop, |_, _| true);
+        dsd::convert_file_to(&inp, &rust, &opts, &out_opts, &mut hook, &stop).unwrap();
+        std::fs::read(&rust).unwrap()
+    };
+    let (want_int, want_float) = (want(&int), want(&float));
+    // Bits per sample of the two WAV headers.
+    assert_eq!((want_int[34], want_float[34]), (24, 32));
+    assert_eq!(call(&float), DSD2PCM_OK, "{}", last_error());
+    assert!(std::fs::read(&out).unwrap() == want_float);
+    // Built against 0.3.5: the field is past the end of the caller's struct and not read.
+    let old = dsd2pcm_file_options {
+        struct_size: std::mem::offset_of!(dsd2pcm_file_options, output_bits) as u32,
+        ..float
+    };
+    for o in [int, old] {
+        assert_eq!(call(&o), DSD2PCM_OK, "{}", last_error());
+        assert!(std::fs::read(&out).unwrap() == want_int);
+    }
+    let bad = dsd2pcm_file_options {
+        output_bits: 2,
+        ..int
+    };
+    assert_eq!(call(&bad), DSD2PCM_E_INVALID_ARGUMENT);
+    assert!(last_error().contains("output_bits 2"), "{}", last_error());
+    if cfg!(feature = "flac-encode") {
+        let flac = dsd2pcm_file_options {
+            output_format: DSD2PCM_OUTPUT_FLAC,
+            ..float
+        };
+        assert_eq!(call(&flac), DSD2PCM_E_UNSUPPORTED, "{}", last_error());
+    }
+    // A refused call leaves the file as it was.
+    assert!(std::fs::read(&out).unwrap() == want_int);
+    assert!(rep.clipped_total > 0);
 }
 
 /// `no_tags`: 0 carries the title of the DSF file into the FLAC file, also for a caller whose

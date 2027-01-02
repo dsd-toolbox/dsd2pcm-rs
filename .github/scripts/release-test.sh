@@ -362,7 +362,7 @@ safety)
     ln "$d/in.dsf" "$d/link.wav"
     # shellcheck disable=SC2034 # read by the checks' eval
     sum=$(sha256sum < "$d/in.dsf")
-    check "hard link to the input refused (exit 1)" '"$tool" "$d/in.dsf" "$d/link.wav" 2>/dev/null; [[ $? -eq 1 ]]'
+    check "hard link to the input refused (exit 2)" '"$tool" "$d/in.dsf" "$d/link.wav" 2>/dev/null; [[ $? -eq 2 ]]'
     check "input unchanged after the hard-link refusal" '[[ "$(sha256sum < "$d/in.dsf")" == "$sum" ]]'
     check "same path refused" '! "$tool" "$d/in.dsf" "$d/in.dsf" 2>/dev/null'
     ln -s in.dsf "$d/sym.wav"
@@ -436,7 +436,7 @@ EOF
     check "directory as output refused" '! "$tool" "$d/in.dsf" "$d/sub" 2>/dev/null && [[ -d "$d/sub" && -z "$(ls -A "$d/sub")" ]]'
     check "path ending in / refused" '! "$tool" "$d/in.dsf" "$d/nothere/" 2>/dev/null && [[ ! -e "$d/nothere" ]]'
     mkfifo "$d/fifo.wav"
-    check "FIFO refused (without blocking)" '! timeout 10 "$tool" "$d/in.dsf" "$d/fifo.wav" 2>/dev/null && [[ -p "$d/fifo.wav" ]]'
+    check "FIFO refused (exit 1, without blocking)" 'timeout 10 "$tool" "$d/in.dsf" "$d/fifo.wav" 2>/dev/null; [[ $? -eq 1 ]] && [[ -p "$d/fifo.wav" ]]'
     check "device (/dev/null) refused" '! "$tool" "$d/in.dsf" /dev/null 2>/dev/null'
     python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$d/sock.wav"
     check "socket refused" '! "$tool" "$d/in.dsf" "$d/sock.wav" 2>/dev/null && [[ -S "$d/sock.wav" ]]'

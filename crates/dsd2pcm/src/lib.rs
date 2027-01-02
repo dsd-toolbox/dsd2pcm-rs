@@ -4,7 +4,7 @@
 //!   and return [`Error`] on bad input; nothing panics.
 //! - `flac` (feature `flac`, default): FLAC reader.
 //! - `flac_write` (feature `flac-encode`, off by default): FLAC writer, in Rust alone.
-//! - [`decimator`]: streaming DSD64 to 24-bit PCM at 88.2, 176.4 or 352.8 kHz; its public
+//! - [`decimator`]: streaming DSD to PCM at 44.1, 88.2, 176.4 or 352.8 kHz; its public
 //!   [`decimator::Decimator`] has the filters of scarletbook-pcm 0.7.0 ([`Filter::Fast`])
 //!   and identical output samples.
 //! - [`Filter`]: the filter choice: the precise filter ([`Filter::Precise`], the default,
@@ -13,7 +13,8 @@
 //!   ([`Filter::Pysacd`], 88.2 and 176.4 kHz, dithered).
 //! - [`aiff`], [`id3`], [`mod@file`] (ranged reads), [`channels`] (the one channel-layout table) and
 //!   [`quantize`]: the rest of the toolbox's container code.
-//! - [`convert`]: whole-file conversion.
+//! - [`convert`]: whole-file conversion, and conversion to blocks of `f32` or `f64` samples
+//!   ([`convert::dsd_to_f32`]).
 //! - [`frames`]: Super Audio CD frame runs (with neighbour frames) to PCM, with the
 //!   interface of scarletbook-pcm 0.7.0's `Converter`, single-threaded per call.
 //!
@@ -52,8 +53,9 @@ pub mod quantize;
 pub mod wav;
 
 pub use convert::{
-    convert_file, convert_file_to, convert_file_with, open_input, open_input_with, Input,
-    OutputFormat, OutputOptions, PcmOptions, Report, Threads,
+    check_output_not_source, convert_file, convert_file_to, convert_file_with, open_input,
+    open_input_with, output_samples, Input, OutputBits, OutputFormat, OutputOptions, PcmOptions,
+    Report, Threads,
 };
 pub use decimator::{simd_level, Cutoff, PcmRate};
 pub use error::{

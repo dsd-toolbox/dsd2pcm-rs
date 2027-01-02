@@ -102,10 +102,18 @@ fn amplitude(x: &[f64], fs: f64, freq: f64, a: usize, b: usize) -> f64 {
 #[test]
 fn a_tone_keeps_its_level() {
     let (freq, amp) = (1260u32, 0.4);
-    for rate in [PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800] {
+    for rate in [
+        PcmRate::Hz44100,
+        PcmRate::Hz88200,
+        PcmRate::Hz176400,
+        PcmRate::Hz352800,
+    ] {
         for cutoff in [Cutoff::Standard, Cutoff::Low, Cutoff::Wide] {
             if cutoff == Cutoff::Wide && rate == PcmRate::Hz88200 {
                 continue; // the wide filter needs 176.4 or 352.8 kHz
+            }
+            if cutoff != Cutoff::Standard && rate == PcmRate::Hz44100 {
+                continue; // one response
             }
             for mult in [1u32, 2, 4] {
                 let bits = tone(2_822_400 * mult, freq, amp, 60);

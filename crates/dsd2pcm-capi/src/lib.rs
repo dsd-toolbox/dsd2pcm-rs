@@ -66,17 +66,30 @@ pub const DSD2PCM_SALVAGED: c_int = 10;
 /// written. (Since 0.3.1.)
 pub const DSD2PCM_E_NOT_BUILT: c_int = 11;
 
-/// Output file format: 24-bit WAV (the default, and the value of a zero field).
+/// Output file format: WAV (the default, and the value of a zero field).
 pub const DSD2PCM_OUTPUT_WAV: u32 = 0;
 /// Output file format: 24-bit FLAC, with the channel mask. Needs a library built with the
 /// `flac-encode` feature; without it `dsd2pcm_convert_file` returns `DSD2PCM_E_NOT_BUILT`.
 /// (Since 0.3.1.)
 pub const DSD2PCM_OUTPUT_FLAC: u32 = 1;
 
+/// Sample type of the output file: 24-bit integers (the default, and the value of a zero
+/// field).
+pub const DSD2PCM_BITS_24: u32 = 0;
+/// Sample type of the output file: 32-bit IEEE floats with full scale at 1.0, WAV only: the
+/// filter's samples without rounding to 24 bits, without dither (also with
+/// `DSD2PCM_FILTER_PYSACD`) and without clamping, so nothing is counted as clipped. (After
+/// 0.3.5.)
+pub const DSD2PCM_BITS_F32: u32 = 1;
+
 /// Output layout: packed 3-byte little-endian samples (24-bit WAV and FLAC).
 pub const DSD2PCM_FORMAT_S24LE: u32 = 0;
 /// Output layout: sign-extended 24-bit samples in native-endian `int32_t`.
 pub const DSD2PCM_FORMAT_I32: u32 = 1;
+/// Output layout: native-endian `float` with full scale at 1.0: the filter's samples without
+/// rounding to 24 bits, without dither (also with `DSD2PCM_FILTER_PYSACD`) and without
+/// clamping, so every clip count is 0. (After 0.3.5.)
+pub const DSD2PCM_FORMAT_F32: u32 = 2;
 
 /// Low-pass filter: passband to 40 kHz, stopband from 48 kHz (the default).
 pub const DSD2PCM_CUTOFF_STANDARD: u32 = 0;
@@ -99,7 +112,7 @@ pub const DSD2PCM_FILTER_PYSACD: u32 = 1;
 /// folds into the passband, SINAD 142 to 145 dB with a quiet source.
 pub const DSD2PCM_FILTER_PRECISE: u32 = 2;
 /// Filter and quantiser: lower CPU, lower quality: scarletbook-pcm 0.7.0's filters at
-/// every rate and cutoff, rounded without dither, the same bytes as scarletbook-pcm (the
+/// every rate but 44100 and every cutoff, rounded without dither, the same bytes as scarletbook-pcm (the
 /// default of 0.1.x). SINAD about 122 dB with a quiet source (116 dB with the wide cutoff),
 /// at about 0.55 times the precise filter's CPU time on one core. (Since 0.2.0.)
 pub const DSD2PCM_FILTER_FAST: u32 = 3;
@@ -133,7 +146,7 @@ pub struct dsd2pcm_file_options {
     /// it). Must be at least the 0.1.0 size; the library reads or writes only the fields it
     /// knows.
     pub struct_size: u32,
-    /// Output rate: 88200, 176400 or 352800.
+    /// Output rate: 44100 (the precise filter at the standard cutoff only), 88200, 176400 or 352800.
     pub rate_hz: u32,
     /// `DSD2PCM_CUTOFF_*`.
     pub cutoff: u32,
@@ -171,6 +184,13 @@ pub struct dsd2pcm_file_options {
     pub no_tags: u32,
     /// Reserved: ignored (it is padding on 64-bit targets).
     pub reserved2: u32,
+    /// `DSD2PCM_BITS_*`: the sample type of the output, 0 (24-bit integers) by default.
+    /// `DSD2PCM_BITS_F32` with FLAC output is refused with `DSD2PCM_E_UNSUPPORTED`, other
+    /// values with `DSD2PCM_E_INVALID_ARGUMENT`. Appended after 0.3.5: a caller built against an
+    /// older header does not set it and gets 24 bits.
+    pub output_bits: u32,
+    /// Reserved: ignored (it is padding on 64-bit targets).
+    pub reserved3: u32,
 }
 
 /// What `dsd2pcm_convert_file` did; written on success only. Start from
@@ -213,7 +233,7 @@ pub struct dsd2pcm_frames_config {
     /// it). Must be at least the 0.1.0 size; the library reads or writes only the fields it
     /// knows.
     pub struct_size: u32,
-    /// Output rate: 88200, 176400 or 352800.
+    /// Output rate: 44100 (the precise filter at the standard cutoff only), 88200, 176400 or 352800.
     pub rate_hz: u32,
     /// `DSD2PCM_CUTOFF_*`.
     pub cutoff: u32,
@@ -315,7 +335,7 @@ impl dsd2pcm_frames {
     pub(crate) fn output_bytes(&self, frames: usize, format: u32) -> Option<usize> {
         let size = match format {
             DSD2PCM_FORMAT_S24LE => 3,
-            DSD2PCM_FORMAT_I32 => 4,
+            DSD2PCM_FORMAT_I32 | DSD2PCM_FORMAT_F32 => 4,
             _ => return None,
         };
         frames
@@ -392,6 +412,13 @@ const _: () = assert!(
 const _: () = assert!(
     std::mem::offset_of!(dsd2pcm_file_options, no_tags)
         == std::mem::offset_of!(dsd2pcm_file_options, output_format) + 4
+);
+
+// `dsd2pcm_file_options.output_bits` (after 0.3.5) starts where the 0.3.4 layout ended, padding
+// included: `reserved2` filled it.
+const _: () = assert!(
+    std::mem::offset_of!(dsd2pcm_file_options, output_bits)
+        == std::mem::offset_of!(dsd2pcm_file_options, no_tags) + 8
 );
 
 // `dsd2pcm_file_report.gap_count` (0.3.0) starts where the 0.1.0 layout ended.
@@ -486,7 +513,8 @@ pub(crate) fn guard_value<T>(fallback: T, f: impl FnOnce() -> T) -> T {
 }
 
 pub(crate) fn rate(hz: u32) -> Result<PcmRate, Fail> {
-    PcmRate::from_hz(hz).ok_or_else(|| invalid(format!("rate {hz} Hz: 88200, 176400 or 352800")))
+    PcmRate::from_hz(hz)
+        .ok_or_else(|| invalid(format!("rate {hz} Hz: 44100, 88200, 176400 or 352800")))
 }
 
 pub(crate) fn cutoff(c: u32) -> Result<Cutoff, Fail> {
@@ -545,7 +573,16 @@ pub(crate) fn file_options(
             1 => true,
             n => return Err(invalid(format!("no_tags {n}: 0 or 1"))),
         })
-        .with_format(format);
+        .with_format(format)
+        .with_bits(match o.output_bits {
+            DSD2PCM_BITS_24 => dsd::OutputBits::I24,
+            DSD2PCM_BITS_F32 => dsd::OutputBits::F32,
+            n => {
+                return Err(invalid(format!(
+                    "output_bits {n}: 0 (24) or 1 (32-bit float)"
+                )))
+            }
+        });
     opts.salvage = match o.salvage {
         0 => false,
         1 => true,

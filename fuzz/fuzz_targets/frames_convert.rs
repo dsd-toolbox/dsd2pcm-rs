@@ -112,7 +112,12 @@ fn pick<T: Copy>(all: &[T], i: u8) -> T {
 
 fuzz_target!(|case: Case| {
     let rate = pick(
-        &[PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800],
+        &[
+            PcmRate::Hz88200,
+            PcmRate::Hz176400,
+            PcmRate::Hz352800,
+            PcmRate::Hz44100,
+        ],
         case.rate,
     );
     let cutoff = pick(&[Cutoff::Standard, Cutoff::Low, Cutoff::Wide], case.cutoff);

@@ -71,7 +71,7 @@ template <typename T> static inline T dsd2pcm_init_() {
 // written. (Since 0.3.1.)
 #define DSD2PCM_E_NOT_BUILT 11
 
-// Output file format: 24-bit WAV (the default, and the value of a zero field).
+// Output file format: WAV (the default, and the value of a zero field).
 #define DSD2PCM_OUTPUT_WAV 0
 
 // Output file format: 24-bit FLAC, with the channel mask. Needs a library built with the
@@ -79,11 +79,26 @@ template <typename T> static inline T dsd2pcm_init_() {
 // (Since 0.3.1.)
 #define DSD2PCM_OUTPUT_FLAC 1
 
+// Sample type of the output file: 24-bit integers (the default, and the value of a zero
+// field).
+#define DSD2PCM_BITS_24 0
+
+// Sample type of the output file: 32-bit IEEE floats with full scale at 1.0, WAV only: the
+// filter's samples without rounding to 24 bits, without dither (also with
+// `DSD2PCM_FILTER_PYSACD`) and without clamping, so nothing is counted as clipped. (After
+// 0.3.5.)
+#define DSD2PCM_BITS_F32 1
+
 // Output layout: packed 3-byte little-endian samples (24-bit WAV and FLAC).
 #define DSD2PCM_FORMAT_S24LE 0
 
 // Output layout: sign-extended 24-bit samples in native-endian `int32_t`.
 #define DSD2PCM_FORMAT_I32 1
+
+// Output layout: native-endian `float` with full scale at 1.0: the filter's samples without
+// rounding to 24 bits, without dither (also with `DSD2PCM_FILTER_PYSACD`) and without
+// clamping, so every clip count is 0. (After 0.3.5.)
+#define DSD2PCM_FORMAT_F32 2
 
 // Low-pass filter: passband to 40 kHz, stopband from 48 kHz (the default).
 #define DSD2PCM_CUTOFF_STANDARD 0
@@ -111,7 +126,7 @@ template <typename T> static inline T dsd2pcm_init_() {
 #define DSD2PCM_FILTER_PRECISE 2
 
 // Filter and quantiser: lower CPU, lower quality: scarletbook-pcm 0.7.0's filters at
-// every rate and cutoff, rounded without dither, the same bytes as scarletbook-pcm (the
+// every rate but 44100 and every cutoff, rounded without dither, the same bytes as scarletbook-pcm (the
 // default of 0.1.x). SINAD about 122 dB with a quiet source (116 dB with the wide cutoff),
 // at about 0.55 times the precise filter's CPU time on one core. (Since 0.2.0.)
 #define DSD2PCM_FILTER_FAST 3
@@ -145,7 +160,7 @@ typedef struct dsd2pcm_file_options {
   // it). Must be at least the 0.1.0 size; the library reads or writes only the fields it
   // knows.
   uint32_t struct_size;
-  // Output rate: 88200, 176400 or 352800.
+  // Output rate: 44100 (the precise filter at the standard cutoff only), 88200, 176400 or 352800.
   uint32_t rate_hz;
   // `DSD2PCM_CUTOFF_*`.
   uint32_t cutoff;
@@ -183,6 +198,13 @@ typedef struct dsd2pcm_file_options {
   uint32_t no_tags;
   // Reserved: ignored (it is padding on 64-bit targets).
   uint32_t reserved2;
+  // `DSD2PCM_BITS_*`: the sample type of the output, 0 (24-bit integers) by default.
+  // `DSD2PCM_BITS_F32` with FLAC output is refused with `DSD2PCM_E_UNSUPPORTED`, other
+  // values with `DSD2PCM_E_INVALID_ARGUMENT`. Appended after 0.3.5: a caller built against an
+  // older header does not set it and gets 24 bits.
+  uint32_t output_bits;
+  // Reserved: ignored (it is padding on 64-bit targets).
+  uint32_t reserved3;
 } dsd2pcm_file_options;
 
 // What `dsd2pcm_convert_file` did; written on success only. Start from
@@ -221,7 +243,7 @@ typedef struct dsd2pcm_frames_config {
   // it). Must be at least the 0.1.0 size; the library reads or writes only the fields it
   // knows.
   uint32_t struct_size;
-  // Output rate: 88200, 176400 or 352800.
+  // Output rate: 44100 (the precise filter at the standard cutoff only), 88200, 176400 or 352800.
   uint32_t rate_hz;
   // `DSD2PCM_CUTOFF_*`.
   uint32_t cutoff;
@@ -310,15 +332,17 @@ const char *dsd2pcm_simd_level(void);
 const char *dsd2pcm_status_str(int status);
 
 // Converts a DSF or DFF file (DSD64, DSD128 or DSD256; above DSD64 only the precise filter) to a
-// 24-bit WAV file.
+// WAV or FLAC file (`options->output_format`), of 24-bit samples or, WAV only, of 32-bit
+// floats (`options->output_bits`).
 //
 // `input_path` and `output_path` are NUL-terminated paths: on Unix raw bytes (any encoding
 // the file system accepts), elsewhere UTF-8. The WAV is written to a temporary file in the
 // output's directory and renamed over `output_path` on success; on any error, including a
 // cancel, the temporary file is removed and an existing output file is left as it was. An
-// output that is the input file (also through a link), a directory, or an existing device,
-// FIFO or socket is refused before anything is written. `report` may be NULL; it is
-// written on success only.
+// output that is the input file (also through a link), a directory, an existing device,
+// FIFO or socket, or an existing DSF or DFF file (by its first four bytes, whatever its
+// name) is refused before anything is written. `report` may be NULL; it is written on
+// success only.
 // The progress callback in `options`, if any, is called on this thread.
 //
 // Returns `DSD2PCM_OK` or a `DSD2PCM_E_*` code; `dsd2pcm_last_error` gives the message.
@@ -369,7 +393,7 @@ void dsd2pcm_frames_free(struct dsd2pcm_frames *conv);
 // `conv` is NULL or a live handle.
 size_t dsd2pcm_frames_frame_bytes(const struct dsd2pcm_frames *conv);
 
-// Output samples per channel per frame: 1176, 2352 or 4704. 0 if `conv` is NULL.
+// Output samples per channel per frame: 588, 1176, 2352 or 4704. 0 if `conv` is NULL.
 //
 // # Safety
 // `conv` is NULL or a live handle.
@@ -394,7 +418,7 @@ size_t dsd2pcm_frames_output_bytes(const struct dsd2pcm_frames *conv,
 
 // Converts a run of frames into `out`: `frames x samples_per_frame x channels` interleaved
 // samples in `format` (`DSD2PCM_FORMAT_S24LE`: 3 bytes each; `DSD2PCM_FORMAT_I32`:
-// `int32_t`, `out` aligned to 4 bytes). `out_bytes` must equal
+// `int32_t`, and `DSD2PCM_FORMAT_F32`: `float`, `out` aligned to 4 bytes). `out_bytes` must equal
 // `dsd2pcm_frames_output_bytes(conv, frames, format)`.
 //
 // `frame_clipped` is NULL (with `frame_clipped_len` 0) or one entry per frame of the run;

@@ -12,9 +12,7 @@ The version is `[workspace.package] version` in Cargo.toml. It must also be:
   tags (`vX.Y.Z`), archive names for every platform and the two source archives
   (`dsd2pcm-X.Y.Z-...`, `libdsd2pcm-X.Y.Z-...`, `-src`), `git archive --prefix=dsd2pcm-X.Y.Z/`
   and the `cd` into an unpacked archive, the C example's output (`dsd2pcm X.Y.Z:`), the
-  `--version` example's first line (`dsd2pcm X.Y.Z` alone), and in docs/release.md the example versions
-  (`vX.Y.Z`, `"X.Y.Z"`, `=X.Y.Z`, `for X.Y.Z)`, the `## X.Y.Z - date` heading, the
-  awk pattern that cuts the release notes, and the tag message);
+  `--version` example's first line (`dsd2pcm X.Y.Z` alone), and the tag message;
 - the supported series in SECURITY.md (`X.Y.x`);
 - the `version:` of CITATION.cff, and its `date-released:` equals the date of that CHANGELOG heading.
 
@@ -35,7 +33,6 @@ ARCH = r"(?:x86_64|aarch64|i686)"
 OS = r"(?:linux(?:-musl)?|macos|windows(?:-gnu)?)"
 # Every archive name the release publishes: per platform, and the two source archives.
 PLATFORMS = rf"(?:{ARCH}-{OS}|src)\b"
-ESC = r"((?:\d+\\\.){2}\d+)"  # a version written for a regular expression: 0\.2\.1
 
 # Release references in any doc.
 DOC_PATTERNS = [
@@ -50,19 +47,11 @@ DOC_PATTERNS = [
     re.compile(r"\bgit tag -a v" + V + r' -m "dsd2pcm ' + V + r'"'),  # both versions
     re.compile(r"gh release (?:download|view) v" + V),
     re.compile(r"git (?:tag -a|push origin) v" + V),
-]
-# docs/release.md: every tag-like and pin-like version is an example of the current one.
-RELEASE_MD_PATTERNS = [
-    re.compile(r"(?<![\w.])v" + V + r"\b"),
-    re.compile(r'"=?' + V + r'"'),
-    re.compile(r"`=" + V + r"`"),
-    re.compile(r"\bfor " + V + r"\)"),  # "(... for X.Y.Z)" after the examples
-    re.compile(r"`## " + V + r" - "),
-    re.compile(r"\^## " + ESC + r" "),  # the awk pattern that cuts the release notes
+    re.compile(r"dsd2pcm-rs --tag v" + V),
 ]
 # Files that must hold at least one release reference, so a reworded doc cannot slip out
 # of the check unnoticed.
-MUST_MATCH = ["README.md", "docs/c-api.md", "docs/release.md"]
+MUST_MATCH = ["README.md", "docs/c-api.md"]
 
 
 def main() -> int:
@@ -110,13 +99,13 @@ def main() -> int:
         if newest != version:
             errors.append(f"CHANGELOG.md: newest version section is {newest!r}, not {version}")
 
-    docs = [root / "README.md", root / "SECURITY.md"] + sorted((root / "docs").rglob("*.md"))
+    docs = [root / "README.md", root / "CONTRIBUTING.md", root / "SECURITY.md"] + sorted((root / "docs").rglob("*.md"))
     found = {}
     for path in docs:
         if not path.exists():
             continue
         rel = path.relative_to(root).as_posix()
-        patterns = DOC_PATTERNS + (RELEASE_MD_PATTERNS if rel == "docs/release.md" else [])
+        patterns = DOC_PATTERNS
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for pat in patterns:
                 for m in pat.finditer(line):

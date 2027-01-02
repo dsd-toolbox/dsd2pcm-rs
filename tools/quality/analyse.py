@@ -22,7 +22,7 @@ import dsdio
 
 ANALYSIS = {
     "window": "7-term Blackman-Harris (Albrecht 2001 coefficients) for spectra; rectangular for the coherent multitone",
-    "fft": "2^18 points for tones (frequency response tones: 2^18 x fs / 88200, 0.34 Hz bins) (step signals: 2^18 x fs / 176400, 1.49 s), Welch 2^18 x fs / 88200 with 50 % overlap and 8 averages for noise, 2^20 (2^19 at 88.2 kHz) for the multitone and the J-Test",
+    "fft": "2^18 points for tones (2^17 at 44.1 kHz) (frequency response tones: 2^18 x fs / 88200, 0.34 Hz bins) (step signals: 2^18 x fs / 176400, 1.49 s), Welch 2^18 x fs / 88200 with 50 % overlap and 8 averages for noise, 2^20 (2^19 at 88.2 kHz) for the multitone and the J-Test",
     "settling": "steady signals: analysis from 0.5 s after the steady part starts; steps: from 0.25 s into each step; never the last 0.1 s",
     "bandwidth": "20 Hz to 20 kHz (AES17-style) unless stated; THD: harmonics 2 to 9 up to 20 kHz",
     "tone_lobe_bins": 8,
@@ -206,13 +206,17 @@ def analyse_file(path, meta, key):
     st = meta.get("steady_start", 0.0)
     sid = meta["id"]
     L, R = x[:, 0], x[:, 1]
-    n18 = (1 << 18) * scale
+    n18 = (1 << 18) * scale // (2 if fs < 88200 else 1)
     nstep = int((1 << 18) * fs / 176400)
 
     if sid == "idle":
         res["all_zero"] = bool(np.all(x == 0))
         res["max_abs"] = float(np.abs(x).max())
-    elif sid == "silence":
+    elif sid in ("silence", "quiet_silence"):
+        # In steps of 24 bits, away from the edges: below half a step 24 bits round to zero.
+        q = x[int(0.5 * fs):len(x) - int(0.1 * fs)] * full
+        res["all_zero"] = bool(np.all(q == 0))
+        res["peak_steps24"], res["rms_steps24"] = float(np.abs(q).max()), float(np.sqrt(np.mean(q**2)))
         n = int((1 << 18) * fs / 88200)
         a = int(0.5 * fs)
         p, navg = welch(L[a:len(L) - int(0.1 * fs)], n)
@@ -232,7 +236,7 @@ def analyse_file(path, meta, key):
         enbw_hz = fs / n * n * np.sum(w**2) / np.sum(w) ** 2
         curves["noise_log"] = logcurve(f, p, 20, 400, "mean", density=enbw_hz)
         curves["noise_lin"] = lincurve(f, p, fs / 2, 700, density=enbw_hz)
-    elif sid in ("sine1k_0", "sine1k_peak", "sine15k", "sine20k_0", "quiet_sine1k"):
+    elif sid in ("sine1k_0", "sine1k_peak", "sine15k", "sine20k_0", "quiet_sine1k", "quiet_sine1k_m60"):
         f0 = meta["channels"][0]["tones"][0]["hz"]
         s = seg(L, fs, st + 0.5, n18)
         r = tone_metrics(s, fs, f0)
@@ -247,6 +251,10 @@ def analyse_file(path, meta, key):
         f = np.fft.rfftfreq(len(s), 1 / fs)
         curves["spectrum_log"] = logcurve(f, tone_scale(p), 10, 600, "max")
         curves["spectrum_lin"] = lincurve(f, tone_scale(p), fs / 2, 900, mode="max")
+        if sid == "quiet_sine1k_m60":
+            # Dynamic range (AES17-style), as for level_steps: 0 dB SACD is -6.02 dBFS.
+            res["dynamic_range_db"] = -(r["residual_dbfs"] + 6.02)
+            res["dynamic_range_a_db"] = -(r["residual_a_dbfs"] + 6.02)
         if sid == "sine15k":
             a = int(round((st + 1.0) * fs))
             curves["time"] = {"fs": fs, "v": L[a:a + int(0.001 * fs) + 1].tolist()}

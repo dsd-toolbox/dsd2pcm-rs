@@ -36,4 +36,4 @@ scarletbook-pcm = "=0.7.0"
 sha2 = "0.10"
 # the judges of FLAC output (tests/flac_output.rs)
 claxon = "=0.4.3"
-md-5 = "0.10"
+md-5 = "0.11"

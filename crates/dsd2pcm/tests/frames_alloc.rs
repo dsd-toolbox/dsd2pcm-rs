@@ -80,7 +80,12 @@ fn calls() -> Vec<(usize, usize, bool, bool, bool)> {
 /// converters ran.
 fn case(filter: Filter) -> usize {
     let mut made = 0;
-    for rate in [PcmRate::Hz88200, PcmRate::Hz176400, PcmRate::Hz352800] {
+    for rate in [
+        PcmRate::Hz44100,
+        PcmRate::Hz88200,
+        PcmRate::Hz176400,
+        PcmRate::Hz352800,
+    ] {
         for cutoff in [Cutoff::Standard, Cutoff::Low, Cutoff::Wide] {
             for ch in [1u8, 2, 6] {
                 let cfg = PcmConfig::new(rate, cutoff, ch).with_filter(filter);
@@ -103,6 +108,7 @@ fn case(filter: Filter) -> usize {
                 let spf = c.samples_per_frame();
                 let mut s24 = vec![0u8; AREA * spf * ch * 3];
                 let mut i32s = vec![0i32; AREA * spf * ch];
+                let mut f32s = vec![0f32; AREA * spf * ch];
                 let mut fc = [0u64; AREA];
                 let calls = calls();
                 let before = allocs();
@@ -123,6 +129,9 @@ fn case(filter: Filter) -> usize {
                     } else {
                         PcmOut::S24le(&mut s24[..n * spf * ch * 3])
                     };
+                    c.convert(run.at_frame(s as u64), out, Some(&mut fc[..n]))
+                        .unwrap();
+                    let out = PcmOut::F32(&mut f32s[..n * spf * ch]);
                     c.convert(run.at_frame(s as u64), out, Some(&mut fc[..n]))
                         .unwrap();
                     assert_eq!(

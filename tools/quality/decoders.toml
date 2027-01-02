@@ -84,6 +84,36 @@ settings = [
   { name = "352k8-wide", rate = 352800, cutoff = "wide", gain = "0" },
 ]
 
+[decoder.dsd2pcm-word24]
+desc = "dsd2pcm --filter precise --bits 24: 24-bit integers, every DSD rate, 40 kHz filter unless named (20 kHz at 44.1 kHz)"
+command = ["{tool:dsd2pcm}", "{input}", "{output}", "--rate", "{rate}", "--cutoff", "{cutoff}", "--bits", "24"]
+input = "dsf"
+output = "wav"
+dsd_rates = [64, 128, 256]
+signals = ["quiet_sine1k", "quiet_sine1k_m60", "quiet_silence"]
+settings = [
+  { name = "44k1", rate = 44100, cutoff = "40" }, # 40 is the default; the response ends at 20 kHz
+  { name = "88k2", rate = 88200, cutoff = "40" },
+  { name = "88k2-30", rate = 88200, cutoff = "30" },
+  { name = "176k4", rate = 176400, cutoff = "40" },
+  { name = "352k8", rate = 352800, cutoff = "40" },
+]
+
+[decoder.dsd2pcm-word32f]
+desc = "dsd2pcm --filter precise --bits 32f: 32-bit float, every DSD rate, 40 kHz filter unless named (20 kHz at 44.1 kHz)"
+command = ["{tool:dsd2pcm}", "{input}", "{output}", "--rate", "{rate}", "--cutoff", "{cutoff}", "--bits", "32f"]
+input = "dsf"
+output = "wav"
+dsd_rates = [64, 128, 256]
+signals = ["quiet_sine1k", "quiet_sine1k_m60", "quiet_silence"]
+settings = [
+  { name = "44k1", rate = 44100, cutoff = "40" }, # 40 is the default; the response ends at 20 kHz
+  { name = "88k2", rate = 88200, cutoff = "40" },
+  { name = "88k2-30", rate = 88200, cutoff = "30" },
+  { name = "176k4", rate = 176400, cutoff = "40" },
+  { name = "352k8", rate = 352800, cutoff = "40" },
+]
+
 [decoder.ffmpeg]
 desc = "ffmpeg's DSD decoder (352.8 kHz, 32-bit float; 176.4 kHz through its default resampler)"
 command = ["{tool:ffmpeg}", "-v", "error", "-y", "-i", "{input}", "-ar", "{rate}", "-c:a", "pcm_f32le", "{output}"]

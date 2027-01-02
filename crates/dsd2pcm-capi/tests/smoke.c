@@ -249,6 +249,43 @@ int main(int argc, char **argv) {
     }
     CHECK(same);
 
+    /* The same frames as float: nothing is clamped, and rounding gives the int32 samples. */
+    {
+        size_t nf = dsd2pcm_frames_output_bytes(conv, 12, DSD2PCM_FORMAT_F32);
+        CHECK(nf == n32);
+        float *pcmf = malloc(nf);
+        dsd2pcm_stats fst = DSD2PCM_STATS_INIT;
+        CHECK(dsd2pcm_frames_convert(conv, &part, DSD2PCM_FORMAT_F32, pcmf, nf, NULL, 0,
+                                     &fst) == DSD2PCM_OK);
+        CHECK(fst.clipped_total == 0);
+        int close = 1;
+        for (size_t i = 0; i < nf / sizeof(float); i++) {
+            double v = (double)pcmf[i] * 8388608.0;
+            if (v > 8388607.0) v = 8388607.0;
+            if (v < -8388608.0) v = -8388608.0;
+            double diff = v - (double)pcm32[i];
+            /* Half a step, and what a float near full scale can be off by. */
+            close &= diff <= 1.0 && diff >= -1.0;
+        }
+        CHECK(close);
+        free(pcmf);
+
+        /* And a float WAV file, which FLAC output refuses. */
+        dsd2pcm_file_options wopts = DSD2PCM_FILE_OPTIONS_INIT;
+        wopts.rate_hz = 176400;
+        wopts.gain_db = 6.0;
+        wopts.output_bits = DSD2PCM_BITS_F32;
+        dsd2pcm_file_report wrep = DSD2PCM_FILE_REPORT_INIT;
+        CHECK(dsd2pcm_convert_file(dsf, wav, &wopts, &wrep) == DSD2PCM_OK);
+        CHECK(wrep.clipped_total == 0);
+        size_t flen = 0;
+        unsigned char *fdata = read_wav_data(wav, &flen);
+        CHECK(fdata != NULL && flen == wav_len / 3 * 4);
+        free(fdata);
+        wopts.output_bits = 2;
+        CHECK(dsd2pcm_convert_file(dsf, wav, &wopts, NULL) == DSD2PCM_E_INVALID_ARGUMENT);
+    }
+
     /* pysacd's filter: the file equals the whole area as one run, and frames 3..14 with
      * neighbours and first_frame = 3, in separate buffers, give the same bytes. */
     {
@@ -366,7 +403,7 @@ int main(int argc, char **argv) {
     CHECK(pcm[0] == 0xAB && pcm[out_len - 1] == 0xAB);
     CHECK(dsd2pcm_convert_file(NULL, wav, &opts, NULL) == DSD2PCM_E_NULL);
     CHECK(strcmp(dsd2pcm_last_error(), "input_path is NULL") == 0);
-    dsd2pcm_file_options bad = {.struct_size = sizeof(dsd2pcm_file_options), .rate_hz = 44100};
+    dsd2pcm_file_options bad = {.struct_size = sizeof(dsd2pcm_file_options), .rate_hz = 48000};
     CHECK(dsd2pcm_convert_file(dsf, wav, &bad, NULL) == DSD2PCM_E_INVALID_ARGUMENT);
     bad.rate_hz = 352800;
     bad.filter = DSD2PCM_FILTER_PYSACD; /* pysacd: 88.2 and 176.4 kHz only */

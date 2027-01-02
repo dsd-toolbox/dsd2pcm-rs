@@ -9,7 +9,7 @@
 //! [`crate::flac::FlacReader`] reads it. The vendor string names the encoder and its version,
 //! fixed by the exact pin; no padding block is written. The encoder runs on one thread and takes
 //! its mathematical functions from the crate `libm`, so the same input and settings give the same
-//! bytes on every platform within a release ([design note](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/main/docs/flac-output-design.md)).
+//! bytes on every platform within a release ([user guide](https://github.com/dsd-toolbox/dsd2pcm-rs/blob/main/docs/user-guide.md#flac-output)).
 //!
 //! [`create_flac_file`] writes a file the way `convert_file` writes a WAV: into a temporary
 //! file in the target's directory, renamed into place on success, and with
@@ -331,7 +331,8 @@ impl<W: Write + Seek> FlacWriter<W> {
 
 /// Writes a FLAC file the way `convert_file` writes a WAV: `fill` writes into a temporary
 /// file in `output`'s directory, which is renamed to `output` after a clean `finish`, so a
-/// failure or a cancellation leaves no partial file and an existing output as it was. With
+/// failure or a cancellation leaves no partial file and an existing output as it was. An
+/// existing DSF or DFF file (by its first four bytes) is refused, never replaced. With
 /// `no_clobber` an existing output (any file type, a dangling link included) is refused
 /// with an `AlreadyExists` error, also when it appears while writing.
 pub fn create_flac_file<F>(

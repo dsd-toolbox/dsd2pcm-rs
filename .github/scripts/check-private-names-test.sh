@@ -126,6 +126,34 @@ repo
 git -C "$work/r" -c user.email=dummyhost3@noreply.home.arpa commit -q --allow-empty -m lab
 expect 1 "a private name in the local part of a lab address" PRIVATE_NAMES='dummyhost[0-9]+'
 
+# REQUIRE_NOREPLY: only no-reply addresses, in author and committer, after BASE_SHA.
+identity() { # identity NAME STATUS AUTHOR COMMITTER: one commit with these addresses
+    repo
+    base=$(git -C "$work/r" rev-parse HEAD)
+    GIT_AUTHOR_EMAIL=$3 GIT_COMMITTER_EMAIL=$4 git -C "$work/r" commit -q --allow-empty -m id
+    expect "$2" "$1" BASE_SHA="$base" REQUIRE_NOREPLY=1
+}
+good=1+someone@users.noreply.github.com
+identity "no-reply addresses" 0 "$good" bot@users.noreply.invalid
+identity "noreply@ as the local part" 0 noreply@github.com noreply@github.com
+identity "the lab's no-reply and pipeline addresses" 0 x-agent@noreply.home.arpa pipeline@home.arpa
+identity "another account in the lab's no-reply domain" 1 "x-bot@noreply.$(printf 'home.%s' arpa)" "$good"
+identity "a personal author address" 1 someone@example.com "$good"
+if grep -q 'someone@example' "$work/out"; then
+    echo "FAIL: the personal address is printed"
+    failures=$((failures + 1))
+fi
+identity "a personal committer address" 1 "$good" someone@example.com
+identity "noreply only inside another word" 1 "$good" noreply.me@notnoreply.example.com
+identity "an empty address" 1 "" "$good"
+repo
+base=$(git -C "$work/r" rev-parse HEAD)
+git -C "$work/r" commit -q --allow-empty -m personal
+expect 0 "a personal address, REQUIRE_NOREPLY unset" BASE_SHA="$base"
+expect 0 "a personal address before BASE_SHA" BASE_SHA="$(git -C "$work/r" rev-parse HEAD)" REQUIRE_NOREPLY=1
+expect 2 "REQUIRE_NOREPLY without BASE_SHA" REQUIRE_NOREPLY=1
+expect 2 "an unknown REQUIRE_NOREPLY value" BASE_SHA="$base" REQUIRE_NOREPLY=yes
+
 # Commit messages: checked only for the commits after BASE_SHA.
 repo
 base=$(git -C "$work/r" rev-parse HEAD)
