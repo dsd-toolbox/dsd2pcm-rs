@@ -18,8 +18,11 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.ref }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
         run: |
           set -eu
+          # Set by the host of the setup repository (devsys issue 3465). Checked first, so the pull request that brings this file to a product without it is red and is not merged there.
+          [ -n "$PRIVATE_NAMES" ] || { echo "published-text: the secret PRIVATE_NAMES is empty or missing: failing closed"; exit 1; }
           d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
           # The program and list come from the base branch. When the base does not carry them yet (the pull request that brings this
           # check in, or a product not yet synced), there is nothing to enforce: say so and pass instead of failing with a 404.
@@ -29,6 +32,14 @@ jobs:
           code=$(curl -sS -H "Authorization: token $TOKEN" -o "$d/internal-text.txt" -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/internal-text.txt?ref=$BASE")
           if [ "$code" = 404 ]; then echo "published-text: the base branch has no pattern list yet; nothing to enforce"; exit 0; fi
           [ "$code" = 200 ] || { echo "published-text: list fetch failed (HTTP $code)"; exit 1; }
+          # What the mirror accepts for this product (devsys issue 3470), from the base branch as well. Without the file nothing is exempt, which is the strictest case.
+          code=$(curl -sS -H "Authorization: token $TOKEN" -o "$d/rules.json" -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/published-text-rules.json?ref=$BASE")
+          if [ "$code" = 404 ]; then
+            echo "published-text: the base branch has no published-text-rules.json yet; no line and no path is exempt from the private names"
+            echo '{"accept_lines": [], "drop_paths": []}' > "$d/rules.json"
+          else
+            [ "$code" = 200 ] || { echo "published-text: rules fetch failed (HTTP $code)"; exit 1; }
+          fi
           # The mirror reads every commit it publishes, so a line a later commit removes still refuses (devsys issue 2479): read the patch of EVERY commit of the pull request, not only its net diff.
           curl -fsS -H "Authorization: token $TOKEN" -o "$d/pr.diff" "$API/repos/$REPO/pulls/$PR.patch"
           # Commit messages come from the commit records, not the patch (a message line "diff --git" would end message mode, a diffstat line would read as text).
@@ -41,4 +52,5 @@ jobs:
             [ "$code" = 200 ] || { echo "published-text: commit-list program fetch failed (HTTP $code)"; exit 1; }
             python3 -I -B "$d/fetch_commits.py" "$d/pr-commits.json"
           fi
+          PUBLISHED_TEXT_RULES=$(cat "$d/rules.json"); export PUBLISHED_TEXT_RULES
           python3 -I -B "$d/published_text.py" "$d/internal-text.txt" "$d/pr-commits.json" < "$d/pr.diff"

@@ -2,7 +2,7 @@
 """Standing candidate gate on a product's default branch (issue 364, point 4). Stdlib only, no model.
 
   nightly_gate.py run <api> <repo> <branch>   dispatch candidate-gate.yml with ref=<branch>, wait for its run, file "Nightly candidate gate red" when it ends red
-  nightly_gate.py armwatch <api> <repo>       candidates tagged since ARM_ADVISORY_SINCE with no `candidate-gate / arm` status after 48 h -> one "Lab anomaly" issue each
+  nightly_gate.py armwatch <api> <repo>       candidates tagged since ARM_ADVISORY_SINCE with no `candidate-gate / arm` status after 48 h -> one "Lab anomaly" issue for all of them
   nightly_gate.py arm <api> <repo>            judge the last scheduled ARM run (the product's ARM workflow, on the arm64 runner): red or missing -> issue "Nightly ARM run red"; green -> close it (issue 1198)
 Needs TOKEN (the repository's BOT_TOKEN secret). Exit 0: gate green or issue filed/already open; 1: the gate could not be started or followed.
 Not a gate itself: it posts no status on a pull request head. One open issue per product (title below), label `agent: go`.
@@ -330,28 +330,47 @@ def file_issue(api, repo, token, branch, run, kind):
     print("issue filed", made["number"])
 
 
-KNOWN_AGE = 36 * 3600   # a verdict on this very commit counts for 36 h: the next night skips, the one after runs again (a lab fault or fix on an unchanged tip is seen within two nights)
+KNOWN_AGE = 36 * 3600   # a red verdict on this very commit counts for 36 h: the next night skips, the one after runs again (its issue waits for a green nightly, so a lab fix must show soon)
+GREEN_AGE = 156 * 3600   # a green one counts for 6.5 days: a branch nobody changes is gated once a week, not every second night (devsys issue 3304)
 
 
-def known_verdict(runs, sha, now, max_age=KNOWN_AGE, workflow=WORKFLOW):
-    """The newest finished run of the candidate gate on commit `sha` (any trigger: nightly, release candidate tag, by hand), not older than `max_age`.
-    -> 'pass', 'fail' or None (no such run, still going, cancelled or skipped). Pure. Same commit, same checks: a second run of it only repeats the answer."""
+def full_gate(r, sha):
+    """False for a hand-started gate run whose answer is not the whole gate of commit `sha`: a probe (`only`), a dry run, or a run that tested another `ref` than its own.
+    Inputs that cannot be read are no full gate; a run without inputs (a tag push) is one. Pure."""
+    try:
+        d = json.loads(r.get("event_payload") or "{}")
+        inp = d.get("inputs") or {}
+        ref = str(inp.get("ref") or "")
+        for pre in ("refs/heads/", "refs/tags/"):
+            ref = ref[len(pre):] if ref.startswith(pre) else ref
+        return not inp.get("only") and str(inp.get("dry") or "false").lower() == "false" and ref in ("", sha, r.get("prettyref"))
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def known_verdict(runs, sha, now, max_age=KNOWN_AGE, workflow=WORKFLOW, green_age=GREEN_AGE):
+    """The newest finished run of the candidate gate on commit `sha` (any trigger: nightly, release candidate tag, by hand), not older than `green_age` when it
+    is green, `max_age` when it is not.
+    A run that was not the full gate of this commit (full_gate) is passed over. -> 'pass', 'fail' or None (no such run, still going, cancelled or skipped). Pure. Same commit, same checks: a second run of it only repeats the answer."""
     best = None
     for r in runs or []:
         if not isinstance(r, dict) or not isinstance(r.get("id"), int) or (r.get("commit_sha") or r.get("head_sha")) != sha:
             continue
         if not (str(r.get("workflow_id", "")).split("@")[0].endswith(workflow) or str(r.get("path", "")).split("@")[0].endswith(workflow)):
             continue
+        if not full_gate(r, sha):
+            continue
         if best is None or r["id"] > best["id"]:
             best = r
     if best is None:
         return None
     t = _epoch(best.get("created") or best.get("started") or best.get("created_at"))
-    if t is None or now - t > max_age:  # an unreadable time is not known: the age bound is what makes a stale answer run again
+    if t is None or now - t > max(max_age, green_age):  # an unreadable time is not known: the age bound is what makes a stale answer run again
         return None
     if (best.get("conclusion") or best.get("status")) in ("cancelled", "canceled", "skipped"):
         return None  # the gate never answered for this commit
-    return outcome(best)
+    verdict = outcome(best)
+    return verdict if now - t <= (green_age if verdict == "pass" else max_age) else None
 
 
 def skip_dispatch(verdict, red_issue_open):
@@ -420,7 +439,8 @@ ARM_STATUS = "candidate-gate / arm"
 ARM_ADVISORY_PRODUCTS = ("dsd-upsample-rs",)   # devsys issue 2076: only these candidate-gate.yml files post `candidate-gate / arm`; the arm-watch job is installed for them alone (dsd2pcm-work!246 review)
 ARM_RESULT_AFTER = 48 * 3600
 ARM_STATUS_REPOS = ("aclater/dsd-upsample-rs",)   # products whose candidate gate posts `candidate-gate / arm` (dsd2pcm-work does not yet: add it when it does); the watch judges no other (devsys issue 2068)
-ARM_ANOMALY = "Lab anomaly: no ARM result for %s after 48 h"
+ARM_ANOMALY = "Lab anomaly: no ARM result for %s after 48 h"      # titles until 27 Dec 2026, one issue per candidate: still read, so none of those candidates is named again
+ARM_LIST = "Lab anomaly: release candidates without an ARM result (standing list)"      # one issue per product (devsys issue 3356)
 
 
 def arm_overdue(tags, statuses_of, now, since=ARM_ADVISORY_SINCE, after=ARM_RESULT_AFTER):
@@ -466,15 +486,25 @@ def run_armwatch(api, repo, token, now=time.time):
             print("arm watch: candidate-gate.yml does not post", ARM_STATUS, "- nothing to judge"); return 0
         tags = all_tags(api, repo, token)
         over = arm_overdue(tags, lambda sha: call(api, token, "GET", f"/repos/{repo}/commits/{sha}/statuses?limit=50&page=1"), now())
-        titles = {i.get("title", "").strip() for i in open_issues(api, repo, token, "all")} if over else set()   # closed ones count: no new issue every night
-        for name, sha in over:
-            if ARM_ANOMALY % name in titles:
-                continue
-            body = (f"The candidate {name} ({sha}) has no `{ARM_STATUS}` status 48 h after the tag. ARM is advisory but must get done (owner decision 19 Dec 2026). "
-                    "Check the lab-arm64 runner and the arm64 job of the candidate-gate run.")
-            made = call(api, token, "POST", f"/repos/{repo}/issues", {"title": ARM_ANOMALY % name, "body": body})
-            add_label(api, repo, token, made["number"])
-            print("issue", made["number"])
+        if not over:
+            return 0
+        issues = open_issues(api, repo, token, "all")      # closed ones count: a candidate is named once, not every night
+        titles = {i.get("title", "").strip() for i in issues}
+        have = max((i for i in issues if i.get("title", "").strip() == ARM_LIST), key=lambda i: i["number"], default=None)
+        old = (have or {}).get("body") or ""
+        new = [f"- {name} ({sha})" for name, sha in over if ARM_ANOMALY % name not in titles and f"- {name} (" not in old]
+        if not new:
+            return 0
+        if have:
+            call(api, token, "PATCH", f"/repos/{repo}/issues/{have['number']}", {"state": "open", "body": old.rstrip() + "\n" + "\n".join(new)})
+            call(api, token, "POST", f"/repos/{repo}/issues/{have['number']}/comments", {"body": "New in the list:\n" + "\n".join(new)})
+            number = have["number"]
+        else:
+            body = (f"These candidates have no `{ARM_STATUS}` status 48 h after the tag. ARM is advisory but must get done (owner decision 19 Dec 2026). "
+                    "Check the lab-arm64 runner and the arm64 job of the candidate-gate run. One issue for all candidates: a new one is added here.\n\n" + "\n".join(new))
+            number = call(api, token, "POST", f"/repos/{repo}/issues", {"title": ARM_LIST, "body": body})["number"]
+        add_label(api, repo, token, number)
+        print("issue", number)
     except Exception as e:  # noqa: BLE001
         print("arm watch failed:", type(e).__name__, e); return 1
     return 0

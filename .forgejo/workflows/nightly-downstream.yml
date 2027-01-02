@@ -1,0 +1,82 @@
+name: nightly-downstream
+# Downstream tests (docs/idle-capacity.md, issue 411): the consumer's own tests against this library commit. The files sync installs this file and
+# .forgejo/pipeline/nightly.py for a product with the key `downstream` in pipeline/products.json and fills in the consumer's public https address (so no
+# token is needed), the crate (the dependency's name in the consumer's Cargo.toml), its folder here and the test arguments. Change the values there, not here.
+# The job image is the repository variable CI_DEEP_IMAGE, else CI_IMAGE. Run the consumer's tests once with the published crate before a product gets the key:
+# a test that is red there says nothing about the library. For sacdfs in this job image that is one test:
+# a_source_or_cache_under_the_mount_point_is_refused
+# Never a gate: a red run is an item for the product's Developer. Token-free.
+# The consumer may pin an older version (sacdfs pins "=X.Y.Z"). The job moves that pin to this commit's version and then checks that the
+# build really uses this commit: cargo ignores a patch the pin does not allow, and the tests would pass on the published crate.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+concurrency:
+  group: nightly-downstream-${{ github.ref }}   # per branch: a push to the default branch does not cancel a run started by hand on another one
+  cancel-in-progress: true
+jobs:
+  downstream:
+    runs-on: lab-container-rust
+    container: {image: "${{ vars.CI_DEEP_IMAGE || vars.CI_IMAGE }}"}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          path: lib
+      - name: yield to pull requests
+        id: yield
+        env:
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -u
+          rc=0
+          # a run started by hand is a proof: a yielded run would be green without one test
+          [ "$EVENT" = workflow_dispatch ] || python3 -I -B lib/.forgejo/pipeline/nightly.py yield "$API" "$REPO" || rc=$?
+          case $rc in 0|75) ;; *) echo "yield check failed (rc=$rc)"; exit "$rc";; esac
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - name: put this commit into the consumer
+        if: steps.yield.outputs.rc == '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 https://github.com/dsd-toolbox/sacdfs consumer
+          echo "consumer commit $(git -C consumer rev-parse HEAD)"
+          version=$(cd lib/crates/dsd2pcm && cargo metadata --no-deps --format-version 1 |
+            python3 -I -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == sys.argv[1]))' dsd2pcm)
+          python3 -I -B lib/.forgejo/pipeline/nightly.py use-library consumer dsd2pcm lib/crates/dsd2pcm "$version"
+          # no --locked on purpose, here and below: the new pin changes the lock file
+          (cd consumer && cargo metadata --format-version 1) > metadata.json
+          python3 -I -B lib/.forgejo/pipeline/nightly.py library-used dsd2pcm lib/crates/dsd2pcm < metadata.json
+      - name: test the consumer
+        if: steps.yield.outputs.rc == '0'
+        working-directory: consumer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --jobs 8 --no-fail-fast -- --skip a_source_or_cache_under_the_mount_point_is_refused 2>&1 | tail -n 200
+      - name: write the result file
+        if: steps.yield.outputs.rc == '0' && always()
+        shell: bash
+        env:
+          PRODUCT: ${{ github.event.repository.name }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set -u
+          status=pass
+          [ "$JOB_STATUS" = success ] || status=fail
+          mkdir -p nightly
+          python3 -I -B lib/.forgejo/pipeline/nightly.py result "$PRODUCT" downstream "$status" "tests of https://github.com/dsd-toolbox/sacdfs against this commit: $status" > nightly/downstream.json
+          cat nightly/downstream.json
+      - uses: actions/upload-artifact@v3
+        if: steps.yield.outputs.rc == '0' && always()
+        with:
+          name: downstream
+          path: nightly/downstream.json

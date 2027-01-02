@@ -1,0 +1,6 @@
+{
+ "accept_lines": [],
+ "drop_paths": [
+  "docs/internal/"
+ ]
+}

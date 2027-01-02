@@ -432,16 +432,20 @@ def lost_names(issues):
     return {m.group(1) for i in issues for m in [LOST_TITLE.match(i.get("title") or "")] if m}
 
 
+CHECKS_RED = "green, but its GitHub checks are red"      # in the place of a gate's verdict
+
+
 def counted_candidates(rc_tags, tip_tags, verdicts, lost):
     """Candidates that count against the budget: only the product's own faults.
-    A candidate that is the tip is in flight and counts. An older one counts only when its gate ended red (failure/error);
+    A candidate that is the tip is in flight and counts. An older one counts only when its gate ended red (failure/error)
+    or its GitHub checks are red (CHECKS_RED: otherwise a public check that stays red gives a candidate at every merge and the budget never stops it);
     one whose gate never ended (the tip moved, the waiter was cancelled) or that a fault issue names does not count.
     -> (counted, [(tag, why)] of the lost ones)"""
     counted, skipped = [], []
     for t in rc_tags:
         if t in lost:
             skipped.append((t, "named on a pipeline fault issue"))
-        elif t in tip_tags or verdicts.get(t) in ("failure", "error"):
+        elif t in tip_tags or verdicts.get(t) in ("failure", "error", CHECKS_RED):
             counted.append(t)
         else:
             v = verdicts.get(t)
@@ -869,25 +873,33 @@ def cmd_tag(env, major=False):
             verdicts = {}
             for t in rc_tags:
                 if tags[t] != sha:
-                    verdicts[t] = gate_verdict(api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tags[t])), gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
+                    ts = api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tags[t]))
+                    verdicts[t] = gate_verdict(ts, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
+                    if verdicts[t] == "success" and cfg.get("public") and github_from_status(ts, acct)[0] == "red":
+                        verdicts[t] = CHECKS_RED
             counted, skipped = counted_candidates(rc_tags, sha_tags, verdicts, lost_names(issues))
             used = len(counted)
-            evidence = ["%s: counted" % t for t in counted] + ["%s: not counted, %s" % x for x in skipped]
+            evidence = ["%s: counted" % t + (", its gate was " + CHECKS_RED if verdicts.get(t) == CHECKS_RED else "") for t in counted] + ["%s: not counted, %s" % x for x in skipped]
             allowed = rc_allowance(issues, ver)
         return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used, silent), gh, allowed, used, evidence
 
     # Candidate's own commit (devsys#2101): a green candidate is tagged where it stands, however far main has moved since.
     # A red one is the reason for the commits after it: it opens its issue, and then the tip is judged, so that the repair gets a candidate of its own
     # (23 Dec 2026, sacdfs: a red v0.11.2-rc1 held every later candidate back for two days). The budget still counts the red one.
+    # The same when its gate is green and GitHub's checks are red (24 Dec 2026, audioproof v0.3.0-rc1). Those can turn green again after a repeat: every run looks at the candidate
+    # first, so it still gets its tag as long as no newer candidate was made. While it is the tip itself, no other candidate is made (`decide` answers issue-ghred for the tip).
     target = tip
-    red_cand = None
+    red_cand = red_gh = None
     cand = candidate_commit(api, repo, branch, tags, tip, last)
     if cand:
         (c_action, c_detail), c_gh, c_allowed, c_used, c_evidence = evaluate(cand, False)
         if c_action == "issue-failed":
             red_cand = c_detail
             print("candidate commit %s of an older tip is red for v%s: the tip is judged" % (cand[:8], c_detail))
-        elif c_action in ("tag", "issue-ghred"):
+        elif c_action == "issue-ghred":
+            red_gh = ", ".join(c_gh[1])[:120]
+            print("candidate commit %s of an older tip has red GitHub checks (%s): the tip is judged" % (cand[:8], red_gh))
+        elif c_action == "tag":
             action, detail, gh, allowed, used, evidence, target = c_action, c_detail, c_gh, c_allowed, c_used, c_evidence, cand
             print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
     if target == tip:
@@ -903,6 +915,11 @@ def cmd_tag(env, major=False):
         now_at = manifest_version({f: api.file(repo, f, tip) for f in ("Cargo.toml", "pyproject.toml")})
         if red_cand == now_at and not any(i.get("title") == title for i in (issues if issues is not None else api.pages("/repos/%s/issues?state=all&type=issues" % repo))):
             issue_once(api, repo, title, FAILED_BODY + "an older candidate of %s. Find the cause, fix it, merge; the next candidate follows from the tip." % branch, ["agent: go"])
+    if red_gh is not None:
+        title = "GitHub checks red on %s: %s" % (cand[:8], red_gh)
+        if not any(i.get("title") == title for i in (issues if issues is not None else api.pages("/repos/%s/issues?state=all&type=issues" % repo))):
+            issue_once(api, repo, title, "GitHub checks red on a release candidate that is no longer the tip of %s: %s. When the fault is in the code, fix it with an internal pull request; the next candidate follows from the tip. "
+                       "When a repeat on GitHub turns the checks green before that, this candidate gets its tag. No tag is made for a commit with red GitHub checks." % (branch, red_gh), ["agent: go"])
     if action == "freeze-none":      # not silent: tell the release freeze item once per tip
         for i in issues or []:
             if i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])):
